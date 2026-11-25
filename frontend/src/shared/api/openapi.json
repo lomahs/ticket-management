@@ -2355,6 +2355,42 @@
         "tags" : [ "detail-planning-api" ]
       }
     },
+    "/api/v1/planning/{epic}/detail/function" : {
+      "put" : {
+        "operationId" : "renameDetailFunction",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RenameBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DetailPlanView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "detail-planning-api" ]
+      }
+    },
     "/api/v1/planning/{epic}/detail/import" : {
       "post" : {
         "operationId" : "applyDetailImport",
@@ -5582,6 +5618,9 @@
           "other" : {
             "type" : "boolean"
           },
+          "step" : {
+            "type" : [ "string", "null" ]
+          },
           "subphase" : {
             "type" : [ "string", "null" ]
           },
@@ -5589,7 +5628,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "function", "hours", "key", "other", "subphase", "title" ]
+        "required" : [ "function", "hours", "key", "other", "step", "subphase", "title" ]
       },
       "DayLoad" : {
         "type" : "object",
@@ -8334,6 +8373,27 @@
         },
         "required" : [ "q" ]
       },
+      "RenameBody" : {
+        "type" : "object",
+        "properties" : {
+          "issueKeys" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "minLength" : 1
+            }
+          },
+          "name" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "row_id" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int64"
+          }
+        },
+        "required" : [ "name" ]
+      },
       "Rework" : {
         "type" : "object",
         "properties" : {
@@ -8694,6 +8754,13 @@
               "enum" : [ "BA", "PM", "PIM", "BAL", "JM" ]
             }
           },
+          "reporter" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : {
+              "type" : "string",
+              "enum" : [ "BA", "PM", "PIM", "BAL", "JM" ]
+            }
+          },
           "shares" : {
             "type" : [ "object", "null" ],
             "additionalProperties" : {
@@ -8726,6 +8793,13 @@
               "enum" : [ "BA", "PM", "PIM", "BAL", "JM" ]
             }
           },
+          "reporter" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string",
+              "enum" : [ "BA", "PM", "PIM", "BAL", "JM" ]
+            }
+          },
           "shares" : {
             "type" : "object",
             "additionalProperties" : {
@@ -8740,7 +8814,7 @@
             }
           }
         },
-        "required" : [ "day_split", "own", "pic", "shares", "weights" ]
+        "required" : [ "day_split", "own", "pic", "reporter", "shares", "weights" ]
       },
       "StructureImportRow" : {
         "type" : "object",

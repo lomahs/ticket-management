@@ -193,8 +193,8 @@ section shows each member's planned / allocated hours per day. A member of the a
 (allocation × the phase's days in the master schedule, against the planned hours and their sub-tasks of the phase in Jira
 that are not Closed) blocks the push; the plan shows a matrix of what the member is allocated to on each anken. A day
 planned above a member's allocation is only a warning: the push asks to confirm it. The push
-creates the sub-tasks under each row's Task through the reviewed batch, assigned by the step's PIC, with the BAL as the
-reporter of Create.
+creates the sub-tasks under each row's Task through the reviewed batch, assigned and reported by Settings › Step weights
+(by default the PIM reports Create and BAL Review, the BAL the others).
 
 On Planning → Detail plan the lines show planning figures only (`docs/glossary.md`): Plan Estimation (the Original
 Estimate), Planned and Not yet plan, red while the hours do not add up. Save version there needs the plan in Jira and up to

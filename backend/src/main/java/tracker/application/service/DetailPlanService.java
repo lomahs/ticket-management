@@ -137,8 +137,10 @@ public class DetailPlanService {
      * @param phase     the row's phase; the phase group of a sub-task's Task
      * @param step      the step's value ("create", "balr", …); null for a ticket
      * @param summary   the sub-task's Summary (by Settings › Name rules for a row)
-     * @param picId     who it is (or will be) assigned to: a pending PIC first
-     * @param reporterId the BAL on a Create step of a row; a sub-task's reporter in Jira
+     * @param picId     who it is (or will be) assigned to: a pending PIC first (a row's step shows its PIC, the person its effort
+     *                  counts for, by {@code picSlot})
+     * @param reporterId a row's step: who will report it by Settings › Step weights (the anken's first PIM for a PIM); a
+     *                  sub-task's reporter in Jira
      * @param totalH    a row's step effort; Spent + Remaining for a sub-task in Jira (Spent alone once Closed)
      * @param spentH    logged hours (Jira only; 0 otherwise)
      * @param plannedH  a row's hours in its cells; a sub-task's Spent + its cells from today on
@@ -155,7 +157,8 @@ public class DetailPlanService {
      * @param planNotYetH   Not yet plan effort: Plan Estimation − Planned effort
      * @param subphase      the Task the line's function goes under, by its name (a row's subphase; a sub-task's parent); empty if none
      * @param picSlot       a row's step only: whose person the step's PIC cell picks — "jm" on JM Review (the JM carries it in
-     *                      the plan), else the step's PIC by Settings › Step weights ("ba" or "bal"); "ba" on a ticket
+     *                      the plan, its effort counts for nobody), "bal" on a step the BAL has a share of by Settings › Step
+     *                      weights, else "ba"; "ba" on a ticket
      * @param linkedRowId   a sub-task in Jira only: the unpushed row it is a step of (same Task and function), which shows its
      *                      other steps; null when none
      * @param actualRemainingH a sub-task in Jira only: its Remaining Estimate in Jira now (Forecast estimation), shown for
@@ -194,10 +197,11 @@ public class DetailPlanService {
      * @param title    the sub-task's Summary, or the other anken's title
      * @param subphase the sub-task's sub-phase (its Task); null for another anken
      * @param function the sub-task's function; null for another anken
+     * @param step     the sub-task's step ("create", "balr", …); null for a ticket and another anken
      * @param other    work on another anken (its open sub-tasks there, shared by the step weights)
      */
-    public record DayItem(@Nullable String key, String title, @Nullable String subphase, @Nullable String function, double hours,
-                          boolean other) {
+    public record DayItem(@Nullable String key, String title, @Nullable String subphase, @Nullable String function, @Nullable String step,
+                          double hours, boolean other) {
     }
 
     /**
@@ -667,7 +671,9 @@ public class DetailPlanService {
         List<EstimationRow> open = estimation.findByEpic(epic).stream().filter(r -> !r.pushed()).toList();
         Map<Long, List<PlanRows.RowStep>> stepsOf = new HashMap<>();
         open.forEach(r -> stepsOf.put(r.id(), PlanRows.steps(r.id(), r.steps(), r.effortH(), edits, w)));
-        RowLinks links = RowLinks.of(ctx, epic, open, stepsOf);
+        Map<String, String> renamed = new HashMap<>();
+        cells.jiraEdits(epic).stream().filter(e -> e.functionName() != null).forEach(e -> renamed.put(e.issueKey(), e.functionName()));
+        RowLinks links = RowLinks.of(ctx, epic, open, stepsOf, renamed);
         if (!links.whole().isEmpty()) {
             estimation.markPushed(List.copyOf(links.whole()), Instant.now(clock).toString());
         }
@@ -874,7 +880,7 @@ public class DetailPlanService {
         for (DetailScheduler.Part p : parts) {
             MatrixLine l = lineOf.get(p.ref());
             mine.computeIfAbsent(p.memberId(), k -> new HashMap<>()).computeIfAbsent(p.date(), k -> new ArrayList<>())
-                    .add(new DayItem(l.issueKey(), l.summary(), l.subphase(), l.function(), Numbers.round(p.hours(), 2), false));
+                    .add(new DayItem(l.issueKey(), l.summary(), l.subphase(), l.function(), l.step(), Numbers.round(p.hours(), 2), false));
         }
         // the other anken: every tracked one, whatever the viewer's scope (only their titles and hours are shown)
         TrackerContext all = context.load(new AnkenScope(Set.copyOf(ctx.settings.jira.epics)));
@@ -902,7 +908,7 @@ public class DetailPlanService {
                 }
                 // an anken outside the viewer's scope shows by its title only
                 byEpic.forEach((e, h) -> items.add(new DayItem(ctx.anken(e).isPresent() ? e : null, all.anken(e).map(Anken::title).orElse(e),
-                        null, null, Numbers.round(h, 2), true)));
+                        null, null, null, Numbers.round(h, 2), true)));
                 String off = ctx.cal.off(d, m);
                 out.add(new DayLoad(m, d, Numbers.round(day.getOrDefault(d, 0.0), 2), Objects.requireNonNullElse(a.hoursOn(m, epic, d), 0.0),
                         Text.hasText(off) ? off : null, Numbers.round(byEpic.values().stream().mapToDouble(Double::doubleValue).sum(), 2), items));
@@ -1074,8 +1080,13 @@ public class DetailPlanService {
     }
 
     public BatchPreview pushPreview(AnkenScope scope, String epic, PushIn in) {
+        return pushPreview(scope, epic, in, null);
+    }
+
+    /** @param pusher the member who asks for the review: the reporter PIM when they are one of the anken's */
+    public BatchPreview pushPreview(AnkenScope scope, String epic, PushIn in, @Nullable String pusher) {
         Pushable p = pushable(scope, epic, in);
-        return tickets.previewBatch(scope, epic, jiraUpdates(p.c(), epic, p.refs()), newTickets(p.c(), labels(epic), p.refs()));
+        return tickets.previewBatch(scope, epic, jiraUpdates(p.c(), epic, p.refs()), newTickets(p.c(), epic, labels(epic), p.refs(), pusher));
     }
 
     /**
@@ -1093,7 +1104,7 @@ public class DetailPlanService {
     public BatchResult push(Viewer actor, AnkenScope scope, String epic, PushIn in) {
         Pushable sel = pushable(scope, epic, in);
         Computed c = sel.c();
-        List<NewTicket> creates = newTickets(c, labels(epic), sel.refs());
+        List<NewTicket> creates = newTickets(c, epic, labels(epic), sel.refs(), actor.memberId());
         List<TicketUpdate> wanted = jiraUpdates(c, epic, sel.refs());
         BatchPreview review = tickets.previewBatch(scope, epic, wanted, List.of());
         List<ExpectedUpdate> updates = review.updates().stream().map(p -> new ExpectedUpdate(p.key(),
@@ -1133,7 +1144,8 @@ public class DetailPlanService {
     }
 
     /**
-     * One update per pending sub-task in Jira that is not Closed: its PIC if it differs, its edited Remaining, and Planned Start /
+     * One update per pending sub-task in Jira that is not Closed: its PIC if it differs, its edited Remaining, its Summary with its
+     * function renamed, and Planned Start /
      * End only when its hours per day changed (a PIC or Total edit alone keeps Jira's dates).
      */
     private List<TicketUpdate> jiraUpdates(Computed c, String epic, Set<String> refs) {
@@ -1148,7 +1160,7 @@ public class DetailPlanService {
             JiraEdit e = edits.get(l.issueKey());
             boolean days = withCells.contains(l.issueKey());
             out.add(new TicketUpdate(l.issueKey(), new TicketChanges(null, e == null ? null : e.assigneeId(), null, days ? l.start() : null,
-                    days ? l.end() : null, null, null, e == null ? null : e.remainingH())));
+                    days ? l.end() : null, null, e == null || e.functionName() == null ? null : l.summary(), e == null ? null : e.remainingH())));
         }
         return out;
     }
@@ -1215,11 +1227,12 @@ public class DetailPlanService {
     }
 
     /**
-     * Each step's sub-task under its row's Task, assigned by the step's PIC (Settings › Step weights); the BAL reports the
-     * Create step, so the function's BAL is read back from Jira. Each gets {@code labels} and the dates the plan shows, none
-     * when it has none yet.
+     * Each step's sub-task under its row's Task, assigned and reported by Settings › Step weights (the reporter PIM is
+     * {@code pusher} when they are one of the anken's, else its first). Each gets {@code labels} and the dates the plan shows,
+     * none when it has none yet.
      */
-    private static List<NewTicket> newTickets(Computed c, List<String> labels, Set<String> refs) {
+    private static List<NewTicket> newTickets(Computed c, String epic, List<String> labels, Set<String> refs, @Nullable String pusher) {
+        String pim = PlanLines.pim(c.ctx(), epic, pusher);
         List<NewTicket> out = new ArrayList<>();
         for (EstimationRow r : c.rows()) {
             String parentKey = Objects.requireNonNull(r.taskKey());
@@ -1231,16 +1244,11 @@ public class DetailPlanService {
                 String start = shown.start();
                 String end = shown.end();
                 String assignee = Objects.requireNonNull(PlanRows.assignee(st, r.baId(), r.balId(), c.weights()));
-                out.add(new NewTicket(st.ref(), true, parentKey, null, c.names().getOrDefault(st.ref(), r.functionName()), assignee, reporter(st, r),
+                out.add(new NewTicket(st.ref(), true, parentKey, null, c.names().getOrDefault(st.ref(), r.functionName()), assignee, PlanLines.reporter(st.kind(), r, c.weights(), pim),
                         start, end, shown.totalH(), labels));
             }
         }
         return out;
-    }
-
-    /** The BAL reports the Create step, so the function's BAL is read back from Jira; the other steps keep Jira's default. */
-    private static @Nullable String reporter(PlanRows.RowStep st, EstimationRow r) {
-        return st.kind() == StepKind.CREATE ? r.balId() : null;
     }
 
     /** Changes one sub-task of the plan: its effort or whether it is in the plan. */
@@ -1467,8 +1475,80 @@ public class DetailPlanService {
             remaining = Math.abs(wanted - issue.remainingH()) < 0.01 ? null : wanted;
         }
         String assignee = pic != null ? (pic.equals(issue.assigneeId()) ? null : pic) : was == null ? null : was.assigneeId();
-        cells.saveJiraEdit(epic, new JiraEdit(key, remaining, assignee));
+        cells.saveJiraEdit(epic, new JiraEdit(key, remaining, assignee, was == null ? null : was.functionName()));
         return view(scope, epic);
+    }
+
+    /**
+     * Renames a function: a row not in Jira yet with the steps of it already in Jira, or the sub-tasks of a function in Jira
+     * (Done ones aside). A sub-task takes the new name in its Summary, in place of the old one, with the push; until then it is
+     * pending. The name cannot be another function's under the same Task.
+     */
+    @Transactional
+    public DetailPlanView renameFunction(AnkenScope scope, String epic, RenameIn in) {
+        TrackerContext ctx = EstimationService.load(context, scope, epic);
+        String name = in.name() == null ? "" : in.name().strip();
+        if (name.isEmpty()) {
+            throw new Invalid("Function is required", "name");
+        }
+        List<MatrixLine> lines = view(scope, epic).lines();
+        List<EstimationRow> open = estimation.findByEpic(epic).stream().filter(r -> !r.pushed()).toList();
+        EstimationRow row = in.rowId() == null ? null : open.stream().filter(r -> r.id() == in.rowId()).findFirst()
+                .orElseThrow(() -> new NotFound("Estimation row " + in.rowId() + " is not in the plan", "row_id"));
+        Set<String> keys = new LinkedHashSet<>(in.issueKeys() == null ? List.of() : in.issueKeys());
+        if (row != null) {
+            lines.stream().filter(l -> l.issueKey() != null && Objects.equals(l.linkedRowId(), row.id())).forEach(l -> keys.add(l.issueKey()));
+        }
+        Map<String, JiraEdit> edits = new HashMap<>();
+        cells.jiraEdits(epic).forEach(e -> edits.put(e.issueKey(), e));
+        Map<String, String> renamed = new HashMap<>();
+        edits.values().stream().filter(e -> e.functionName() != null).forEach(e -> renamed.put(e.issueKey(), e.functionName()));
+        List<Issue> issues = new ArrayList<>();
+        for (String key : keys) {
+            MatrixLine l = lines.stream().filter(x -> key.equals(x.issueKey())).findFirst()
+                    .orElseThrow(() -> new Invalid(key + " is not in the plan", "issue_keys"));
+            if (l.closed()) {
+                continue;
+            }
+            Issue i = ctx.issue(key).orElseThrow();
+            if (PlanLines.renamed(i.summary(), i.functionName(), name) == null) {
+                throw new Invalid(key + ": its Summary does not hold its function's name, rename it on the Tickets screen", "name");
+            }
+            issues.add(i);
+        }
+        if (row == null && issues.isEmpty()) {
+            throw new Invalid("Nothing to rename", "name");
+        }
+        // the Tasks the function is under: no other function there may have the name
+        Set<String> tasks = new HashSet<>();
+        if (row != null && row.taskKey() != null) {
+            tasks.add(row.taskKey());
+        }
+        issues.forEach(i -> tasks.add(Text.orElse(i.parentKey(), "")));
+        Set<String> mine = new HashSet<>(keys);
+        boolean taken = open.stream().anyMatch(r -> (row == null || r.id() != row.id()) && r.taskKey() != null && tasks.contains(r.taskKey())
+                && name.equalsIgnoreCase(r.functionName().strip()))
+                || ctx.subtasks().stream().anyMatch(i -> i.epicKey().equals(epic) && !mine.contains(i.key()) && tasks.contains(Text.orElse(i.parentKey(), ""))
+                && name.equalsIgnoreCase(RowLinks.functionOf(i, renamed)));
+        if (taken) {
+            throw new Invalid(name + " is already a function of its Task", "name");
+        }
+        if (row != null) {
+            estimation.rename(row.id(), name);
+        }
+        for (Issue i : issues) {
+            JiraEdit was = edits.get(i.key());
+            String to = name.equals(i.functionName()) ? null : name; // back to Jira's name: nothing to send
+            cells.saveJiraEdit(epic, new JiraEdit(i.key(), was == null ? null : was.remainingH(), was == null ? null : was.assigneeId(), to));
+        }
+        return view(scope, epic);
+    }
+
+    /**
+     * @param rowId     a row not in Jira yet; null for a function in Jira
+     * @param issueKeys the sub-tasks in Jira of the function
+     */
+    public record RenameIn(@Nullable Long rowId, @Nullable List<String> issueKeys, @Nullable String name) {
     }
 
     /** Adds a function or a ticket to the estimation, after the other rows; its phase is its Task's. */

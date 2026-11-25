@@ -21,6 +21,7 @@ import tracker.DemoTest;
 import tracker.adapters.fake.Dataset;
 import tracker.application.AppError.Invalid;
 import tracker.application.ports.AllocationRepository;
+import tracker.application.ports.AnkenMemberRepository;
 import tracker.application.ports.EstimationRepository;
 import tracker.application.ports.IssueRepository;
 import tracker.application.ports.JiraReader;
@@ -28,6 +29,7 @@ import tracker.application.ports.JiraRejected;
 import tracker.application.ports.JiraWriteLog;
 import tracker.application.ports.JiraWriter;
 import tracker.application.ports.MasterScheduleRepository;
+import tracker.application.ports.MemberRepository;
 import tracker.application.ports.OnboardingRepository;
 import tracker.application.ports.PlanCellRepository;
 import tracker.application.ports.PlanCellRepository.Cell;
@@ -49,6 +51,7 @@ import tracker.application.service.DetailPlanService.NewRowIn;
 import tracker.application.service.DetailPlanService.StepIn;
 import tracker.application.service.DetailPlanService.OverrunAllocation;
 import tracker.application.service.DetailPlanService.DetailPlanView;
+import tracker.application.service.DetailPlanService.PushIn;
 import tracker.application.service.DetailPlanService.DraftIn;
 import tracker.application.service.DetailPlanService.RowAssign;
 import tracker.application.service.MasterScheduleService;
@@ -62,6 +65,8 @@ import tracker.domain.IssueKind;
 import tracker.domain.AnkenScope;
 import tracker.domain.EstimationRow;
 import tracker.domain.MasterSchedule;
+import tracker.domain.Member;
+import tracker.domain.Permission;
 import tracker.domain.Onboarding;
 import tracker.domain.Permissions;
 import tracker.domain.Role;
@@ -100,6 +105,10 @@ class DetailPlanningTest {
     TicketService tickets;
     @Autowired
     OnboardingRepository onboardingRows;
+    @Autowired
+    MemberRepository memberRows;
+    @Autowired
+    AnkenMemberRepository ankenMemberRows;
 
     static final Viewer ADMIN = new Viewer("minh.hoang@acme.vn", "Minh", "minh", Role.BAL, true, AccessStatus.ACTIVE,
             Permissions.defaults(Role.BAL));
@@ -439,13 +448,26 @@ class DetailPlanningTest {
     void pushCreatesEachRowsSubTasksUnderItsTask() {
         List<EstimationRow> rows = pushable();
         onboardingRows.save(new Onboarding(EPIC, "", List.of("PAY", "detail"), 6, "2026-10-07T09:00:00Z", "test", "2026-10-07T09:00:00Z", "test", null));
+        memberRows.save(new Member("pia", "Pia", "Pia Planner", Role.PIM, "VN", "#abcdef", "pia@acme.vn", Permission.USER, false, "acc-pia"));
+        ankenMemberRows.add(EPIC, "pia", "test", "2026-10-07T09:00:00Z");
         DetailPlanView v = detail.view(ALL, EPIC);
         assertThat(v.overBudget()).isEmpty();
-        // the matrix shows who each sub-task goes to, as the push assigns it (for the CSV export)
+        // the matrix shows who each sub-task goes to and who reports it, as the push does (for the CSV export): the anken's PIM
+        // reports Create and BAL Review, the BAL the others (Settings › Step weights)
         assertThat(lines(v, rows.get(0).id())).extracting(st -> st.step() + " " + st.picId() + " " + st.reporterId())
-                .containsExactly("create an minh", "balr an null", "fixb minh null", "jmr minh null", "fixj minh null");
+                .containsExactly("create an pia", "balr an pia", "fixb minh minh", "jmr minh minh", "fixj minh minh");
+        // the PIC cell picks the person the step's effort counts for: the BAL on BAL Review and the Fix comments, the JM on JM Review
+        assertThat(lines(v, rows.get(0).id())).extracting(MatrixLine::picSlot).containsExactly("ba", "bal", "bal", "jm", "bal");
         readyToPush();
         assertThat(detail.pushPreview(ALL, EPIC).creates()).hasSize(5 + 1 + 3);
+        // the pusher is not a PIM: the anken's PIM reports; a PIM who pushes reports themselves
+        String createRef = rows.get(0).id() + ":create";
+        assertThat(detail.pushPreview(ALL, EPIC).creates()).filteredOn(c -> c.ref().equals(createRef)).singleElement()
+                .satisfies(c -> assertThat(c.request().body()).contains("\"reporter\":{\"accountId\":\"acc-pia\"}"));
+        memberRows.save(new Member("pim2", "Pim", "Pim Two", Role.PIM, "VN", "#abcdef", "pim2@acme.vn", Permission.USER, false, "acc-pim2"));
+        ankenMemberRows.add(EPIC, "pim2", "test", "2026-10-07T09:00:00Z");
+        assertThat(detail.pushPreview(ALL, EPIC, PushIn.ALL, "pim2").creates()).filteredOn(c -> c.ref().equals(createRef)).singleElement()
+                .satisfies(c -> assertThat(c.request().body()).contains("acc-pim2"));
         BatchResult r = detail.push(ADMIN, ALL, EPIC);
         TrackerContext ctx = loader.load(ALL);
         String execute = task("ITA Execute");
@@ -462,7 +484,8 @@ class DetailPlanningTest {
         // assigned by the PIC of Settings › Step weights: Create and BAL Review to the BA, the others to the BAL
         Issue create = ctx.issue(r.created().get(rows.get(0).id() + ":create")).orElseThrow();
         assertThat(create.assigneeId()).isEqualTo("an");
-        assertThat(create.reporterId()).isEqualTo("minh"); // so the function's BAL is read back from Jira
+        assertThat(ctx.issue(r.created().get(rows.get(0).id() + ":fixb")).orElseThrow().reporterId()).isEqualTo("minh");
+        assertThat(ctx.function(create).balId(ctx.members)).isEqualTo("minh"); // read back from the steps the BAL reports
         assertThat(ctx.issue(r.created().get(rows.get(0).id() + ":balr")).orElseThrow().assigneeId()).isEqualTo("an");
         assertThat(ctx.issue(r.created().get(rows.get(0).id() + ":fixb")).orElseThrow().assigneeId()).isEqualTo("minh");
         assertThat(jm.assigneeId()).isEqualTo("minh");

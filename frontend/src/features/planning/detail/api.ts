@@ -136,6 +136,19 @@ export function useEditJiraLine(epic: string) {
 }
 
 /**
+ * Renames a function: a row not in Jira yet (`row_id`), or the sub-tasks of a function in Jira (`issue_keys`), which take the
+ * name in their Summary with the push. The plan that follows comes back.
+ */
+export function useRenameFunction(epic: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    scope: planScope(epic),
+    mutationFn: (body: Schemas['RenameBody']) => unwrap(http.PUT('/api/v1/planning/{epic}/detail/function', { params: { path: { epic } }, body })),
+    onSuccess: (v) => qc.setQueryData(detailPlanQuery(epic).queryKey, v),
+  });
+}
+
+/**
  * Stores a snapshot of the whole plan; the plan comes back with the time of that version. Refused until the plan is in Jira and
  * up to date with it; the first version is the anken's Baseline plan.
  */

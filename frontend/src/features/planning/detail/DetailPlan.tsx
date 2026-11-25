@@ -9,7 +9,6 @@ import { ymd } from '../../../shared/format/dates';
 import { useToast } from '../../../shared/state/toast';
 import { onboardingQuery } from '../../onboarding';
 import { AddRowDialog } from './AddRowDialog';
-import { EffortDays } from './EffortDays';
 import { ImportDialog } from './ImportDialog';
 import { MoreMenu, type MenuItem } from './MoreMenu';
 import { PlanSummary } from './PlanSummary';
@@ -144,8 +143,7 @@ export function DetailPlan({ epic, v, people, checked = true }: {
           </Button>
         )}
       </div>
-      {v.days.length ? <EffortDays v={v} name={name} />
-        : <div className="card" style={{ padding: 16, color: 'var(--text-muted)' }}>Nothing is planned yet: type hours in a day, or Auto allocate.</div>}
+      {!v.days.length && <div className="card" style={{ padding: 16, color: 'var(--text-muted)' }}>Nothing is planned yet: type hours in a day, or Auto allocate.</div>}
       <PlanMatrix key={epic} epic={epic} v={v} people={people} admin={admin} assign={assign} swap={swap} />
       <input ref={fileInput} type="file" accept=".xlsx,.csv" aria-label="Import file" hidden onChange={onFile} />
       {imported && <ImportDialog epic={epic} file={imported.file} lines={imported.lines} name={label} close={() => setImported(null)} />}

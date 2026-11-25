@@ -78,11 +78,11 @@ class JdbcPlanCellRepository implements PlanCellRepository {
 
     @Override
     public List<JiraEdit> jiraEdits(String epic) {
-        return jdbc.sql("SELECT issue_key, remaining_h, assignee_id FROM plan_jira_edits WHERE epic_key = :epic ORDER BY issue_key")
+        return jdbc.sql("SELECT issue_key, remaining_h, assignee_id, function_name FROM plan_jira_edits WHERE epic_key = :epic ORDER BY issue_key")
                 .param("epic", epic).query((rs, n) -> {
                     double remaining = rs.getDouble("remaining_h");
                     Double remainingH = rs.wasNull() ? null : remaining;
-                    return new JiraEdit(rs.getString("issue_key"), remainingH, rs.getString("assignee_id"));
+                    return new JiraEdit(rs.getString("issue_key"), remainingH, rs.getString("assignee_id"), rs.getString("function_name"));
                 }).list();
     }
 
@@ -90,11 +90,11 @@ class JdbcPlanCellRepository implements PlanCellRepository {
     @Transactional
     public void saveJiraEdit(String epic, JiraEdit edit) {
         jdbc.sql("DELETE FROM plan_jira_edits WHERE issue_key = :key").param("key", edit.issueKey()).update();
-        if (edit.remainingH() != null || edit.assigneeId() != null) {
+        if (edit.remainingH() != null || edit.assigneeId() != null || edit.functionName() != null) {
             Double remaining = edit.remainingH() == null ? null : Numbers.hours(edit.remainingH());
-            jdbc.sql("INSERT INTO plan_jira_edits (issue_key, epic_key, remaining_h, assignee_id) VALUES (:key, :epic, :remaining, :assignee)")
+            jdbc.sql("INSERT INTO plan_jira_edits (issue_key, epic_key, remaining_h, assignee_id, function_name) VALUES (:key, :epic, :remaining, :assignee, :name)")
                     .param("key", edit.issueKey()).param("epic", epic).param("remaining", remaining)
-                    .param("assignee", edit.assigneeId()).update();
+                    .param("assignee", edit.assigneeId()).param("name", edit.functionName()).update();
         }
     }
 

@@ -15,7 +15,7 @@ describe('detail planning', () => {
     const PIC = { create: 'BA', balr: 'BA', fixb: 'BAL', jmr: 'BAL', fixj: 'BAL' };
     const SHARES = { create: { ba: 100, bal: 0 }, balr: { ba: 0, bal: 100 }, fixb: { ba: 70, bal: 30 }, jmr: { ba: 0, bal: 0 }, fixj: { ba: 70, bal: 30 } };
     server.use(
-      http.get('*/api/v1/settings/step-weights', () => HttpResponse.json({ weights: WEIGHTS, pic: PIC, shares: SHARES, day_split: { create: 2, fix: 1 }, own: false })),
+      http.get('*/api/v1/settings/step-weights', () => HttpResponse.json({ weights: WEIGHTS, pic: PIC, reporter: { create: 'PIM', balr: 'PIM', fixb: 'BAL', jmr: 'BAL', fixj: 'BAL' }, shares: SHARES, day_split: { create: 2, fix: 1 }, own: false })),
       http.put('*/api/v1/settings/step-weights', async ({ request }) => {
         saved = { anken: new URL(request.url).searchParams.get('anken'), body: await request.json() };
         return HttpResponse.json({ weights: { ...WEIGHTS, balr: 0.5 }, pic: PIC, shares: SHARES, day_split: { create: 1, fix: 1 }, own: true });
@@ -35,8 +35,11 @@ describe('detail planning', () => {
     fireEvent.change(screen.getByLabelText("Create part of a BA's day"), { target: { value: '1' } });
     fireEvent.change(screen.getByLabelText("Fix comment part of a BA's day"), { target: { value: '1' } });
     expect(screen.getByText('= 50 % and 50 %')).toBeTruthy();
+    expect((screen.getByLabelText('Create reporter') as HTMLSelectElement).value).toBe('PIM'); // the default when the scope has none
+    fireEvent.change(screen.getByLabelText('Fix comment JM reporter'), { target: { value: 'BA' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(saved).toEqual({ anken: 'PAY-1100', body: { weights: { ...WEIGHTS, balr: 0.5 }, pic: PIC,
+      reporter: { create: 'PIM', balr: 'PIM', fixb: 'BAL', jmr: 'BAL', fixj: 'BA' },
       shares: { ...SHARES, fixb: { ba: 80, bal: 20 } }, day_split: { create: 1, fix: 1 } } }));
   });
 

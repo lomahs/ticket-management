@@ -20,6 +20,9 @@ public interface EstimationRepository {
 
     void markPushed(List<Long> ids, String at);
 
+    /** Renames the function of an unpushed row. */
+    void rename(long id, String functionName);
+
     /** The epic's unpushed rows under the Task {@code from} go under {@code to}. */
     void retask(String epic, String from, String to);
 

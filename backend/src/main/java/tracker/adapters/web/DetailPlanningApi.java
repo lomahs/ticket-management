@@ -51,6 +51,7 @@ import tracker.application.service.DetailPlanService.RowAssign;
 import tracker.application.service.DetailPlanService.CellIn;
 import tracker.application.service.DetailPlanService.JiraLineIn;
 import tracker.application.service.DetailPlanService.PushIn;
+import tracker.application.service.DetailPlanService.RenameIn;
 import tracker.application.service.DetailPlanService.ShiftIn;
 import tracker.application.service.DetailPlanService.StepIn;
 import tracker.application.service.EstimationService;
@@ -268,6 +269,17 @@ public class DetailPlanningApi {
         return detail.editJiraLine(epicScope(viewer, epic), epic, key, new JiraLineIn(body.totalH(), body.picId()));
     }
 
+    /** @param rowId a row not in Jira yet; null for a function in Jira, by its sub-tasks {@code issueKeys} */
+    public record RenameBody(@Nullable Long rowId, @Nullable List<@NotBlank String> issueKeys, @NotBlank String name) {
+    }
+
+    /** Renames a function and returns the plan that follows; its sub-tasks in Jira take the name with the push. */
+    @Open(Rule.ADMIN)
+    @PutMapping("/{epic}/detail/function")
+    public DetailPlanView renameDetailFunction(@PathVariable("epic") String epic, @RequestBody @Valid RenameBody body, Viewer viewer) {
+        return detail.renameFunction(epicScope(viewer, epic), epic, new RenameIn(body.rowId(), body.issueKeys(), body.name()));
+    }
+
     /** @param steps 3 or 5 for a function; null for a ticket */
     public record NewRowBody(@NotBlank String taskKey, @NotBlank String functionName, @Nullable Integer steps, @Positive double effortH) {
     }
@@ -355,7 +367,7 @@ public class DetailPlanningApi {
     @PostMapping("/{epic}/detail/push/preview")
     public BatchPreview previewDetailPush(@PathVariable("epic") String epic, @RequestBody(required = false) @Nullable PushBody body,
                                           Viewer viewer) {
-        return detail.pushPreview(epicScope(viewer, epic), epic, in(body));
+        return detail.pushPreview(epicScope(viewer, epic), epic, in(body), viewer.memberId());
     }
 
     /**

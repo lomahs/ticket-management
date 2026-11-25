@@ -1,24 +1,31 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type Ref, type UIEventHandler } from 'react';
 import { createPortal } from 'react-dom';
 import type { Schemas } from '../../../shared/api/types';
-import { dm, f2 } from '../../../shared/format/dates';
+import { dm, f2, WDN } from '../../../shared/format/dates';
 import type { DetailPlanView } from './api';
+import { step } from './StepLine';
 
 type Day = Schemas['DayLoad'];
 
-const CELL: CSSProperties = { padding: '4px 6px', borderBottom: '1px solid var(--border-subtle)', textAlign: 'center', whiteSpace: 'nowrap', fontSize: 12 };
-const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const weekday = (d: string) => new Date(`${d}T00:00:00`).getDay();
+const weekday = (d: string) => WDN[new Date(`${d}T00:00:00Z`).getUTCDay()];
 
 /** The hovered day and where its cell is on screen: its tasks open above everything, not clipped by the section. */
 interface Hover { id: string; rect: DOMRect }
 
+/** How many of the matrix's columns come before its days: the step, PIC, Plan Estimation, Planned, Not yet plan, Start, End, Actual remaining. */
+const LEAD = 8;
+
 /**
- * Effort per member per day over the plan's window, Monday to Friday: hours planned on this anken (this plan and its open
- * sub-tasks in Jira), and below them the hours on other anken. Hovering a day lists its sub-tasks on this anken and the
- * other anken by name. Above the allocation is red, a day used up to it green; days off are greyed with their reason.
+ * Effort per member per day, column for column above the plan matrix: the widths of the matrix's columns ({@code cols}, as its
+ * header has them) and its days, scrolled with it. Each member's total planned on this anken (this plan and its open sub-tasks
+ * in Jira, every day of the plan), then the hours of each day, with the hours on other anken below them. Hovering a day lists
+ * its function steps on this anken and the other anken by name. Above the allocation is red, a day used up to it green; days
+ * off are greyed with their reason.
  */
-export function EffortDays({ v, name }: { v: DetailPlanView; name: (id: string) => string }) {
+export function EffortDays({ v, name, days, today, cols, scroller, onScroll }: {
+  v: DetailPlanView; name: (id: string) => string; days: string[]; today: string; cols: number[];
+  scroller: Ref<HTMLDivElement>; onScroll: UIEventHandler<HTMLDivElement>;
+}) {
   const [hover, setHover] = useState<Hover | null>(null);
   useEffect(() => { // the tasks stay where the cell was: they close when anything scrolls
     if (!hover) return;
@@ -28,82 +35,97 @@ export function EffortDays({ v, name }: { v: DetailPlanView; name: (id: string) 
     return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); };
   }, [hover]);
   if (v.days.length === 0) return null;
-  const dates = [...new Set(v.days.map((d) => d.date))].filter((d) => weekday(d) !== 0 && weekday(d) !== 6).sort();
   const members = [...new Set(v.days.map((d) => d.member_id))];
   const at = new Map(v.days.map((d) => [`${d.member_id}|${d.date}`, d]));
+  const total = new Map<string, number>();
+  v.days.forEach((d) => total.set(d.member_id, (total.get(d.member_id) ?? 0) + d.planned_h));
   const tone = (planned: number, allocated: number, off: boolean): CSSProperties => {
     if (planned > allocated + 1e-9) return { background: 'var(--hl-red)', color: 'var(--hl-red-fg)', fontWeight: 700 };
     if (off) return { background: 'var(--surface-hover)', color: 'var(--text-muted)' };
     if (planned > 0 && planned >= allocated - 1e-9) return { background: 'var(--hl-ok)', fontWeight: 600 };
     return {};
   };
+  // until the matrix is measured its columns are not known: nothing to line up with yet
+  const measured = cols.length === LEAD + days.length;
+  const sum = (from: number, to: number) => cols.slice(from, to).reduce((a, w) => a + w, 0);
+  const totalAt: CSSProperties = { left: sum(0, 4) };
   return (
-    <section className="card card-clip" aria-label="Effort per member per day">
-      <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'baseline', gap: 10 }}>
-        <span className="title">Effort per member per day</span>
+    <section className="card card-clip pm pm-eff" aria-label="Effort per member per day">
+      <div className="pm-bar">
+        <span className="pm-bar-t">Effort per member per day</span>
         <span className="eyebrow">Planned hours on this anken (this plan and its open sub-tasks in Jira), red above the allocation; + hours on
-          other anken below. Hover a day for its tasks. JM Review counts for nobody.</span>
+          other anken. The days are the plan&apos;s below. Hover a day for its steps. JM Review counts for nobody.</span>
       </div>
-      <div style={{ overflowX: 'auto' }}>
-        <table style={{ borderCollapse: 'collapse', color: 'var(--text-body)' }}>
-          <thead>
-            <tr>
-              <th rowSpan={2} style={{ ...CELL, textAlign: 'left', position: 'sticky', left: 0, background: 'var(--surface-card)', zIndex: 1 }}>Member</th>
-              {dates.map((d) => <th key={d} scope="col" style={{ ...CELL, borderBottom: 'none', paddingBottom: 0, color: 'var(--text-muted)', fontWeight: 500 }}>
-                {WEEKDAY[weekday(d)]}</th>)}
-            </tr>
-            <tr>
-              {dates.map((d) => <th key={d} scope="col" aria-label={d} style={{ ...CELL, paddingTop: 0, color: 'var(--text-heading)' }}>
-                {dm(d)}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {members.map((m) => (
-              <tr key={m}>
-                <th scope="row" style={{ ...CELL, textAlign: 'left', fontWeight: 600, position: 'sticky', left: 0, background: 'var(--surface-card)', zIndex: 1 }}>{name(m)}</th>
-                {dates.map((d) => {
-                  const x = at.get(`${m}|${d}`);
-                  if (!x) return <td key={d} style={CELL} />;
-                  const off = !!x.off;
-                  const id = `${m}|${d}`;
-                  const empty = x.items.length === 0;
-                  return (
-                    <td key={d} tabIndex={empty ? undefined : 0} aria-label={`${name(m)} ${d}`}
-                      onMouseEnter={(e) => setHover({ id, rect: e.currentTarget.getBoundingClientRect() })} onMouseLeave={() => setHover(null)}
-                      onFocus={(e) => setHover({ id, rect: e.currentTarget.getBoundingClientRect() })} onBlur={() => setHover(null)}
-                      style={{ ...CELL, ...tone(x.planned_h, off ? 0 : x.allocated_h, off), cursor: empty ? undefined : 'default' }}>
-                      {off && x.planned_h <= 0 && x.other_h <= 0 ? '' : x.planned_h > 0 ? f2(x.planned_h) : '–'}
-                      {x.other_h > 0 && <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 400 }}>{`+${f2(x.other_h)} other`}</div>}
-                      {hover?.id === id && !empty && <DayTasks d={x} at={hover.rect} title={`${name(m)} · ${dm(d)}${x.off ? ` · ${x.off}` : ''}`} />}
-                    </td>
-                  );
-                })}
+      <div className="pm-scroll pm-eff-scroll" ref={scroller} onScroll={onScroll}>
+        {measured && (
+          <table className="pm-table" style={{ tableLayout: 'fixed', width: sum(0, cols.length), minWidth: 0 }}>
+            <colgroup>{cols.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
+            <thead>
+              <tr className="pm-head">
+                <th scope="col" colSpan={4} className="pm-sticky pm-eff-name">Member</th>
+                <th scope="col" className="pm-sticky pm-eff-total" style={totalAt}>Total plan</th>
+                <th aria-hidden="true" colSpan={LEAD - 5} />
+                {days.map((d) => (
+                  <th key={d} scope="col" aria-label={d} className={`pm-day${d === today ? ' pm-today' : ''}`}>
+                    <span className="pm-wd">{d === today ? 'Today' : weekday(d)}</span><span className="pm-dn">{dm(d)}</span>
+                  </th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {members.map((m) => (
+                <tr key={m}>
+                  <th scope="row" colSpan={4} className="pm-sticky pm-eff-name">{name(m)}</th>
+                  <td className="pm-sticky pm-eff-total" style={totalAt} aria-label={`Total plan, ${name(m)}`}>{f2(total.get(m) ?? 0)}</td>
+                  <td aria-hidden="true" colSpan={LEAD - 5} />
+                  {days.map((d) => {
+                    const x = at.get(`${m}|${d}`);
+                    const now = d === today ? ' pm-today' : '';
+                    if (!x) return <td key={d} className={`pm-cell${now}`} />;
+                    const off = !!x.off;
+                    const id = `${m}|${d}`;
+                    const empty = x.items.length === 0;
+                    return (
+                      <td key={d} tabIndex={empty ? undefined : 0} aria-label={`${name(m)} ${d}`} className={`pm-cell${now}`}
+                        onMouseEnter={(e) => setHover({ id, rect: e.currentTarget.getBoundingClientRect() })} onMouseLeave={() => setHover(null)}
+                        onFocus={(e) => setHover({ id, rect: e.currentTarget.getBoundingClientRect() })} onBlur={() => setHover(null)}
+                        title={off ? x.off ?? undefined : undefined}
+                        style={{ ...tone(x.planned_h, off ? 0 : x.allocated_h, off), cursor: empty ? undefined : 'default' }}>
+                        {off && x.planned_h <= 0 && x.other_h <= 0 ? '' : x.planned_h > 0 ? f2(x.planned_h) : '–'}
+                        {x.other_h > 0 && <span className="pm-eff-other" title={`${f2(x.other_h)}h on other anken`}>{`+${f2(x.other_h)}`}</span>}
+                        {hover?.id === id && !empty && <DayTasks d={x} at={hover.rect} title={`${name(m)} · ${dm(d)}${x.off ? ` · ${x.off}` : ''}`} />}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
     </section>
   );
 }
 
-const TIP_W = 440;
+const TIP_W = 360;
+
+/** A task of the day on this anken: its function and step (a ticket, its Summary); another anken by its title. */
+const taskName = (i: Day['items'][number]) => {
+  if (i.other || !i.function) return i.title;
+  const s = step(i.step);
+  return s ? `${i.function} – ${s.short}` : i.function;
+};
 
 /**
- * A day's tasks on this anken (sub-phase › function, then the Jira key when it is in Jira and the Summary, never cut off) and the
- * other anken by name, with their hours: on top of the page,
- * under the cell {@code at}, or above it near the bottom of the window; kept inside the window's width.
+ * A day's tasks on this anken (function and step) and the other anken by name, with their hours: on top of the page, under the
+ * cell {@code at}, or above it near the bottom of the window; kept inside the window's width.
  */
 function DayTasks({ d, title, at }: { d: Day; title: string; at: DOMRect }) {
   const here = d.items.filter((i) => !i.other);
   const other = d.items.filter((i) => i.other);
-  // a sub-task in full: its sub-phase and function, then its key and Summary; nothing is cut off
   const line = (i: Day['items'][number], n: number) => (
     <div key={n} style={{ display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'flex-start' }}>
-      <span style={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
-        {!i.other && (i.subphase || i.function) && <span style={{ display: 'block', fontWeight: 600 }}>{[i.subphase, i.function].filter(Boolean).join(' › ')}</span>}
-        <span style={{ display: 'block', color: i.other ? undefined : 'var(--text-muted)' }}>{i.key && !i.other ? `${i.key} · ${i.title}` : i.title}</span>
-      </span>
+      <span style={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{taskName(i)}</span>
       <span style={{ fontWeight: 600, flex: 'none' }}>{`${f2(i.hours)}h`}</span>
     </div>
   );
@@ -112,7 +134,7 @@ function DayTasks({ d, title, at }: { d: Day; title: string; at: DOMRect }) {
     <div role="tooltip" style={{
       position: 'fixed', zIndex: 60, left: Math.max(8, Math.min(at.left, window.innerWidth - TIP_W - 8)),
       ...(below ? { top: at.bottom + 4 } : { bottom: window.innerHeight - at.top + 4 }),
-      width: 'max-content', minWidth: 260, maxWidth: TIP_W, boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, textAlign: 'left', pointerEvents: 'none', fontSize: 12,
+      width: 'max-content', minWidth: 220, maxWidth: TIP_W, boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, textAlign: 'left', pointerEvents: 'none', fontSize: 12,
       background: 'var(--surface-card)', border: '1px solid var(--border-subtle)', boxShadow: 'var(--shadow-raised, 0 8px 24px rgba(16,18,20,.12))',
       color: 'var(--text-body)', fontWeight: 400, display: 'flex', flexDirection: 'column', gap: 6,
     }}>

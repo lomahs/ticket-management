@@ -469,26 +469,29 @@ public class JiraSettingsService {
     /**
      * @param weights step key ("create", "balr", …) → weight
      * @param pic     step key → the role Jira assigns the sub-task to at push: BA or BAL
+     * @param reporter step key → the role that reports the sub-task at push: PIM, BA or BAL
      * @param shares  step key → percent of the step's planned hours the function's BA and BAL carry
      * @param daySplit how the detail plan shares a BA's day between Create (and tickets) and Fix comment, as parts
      * @param own     the anken has its own, not the default
      */
-    public record StepWeightsView(Map<String, Double> weights, Map<String, Role> pic, Map<String, StepWeights.Share> shares,
-                                  StepWeights.DaySplit daySplit, boolean own) {
+    public record StepWeightsView(Map<String, Double> weights, Map<String, Role> pic, Map<String, Role> reporter,
+                                  Map<String, StepWeights.Share> shares, StepWeights.DaySplit daySplit, boolean own) {
     }
 
     private StepWeightsView stepWeightsView(TrackerSettings s, @Nullable String epic) {
         Map<String, Double> w = new LinkedHashMap<>();
         Map<String, Role> pic = new LinkedHashMap<>();
+        Map<String, Role> reporter = new LinkedHashMap<>();
         Map<String, StepWeights.Share> shares = new LinkedHashMap<>();
         StepWeights sw = s.stepWeightsOf(epic);
         for (StepKind k : StepKind.values()) {
             w.put(k.value(), sw.of(k));
             pic.put(k.value(), sw.picOf(k));
+            reporter.put(k.value(), sw.reporterOf(k));
             shares.put(k.value(), sw.shareOf(k));
         }
         TrackerSettings.AnkenSettings a = epic == null ? null : s.anken.get(epic);
-        return new StepWeightsView(w, pic, shares, sw.daySplit(), a != null && a.stepWeights != null);
+        return new StepWeightsView(w, pic, reporter, shares, sw.daySplit(), a != null && a.stepWeights != null);
     }
 
     /** The default when {@code epic} is null or blank. */
@@ -499,16 +502,24 @@ public class JiraSettingsService {
     /**
      * @param raw       every step key → a weight of 0 or more
      * @param rawPic    step key → BA or BAL; null keeps what the scope has
+     * @param rawReporter step key → PIM, BA or BAL; null keeps what the scope has
      * @param rawShares step key → BA and BAL percent, each 0–100 and together 100 at most; null keeps what the scope has
      * @param daySplit  Create and Fix comment parts of a BA's day, 0 or more and not both 0; null keeps what the scope has
      */
     public StepWeightsView saveStepWeights(@Nullable String epic, Map<String, Double> raw, @Nullable Map<String, Role> rawPic,
                                            @Nullable Map<String, StepWeights.Share> rawShares, StepWeights.@Nullable DaySplit daySplit) {
+        return saveStepWeights(epic, raw, rawPic, rawShares, daySplit, null);
+    }
+
+    public StepWeightsView saveStepWeights(@Nullable String epic, Map<String, Double> raw, @Nullable Map<String, Role> rawPic,
+                                           @Nullable Map<String, StepWeights.Share> rawShares, StepWeights.@Nullable DaySplit daySplit,
+                                           @Nullable Map<String, Role> rawReporter) {
         String scope = tracked(epic);
         StepWeights now = settings.load().stepWeightsOf(scope);
         Map<StepKind, Double> w = new EnumMap<>(StepKind.class);
         Map<StepKind, Role> pic = new EnumMap<>(now.pic());
         Map<StepKind, StepWeights.Share> shares = new EnumMap<>(now.shares());
+        Map<StepKind, Role> reporter = new EnumMap<>(now.reporter());
         for (StepKind k : StepKind.values()) {
             Double v = raw.get(k.value());
             if (v == null || !(v >= 0)) {
@@ -522,6 +533,13 @@ public class JiraSettingsService {
                 }
                 pic.put(k, r);
             }
+            Role rep = rawReporter == null ? null : rawReporter.get(k.value());
+            if (rep != null) {
+                if (rep != Role.PIM && rep != Role.BA && rep != Role.BAL) {
+                    throw new Invalid("A step is reported by the PIM, the BA or the BAL", "reporter." + k.value());
+                }
+                reporter.put(k, rep);
+            }
             StepWeights.Share sh = rawShares == null ? null : rawShares.get(k.value());
             if (sh != null) {
                 if (!(sh.ba() >= 0 && sh.ba() <= 100 && sh.bal() >= 0 && sh.bal() <= 100) || sh.ba() + sh.bal() > 100 + 1e-9) {
@@ -533,7 +551,7 @@ public class JiraSettingsService {
         if (daySplit != null && !(daySplit.create() >= 0 && daySplit.fix() >= 0 && daySplit.create() + daySplit.fix() > 0)) {
             throw new Invalid("The Create and Fix comment parts of a BA's day are 0 or more, and not both 0", "day_split");
         }
-        StepWeights sw = new StepWeights(w, pic, shares, daySplit != null ? daySplit : now.daySplit());
+        StepWeights sw = new StepWeights(w, pic, shares, daySplit != null ? daySplit : now.daySplit(), reporter);
         TrackerSettings saved = settings.update(s -> {
             if (scope == null) {
                 s.stepWeights = sw;

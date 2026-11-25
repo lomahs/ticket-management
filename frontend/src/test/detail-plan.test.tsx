@@ -96,7 +96,7 @@ describe('detail plan', () => {
     days: [{ member_id: 'an', date: '2026-10-11', planned_h: 0, allocated_h: 0, off: 'Weekend', other_h: 0, items: [] },
       { member_id: 'an', date: '2026-10-12', planned_h: 8, allocated_h: 8, off: null, other_h: 0, items: [{ key: null, title: '[PAY] Run', subphase: 'ITA Execute', function: 'Run', hours: 8, other: false }] },
       { member_id: 'an', date: '2026-10-13', planned_h: 9, allocated_h: 8, off: null, other_h: 3, items: [{ key: null, title: '[PAY] Run', subphase: 'ITA Execute', function: 'Run', hours: 8, other: false },
-        { key: 'PAY-1290', title: 'Refund – Create', subphase: 'ITA Prepare test environment and data', function: 'SCR-0042 Refund', hours: 1, other: false },
+        { key: 'PAY-1290', title: 'Refund – Create', subphase: 'ITA Prepare test environment and data', function: 'SCR-0042 Refund', step: 'create', hours: 1, other: false },
         { key: 'PAY-1300', title: 'Refund', subphase: null, function: null, hours: 3, other: true }] }],
   };
 
@@ -170,13 +170,17 @@ describe('detail plan', () => {
     expect(screen.getByText('ITA ends 10/14 · master 10/13 · 1 day late')).toBeTruthy();
     const days = screen.getByRole('region', { name: 'Effort per member per day' });
     const tue = within(days).getByLabelText('An 2026-10-13');
-    expect(tue.textContent).toBe('9.00+3.00 other'); // the planned hours only, red above the 8h allocation
-    expect(within(days).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Member', 'Mon', 'Tue', '10/12', '10/13']); // no weekend
+    expect(tue.textContent).toBe('9.00+3.00'); // the planned hours, red above the 8h allocation, then the hours on other anken
+    // the matrix's days, column for column, after each member's total
+    const heads = within(days).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(heads.slice(0, 2)).toEqual(['Member', 'Total plan']);
+    expect(heads.slice(2)).toEqual(within(screen.getByRole('region', { name: 'Detail plan matrix' })).getAllByRole('columnheader').slice(8).map((h) => h.textContent));
+    expect(within(days).getByLabelText('Total plan, An').textContent).toBe('17.00');
     fireEvent.mouseEnter(tue);
     const tip = screen.getByRole('tooltip');
     expect(days.contains(tip)).toBe(false); // above the page, not clipped by the section
-    expect(tip.textContent).toContain('PAY-1290 · Refund – Create'); // a task of this anken
-    expect(within(tip).getByText('ITA Prepare test environment and data › SCR-0042 Refund')).toBeTruthy(); // its sub-phase and function in full
+    expect(within(tip).getByText('SCR-0042 Refund – Create')).toBeTruthy(); // a step of this anken: its function and step only
+    expect(tip.textContent).not.toContain('PAY-1290');
     expect(tip.textContent).toContain('Other anken');
     expect(tip.textContent).toContain('Refund3.00h'); // another anken: its name and hours
   });
@@ -315,6 +319,56 @@ describe('detail plan', () => {
     await waitFor(() => expect(sent).toEqual([['preview', { refs: null, force: true }], ['push', { refs: null, force: true }]]));
   });
 
+  it('picks every step of a function with its box, and shows when only some are', async () => {
+    onboarding({ step: 5 });
+    members();
+    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView())));
+    renderApp('/planning/detail?anken=PAY-1100');
+    const login = await screen.findByLabelText('Pick Login') as HTMLInputElement;
+    fireEvent.click(login);
+    const step = (s: string) => screen.getByLabelText(`Pick [PAY] Login – ${s}`) as HTMLInputElement;
+    expect([step('Create').checked, step('BAL Review').checked]).toEqual([true, true]);
+    expect(within(screen.getByRole('group', { name: 'Picked functions and steps' })).getByText('1 function selected')).toBeTruthy();
+    fireEvent.click(step('Create'));
+    expect(login.checked).toBe(false);
+    expect(login.indeterminate).toBe(true);
+    expect(login.getAttribute('aria-checked')).toBe('mixed');
+    expect(within(screen.getByRole('group', { name: 'Picked functions and steps' })).getByText('1 step selected')).toBeTruthy();
+    fireEvent.click(login); // some picked: all of them
+    expect(step('Create').checked).toBe(true);
+    fireEvent.click(login); // all picked: none
+    expect([step('Create').checked, step('BAL Review').checked]).toEqual([false, false]);
+    expect(screen.queryByRole('group', { name: 'Picked functions and steps' })).toBeNull();
+  });
+
+  it('renames a function not in Jira yet, and one in Jira by its sub-tasks not Done', async () => {
+    const sent: unknown[] = [];
+    onboarding({ step: 5 });
+    members();
+    const done = mline('PAY-1202', null, 'balr', '[PAY] Refund – BAL Review', 1, { issue_key: 'PAY-1202', function: 'Refund', subphase: 'Create test case', closed: true });
+    server.use(
+      http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ lines: [...LINES, REFUND, done] }))),
+      http.put('*/api/v1/planning/PAY-1100/detail/function', async ({ request }) => { sent.push(await request.json()); return HttpResponse.json(detailView({ lines: [...LINES, REFUND, done] })); }),
+    );
+    renderApp('/planning/detail?anken=PAY-1100');
+    fireEvent.click(await screen.findByRole('button', { name: 'Rename Login' }));
+    const box = screen.getByLabelText('Name of Login') as HTMLInputElement;
+    fireEvent.change(box, { target: { value: 'Sign in' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.blur(box);
+    await waitFor(() => expect(sent).toEqual([{ row_id: 1, name: 'Sign in' }]));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Refund' }));
+    const jira = screen.getByLabelText('Name of Refund');
+    fireEvent.change(jira, { target: { value: 'Refund all' } });
+    fireEvent.keyDown(jira, { key: 'Escape' }); // put back: nothing is sent
+    expect(screen.queryByLabelText('Name of Refund')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Refund' }));
+    fireEvent.change(screen.getByLabelText('Name of Refund'), { target: { value: 'Refund all' } });
+    fireEvent.blur(screen.getByLabelText('Name of Refund'));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual({ issue_keys: ['PAY-1201'], name: 'Refund all' }); // the Done one keeps its name
+  });
+
   it('pushes only the picked functions and steps', async () => {
     const sent: unknown[] = [];
     onboarding({ step: 5 });
@@ -329,7 +383,7 @@ describe('detail plan', () => {
     const bar = screen.getByRole('group', { name: 'Picked functions and steps' });
     expect(within(bar).getByText('1 function, 1 step selected')).toBeTruthy();
     fireEvent.click(within(bar).getByRole('button', { name: 'Push' }));
-    await waitFor(() => expect(sent).toEqual([{ refs: ['2', '1:balr'], force: false }]));
+    await waitFor(() => expect(sent).toEqual([{ refs: ['1:balr', '2'], force: false }]));
     expect(await screen.findByRole('dialog', { name: 'Push review' })).toBeTruthy();
   });
 

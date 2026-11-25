@@ -24,7 +24,9 @@ import tracker.domain.Text;
  * @param whole       the rows with every step in Jira or removed, and at least one in Jira
  */
 record RowLinks(Map<String, String> issueOfStep, Map<String, Long> rowOfIssue, Map<Long, String> chainOfRow, Set<Long> whole) {
-    static RowLinks of(TrackerContext ctx, String epic, List<EstimationRow> rows, Map<Long, List<PlanRows.RowStep>> stepsOf) {
+    /** @param renamed a sub-task in Jira whose function is renamed in the plan (not pushed yet) → its new name */
+    static RowLinks of(TrackerContext ctx, String epic, List<EstimationRow> rows, Map<Long, List<PlanRows.RowStep>> stepsOf,
+                       Map<String, String> renamed) {
         List<Issue> subs = ctx.subtasks().stream().filter(i -> i.epicKey().equals(epic) && Text.hasText(i.parentKey())).toList();
         Map<String, String> issueOfStep = new HashMap<>();
         Map<String, Long> rowOfIssue = new HashMap<>();
@@ -38,7 +40,7 @@ record RowLinks(Map<String, String> issueOfStep, Map<String, Long> rowOfIssue, M
             boolean all = true;
             for (PlanRows.RowStep st : stepsOf.getOrDefault(r.id(), List.of())) {
                 Issue found = subs.stream().filter(i -> i.parentKey().equals(r.taskKey()) && i.step() == st.kind()
-                        && name.equalsIgnoreCase(Text.orElse(Text.orElse(i.functionId(), i.functionName()), "").strip())
+                        && name.equalsIgnoreCase(functionOf(i, renamed))
                         && !rowOfIssue.containsKey(i.key())).findFirst().orElse(null);
                 if (found != null) {
                     issueOfStep.put(st.ref(), found.key());
@@ -53,6 +55,12 @@ record RowLinks(Map<String, String> issueOfStep, Map<String, Long> rowOfIssue, M
             }
         }
         return new RowLinks(issueOfStep, rowOfIssue, chainOfRow, whole);
+    }
+
+    /** The name a sub-task's function is matched by: its new name in the plan, else its function id or name in Jira. */
+    static String functionOf(Issue i, Map<String, String> renamed) {
+        String to = renamed.get(i.key());
+        return (to != null ? to : Text.orElse(Text.orElse(i.functionId(), i.functionName()), "")).strip();
     }
 
     /** The steps of a row Jira does not have yet. */

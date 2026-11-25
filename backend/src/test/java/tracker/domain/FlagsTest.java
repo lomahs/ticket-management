@@ -99,6 +99,18 @@ class FlagsTest {
     }
 
     @Test
+    void balIsTheReporterOfTheStepsTheBalReportsWhenThePimReportsCreate() {
+        // as the Detail plan pushes: the PIM reports Create and BAL Review (assigned to the BA), the BAL the Fix comments
+        Issue create = issue().key("D1").fid("F4").step(StepKind.CREATE).assignee("an").reporter("pim").build();
+        Issue review = issue().key("D2").fid("F4").step(StepKind.BAL_REVIEW).assignee("an").reporter("pim").build();
+        Issue fix = issue().key("D3").fid("F4").step(StepKind.FIX_BAL).assignee("minh").reporter("minh").build();
+        assertThat(fn(create, review, fix).balId(MEMBERS)).isEqualTo("minh");
+        // nobody with the BAL role reports: the first BAL among the later steps' assignees
+        Issue fixByPim = issue().key("E3").fid("F5").step(StepKind.FIX_BAL).assignee("minh").reporter("pim").build();
+        assertThat(fn(issue().key("E1").fid("F5").step(StepKind.CREATE).reporter("pim").build(), fixByPim).balId(MEMBERS)).isEqualTo("minh");
+    }
+
+    @Test
     void aFunctionWithoutJmStepsHasThreeSteps() {
         List<Issue> three = five("F1", "CCCNN").subList(0, 3);
         Function f = Flags.buildFunctions(three).get(0);

@@ -42,6 +42,7 @@ import tracker.application.service.DetailPlanService;
 import tracker.application.service.DetailPlanService.CellIn;
 import tracker.application.service.DetailPlanService.DayHours;
 import tracker.application.service.DetailPlanService.JiraLineIn;
+import tracker.application.service.DetailPlanService.RenameIn;
 import tracker.application.service.DetailPlanService.DetailPlanView;
 import tracker.application.service.DetailPlanService.DraftIn;
 import tracker.application.service.DetailPlanService.MatrixLine;
@@ -991,6 +992,51 @@ class DetailPlanMatrixTest {
                 i.plannedStart(), i.plannedEnd(), 3, 2, i.created(), i.jiraStatus(), i.functionId(), i.functionName(), i.step(),
                 List.of(new Worklog("2026-10-06", "an", 1, "")), i.events(), i.reporterId(), i.labels()));
         return key;
+    }
+
+    @Test
+    void renamingAFunctionNotInJiraRenamesEachOfItsSteps() {
+        List<EstimationRow> rows = scheduled();
+        long login = rows.get(0).id();
+        DetailPlanView v = detail.renameFunction(ALL, EPIC, new RenameIn(login, null, " Sign in "));
+        assertThat(estimationRows.findByEpic(EPIC).getFirst().functionName()).isEqualTo("Sign in");
+        assertThat(v.lines().stream().filter(l -> Objects.equals(l.rowId(), login))).hasSize(5)
+                .allMatch(l -> l.function().equals("Sign in") && l.summary().contains("Sign in") && !l.summary().contains("Login"));
+        assertThatThrownBy(() -> detail.renameFunction(ALL, EPIC, new RenameIn(login, null, " ")))
+                .isInstanceOf(AppError.Invalid.class).hasMessage("Function is required");
+        // another function of the same Task cannot take the name; one under another Task can
+        estimation.save(ALL, EPIC, List.of(row(0, "Sign in", 5, 8, task("ITA Create test case")), row(1, "Search", 3, 8, task("ITA Create test case")),
+                row(2, "Pay", 3, 8, task("ITB Create test case"))));
+        List<EstimationRow> now = estimationRows.findByEpic(EPIC);
+        assertThatThrownBy(() -> detail.renameFunction(ALL, EPIC, new RenameIn(now.get(1).id(), null, "sign in")))
+                .isInstanceOf(AppError.Invalid.class).hasMessage("sign in is already a function of its Task");
+        detail.renameFunction(ALL, EPIC, new RenameIn(now.get(2).id(), null, "Sign in"));
+        assertThat(estimationRows.findByEpic(EPIC).get(2).functionName()).isEqualTo("Sign in");
+    }
+
+    @Test
+    void renamingAFunctionInJiraRenamesItsSubTasksWithThePush() {
+        scheduled();
+        closeDemoSubtasks();
+        estimationRows.save(EPIC, List.of()); // only the sub-tasks in Jira are left
+        String key = smallSubtask("Export");
+        planDays.save(key, Map.of("2026-10-06", 1.0, "2026-10-07", 1.0, "2026-10-08", 1.0));
+        assertThat(line(detail.view(ALL, EPIC), key).function()).isEqualTo("Export");
+        MatrixLine l = line(detail.renameFunction(ALL, EPIC, new RenameIn(null, List.of(key), "Export all")), key);
+        assertThat(l.function()).isEqualTo("Export all");
+        assertThat(l.summary()).isEqualTo("[PAY] Export all");
+        assertThat(l.pending()).isTrue();
+        // a PIC changed afterwards keeps the new name
+        detail.editJiraLine(ALL, EPIC, key, new JiraLineIn(null, "binh"));
+        assertThat(detail.pushPreview(ALL, EPIC).updates()).singleElement().satisfies(u ->
+                assertThat(u.changes()).extracting(c -> c.field().value()).containsExactlyInAnyOrder("summary", "assignee"));
+        detail.push(ADMIN, ALL, EPIC);
+        assertThat(issues.findByKey(key).orElseThrow().summary()).isEqualTo("[PAY] Export all");
+        assertThat(line(detail.view(ALL, EPIC), key).pending()).isFalse();
+        // back to Jira's name: nothing is pending
+        detail.renameFunction(ALL, EPIC, new RenameIn(null, List.of(key), "Export"));
+        detail.renameFunction(ALL, EPIC, new RenameIn(null, List.of(key), "Export all"));
+        assertThat(line(detail.view(ALL, EPIC), key).pending()).isFalse();
     }
 
     @Test

@@ -33,6 +33,10 @@ export interface LineActions {
   deleteStep: (l: MatrixLine) => void;
   assign: (r: Row, slot: Slot, id: string | null) => void;
   togglePick: (key: string) => void;
+  /** Picks every step of a function (its group key) that can be picked, or unpicks them all when they all are. */
+  pickAll: (key: string) => void;
+  /** Renames a function (its group key) and every step of it. */
+  rename: (key: string, to: string) => void;
   openTicket: (key: string) => void;
   /** Folds or unfolds a level of the matrix. */
   fold: (key: string) => void;
@@ -41,8 +45,8 @@ export interface LineActions {
 }
 const noop = () => Promise.resolve();
 export const LineActionsContext = createContext<LineActions>({
-  sendCell: noop, sendStep: noop, sendJira: noop, deleteStep: () => {}, assign: () => {}, togglePick: () => {}, openTicket: () => {}, fold: () => {},
-  swap: () => {},
+  sendCell: noop, sendStep: noop, sendJira: noop, deleteStep: () => {}, assign: () => {}, togglePick: () => {}, pickAll: () => {}, rename: () => {},
+  openTicket: () => {}, fold: () => {}, swap: () => {},
 });
 
 /**

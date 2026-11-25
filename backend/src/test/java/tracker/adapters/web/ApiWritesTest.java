@@ -71,6 +71,19 @@ class ApiWritesTest extends ApiTestSupport {
     }
 
     @Test
+    void stepWeightsKeepWhoReportsEachStep() throws Exception {
+        Map<String, Object> w = Map.of("create", 1.0, "balr", 0.25, "fixb", 0.3, "jmr", 0.25, "fixj", 0.2);
+        JsonNode def = call(get("/api/v1/settings/step-weights")).json().get("reporter");
+        assertThat(List.of(def.get("create").asText(), def.get("balr").asText(), def.get("fixb").asText(), def.get("jmr").asText(),
+                def.get("fixj").asText())).containsExactly("PIM", "PIM", "BAL", "BAL", "BAL");
+        JsonNode saved = call(json(put("/api/v1/settings/step-weights").param("anken", "PAY-1100"), Map.of("weights", w,
+                "reporter", Map.of("fixj", "BA")))).json();
+        assertThat(saved.get("reporter").get("fixj").asText()).isEqualTo("BA");
+        assertThat(saved.get("reporter").get("create").asText()).isEqualTo("PIM"); // the others are kept
+        problem(call(json(put("/api/v1/settings/step-weights"), Map.of("weights", w, "reporter", Map.of("create", "JM")))), 422, "invalid");
+    }
+
+    @Test
     void stepWeightsRejectMissingOrNegative() throws Exception {
         JsonNode missing = problem(call(json(put("/api/v1/settings/step-weights"),
                 Map.of("weights", Map.of("create", 1.0, "balr", 0.25, "fixb", 0.3, "jmr", 0.25)))), 422, "invalid");

@@ -35,11 +35,13 @@ export function StepWeightsTab() {
 }
 
 type Pic = 'BA' | 'BAL';
-const COLS = 'minmax(140px,1.4fr) repeat(4,minmax(90px,1fr))';
+type Reporter = 'PIM' | 'BA' | 'BAL';
+const COLS = 'minmax(140px,1.4fr) repeat(5,minmax(90px,1fr))';
+const reporterOf = (r?: string | null): Reporter => (r === 'BA' || r === 'BAL' ? r : 'PIM');
 
 /**
- * Per step: its weight (× Create), who Jira assigns it to at push (PIC) and the percent of its planned hours the function's
- * BA and BAL carry in every effort number (0 and 0: counted for nobody).
+ * Per step: its weight (× Create), who Jira assigns it to and who reports it at push, and the percent of its planned hours the
+ * function's BA and BAL carry in every effort number (its PIC; 0 and 0: counted for nobody).
  */
 function WeightsForm({ anken, v }: { anken: string | null; v: Schemas['StepWeightsView'] }) {
   const toast = useToast();
@@ -47,6 +49,7 @@ function WeightsForm({ anken, v }: { anken: string | null; v: Schemas['StepWeigh
   const reset = useResetStepWeights(anken ?? '');
   const [w, setW] = useState<Record<string, string>>(Object.fromEntries(STEPS.map((s) => [s.k, String(v.weights[s.k] ?? 0)])));
   const [pic, setPic] = useState<Record<string, Pic>>(Object.fromEntries(STEPS.map((s) => [s.k, v.pic[s.k] === 'BAL' ? 'BAL' : 'BA'])));
+  const [reporter, setReporter] = useState<Record<string, Reporter>>(Object.fromEntries(STEPS.map((s) => [s.k, reporterOf(v.reporter?.[s.k])])));
   const [ba, setBa] = useState<Record<string, string>>(Object.fromEntries(STEPS.map((s) => [s.k, String(v.shares[s.k]?.ba ?? 0)])));
   const [bal, setBal] = useState<Record<string, string>>(Object.fromEntries(STEPS.map((s) => [s.k, String(v.shares[s.k]?.bal ?? 0)])));
   const [day, setDay] = useState({ create: String(v.day_split?.create ?? 2), fix: String(v.day_split?.fix ?? 1) });
@@ -61,6 +64,7 @@ function WeightsForm({ anken, v }: { anken: string | null; v: Schemas['StepWeigh
   const body = (): Schemas['StepWeightsIn'] => ({
     weights: Object.fromEntries(STEPS.map((s) => [s.k, num(w, s.k)])),
     pic: { ...pic },
+    reporter: { ...reporter },
     shares: Object.fromEntries(STEPS.map((s) => [s.k, { ba: num(ba, s.k), bal: num(bal, s.k) }])),
     day_split: { create: dayCreate, fix: dayFix },
   });
@@ -68,19 +72,21 @@ function WeightsForm({ anken, v }: { anken: string | null; v: Schemas['StepWeigh
     <TextField aria-label={label} type="number" size="sm" value={r[k]} onChange={(x) => set((p) => ({ ...p, [k]: x }))} />
   );
   return (
-    <Section title="Step weights" sub={`Effort of a step = Create effort × its weight. PIC: who Jira assigns the sub-task to when the plan is pushed (the function's BA or BAL). Effort: how the step's planned hours are shared between the function's BA and BAL in every screen; 0 % and 0 % count for nobody (JM Review, which only sets the dates of its own step). Logged hours count for whoever logs them. ${anken
+    <Section title="Step weights" sub={`Effort of a step = Create effort × its weight. Assignee: who Jira assigns the sub-task to when the plan is pushed (the function's BA or BAL). Reporter: who reports it (the PIM who pushes, else the anken's PIM; the function's BA or BAL). Effort: how the step's planned hours are shared between the function's BA and BAL in every screen, the step's PIC in the Detail plan (the BAL when the BAL has a share); 0 % and 0 % count for nobody (JM Review: its PIC is the JM, who only sets the dates of its own step). Logged hours count for whoever logs them. ${anken
       ? (v.own ? `${anken} has its own weights.` : `${anken} uses the default weights.`) : 'Anken without their own weights use these.'}`}>
       <div role="table" aria-label="Step weights" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div role="row" className="eyebrow" style={{ display: 'grid', gridTemplateColumns: COLS, gap: 10 }}>
-          <span role="columnheader">Step</span><span role="columnheader">Weight (× Create)</span><span role="columnheader">PIC</span>
+          <span role="columnheader">Step</span><span role="columnheader">Weight (× Create)</span><span role="columnheader">Assignee</span><span role="columnheader">Reporter</span>
           <span role="columnheader">Effort: BA %</span><span role="columnheader">Effort: BAL %</span>
         </div>
         {STEPS.map((s) => (
           <div key={s.k} role="row" style={{ display: 'grid', gridTemplateColumns: COLS, gap: 10, alignItems: 'center' }}>
             <span role="cell" className="heading">{s.label}</span>
             <span role="cell">{field(`${s.label} weight`, w, setW, s.k)}</span>
-            <span role="cell"><Select aria-label={`${s.label} PIC`} value={pic[s.k]} onChange={(x) => setPic((p) => ({ ...p, [s.k]: x as Pic }))}
+            <span role="cell"><Select aria-label={`${s.label} assignee`} value={pic[s.k]} onChange={(x) => setPic((p) => ({ ...p, [s.k]: x as Pic }))}
               options={[{ value: 'BA', label: 'BA' }, { value: 'BAL', label: 'BAL' }]} /></span>
+            <span role="cell"><Select aria-label={`${s.label} reporter`} value={reporter[s.k]} onChange={(x) => setReporter((p) => ({ ...p, [s.k]: reporterOf(x) }))}
+              options={[{ value: 'PIM', label: 'PIM' }, { value: 'BA', label: 'BA' }, { value: 'BAL', label: 'BAL' }]} /></span>
             <span role="cell">{field(`${s.label} BA share`, ba, setBa, s.k)}</span>
             <span role="cell">{field(`${s.label} BAL share`, bal, setBal, s.k)}</span>
           </div>

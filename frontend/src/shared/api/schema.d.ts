@@ -1028,6 +1028,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/planning/{epic}/detail/function": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["renameDetailFunction"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/planning/{epic}/detail/import": {
         parameters: {
             query?: never;
@@ -2214,6 +2230,7 @@ export interface components {
             hours: number;
             key: string | null;
             other: boolean;
+            step: string | null;
             subphase: string | null;
             title: string;
         };
@@ -3109,6 +3126,12 @@ export interface components {
         QuestionIn: {
             q: string;
         };
+        RenameBody: {
+            issueKeys?: string[];
+            name: string;
+            /** Format: int64 */
+            row_id?: number | null;
+        };
         Rework: {
             /** Format: double */
             avg_rounds: number;
@@ -3243,6 +3266,9 @@ export interface components {
             pic?: {
                 [key: string]: "BA" | "PM" | "PIM" | "BAL" | "JM";
             } | null;
+            reporter?: {
+                [key: string]: "BA" | "PM" | "PIM" | "BAL" | "JM";
+            } | null;
             shares?: {
                 [key: string]: components["schemas"]["Share"];
             } | null;
@@ -3254,6 +3280,9 @@ export interface components {
             day_split: components["schemas"]["DaySplit"];
             own: boolean;
             pic: {
+                [key: string]: "BA" | "PM" | "PIM" | "BAL" | "JM";
+            };
+            reporter: {
                 [key: string]: "BA" | "PM" | "PIM" | "BAL" | "JM";
             };
             shares: {
@@ -5345,6 +5374,32 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailPlanView"];
+                };
+            };
+        };
+    };
+    renameDetailFunction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameBody"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

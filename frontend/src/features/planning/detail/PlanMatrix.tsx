@@ -9,7 +9,8 @@ import { dm, f2, hrs, WDN } from '../../../shared/format/dates';
 import { STEPS } from '../../../shared/format/labels';
 import { useOpenTicket } from '../../../shared/state/ticket';
 import { useToast } from '../../../shared/state/toast';
-import { detailPlanQuery, useCellWriter, useEditJiraLine, useEditStep, useDeleteStep, useShiftPlan, type DetailPlanView, type MatrixLine } from './api';
+import { detailPlanQuery, useCellWriter, useEditJiraLine, useEditStep, useDeleteStep, useRenameFunction, useShiftPlan, type DetailPlanView, type MatrixLine } from './api';
+import { EffortDays } from './EffortDays';
 import { lineMarks, withTyped } from './matrixModel';
 import { usePersonName, type Person } from './DetailPlan';
 import { checkText } from './PlanSummary';
@@ -96,7 +97,8 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
   const jira = useEditJiraLine(epic);
   const shift = useShiftPlan(epic);
   const del = useDeleteStep(epic);
-  // the functions picked to shift (group keys), and by how many working days which way
+  const renaming = useRenameFunction(epic);
+  // the steps picked to shift or push (line refs; a function picks all of its own), and by how many working days which way
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [by, setBy] = useState('1');
   const [way, setWay] = useState<'later' | 'earlier'>('later');
@@ -113,6 +115,9 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
   const navigate = route.useNavigate();
   const setShowDone = (on: boolean) => navigate({ search: (s) => ({ ...s, done: on || undefined }), replace: true });
   const scroller = useRef<HTMLDivElement>(null);
+  // the effort per member per day above: the widths of the matrix's columns, and its days scrolled with the matrix's
+  const effort = useRef<HTMLDivElement>(null);
+  const [cols, setCols] = useState<number[]>([]);
   const search = useRef<HTMLInputElement>(null);
   const personName = usePersonName(people);
   const name = (id?: string | null) => (id ? personName(id) : '');
@@ -204,12 +209,35 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
   const clearAll = () => { clearHiding(); setFrom(''); setTo(''); };
 
   const togglePick = toggleIn(setPicked);
-  // picks are functions (group keys) and steps (line refs); one no longer in the plan (pushed, removed) is forgotten
-  const pickedGroups = allGroups.filter((g) => picked.has(g.key));
-  const pickedSteps = v.lines.filter((l) => picked.has(l.ref) && !l.removed && !l.closed);
-  const shiftRefs = [...new Set([...pickedGroups.flatMap((g) => g.lines), ...pickedSteps].filter((l) => !l.removed && !l.closed).map((l) => l.ref))];
-  const pickedText = [pickedGroups.length > 0 && plural(pickedGroups.length, 'function'), pickedSteps.length > 0 && plural(pickedSteps.length, 'step')]
+  // the steps of a function that can be picked: not removed, not Done
+  const pickable = (g: Group) => g.lines.filter((l) => !l.removed && !l.closed).map((l) => l.ref);
+  const pickOf = (g: Group): 'all' | 'some' | 'none' => {
+    const refs = pickable(g);
+    const n = refs.filter((r) => picked.has(r)).length;
+    return n === 0 ? 'none' : n === refs.length ? 'all' : 'some';
+  };
+  // a function picks or unpicks all of its steps at once
+  const pickAll = (k: string) => {
+    const g = allGroups.find((x) => x.key === k);
+    if (!g) return;
+    const refs = pickable(g);
+    const all = refs.length > 0 && refs.every((r) => picked.has(r));
+    setPicked((s) => { const n = new Set(s); refs.forEach((r) => { if (all) n.delete(r); else n.add(r); }); return n; });
+  };
+  // a step no longer in the plan (pushed, removed) is forgotten; a function with all its steps picked counts as one
+  const shiftRefs = v.lines.filter((l) => picked.has(l.ref) && !l.removed && !l.closed).map((l) => l.ref);
+  const wholeGroups = allGroups.filter((g) => pickable(g).length > 0 && pickOf(g) === 'all');
+  const inWhole = new Set(wholeGroups.flatMap(pickable));
+  const loneSteps = shiftRefs.filter((r) => !inWhole.has(r)).length;
+  const pickedText = [wholeGroups.length > 0 && plural(wholeGroups.length, 'function'), loneSteps > 0 && plural(loneSteps, 'step')]
     .filter(Boolean).join(', ');
+  const rename = (k: string, to: string) => {
+    const g = allGroups.find((x) => x.key === k);
+    if (!g) return;
+    const body = g.row ? { row_id: g.row.id, name: to }
+      : { issue_keys: g.lines.filter((l) => l.issue_key != null && !l.closed).map((l) => l.issue_key ?? ''), name: to };
+    renaming.mutateAsync(body).then(() => toast(g.row ? `Renamed to ${to}` : `Renamed to ${to}: its sub-tasks take the name with the push`), fail);
+  };
   const shiftBy = Math.min(366, Math.max(1, Math.round(Number(by)) || 1));
   const shiftPicked = () => {
     shift.mutateAsync({ refs: shiftRefs, days: way === 'later' ? shiftBy : -shiftBy }).then(() => {
@@ -225,6 +253,27 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
     const edge = sc?.querySelector<HTMLElement>('thead .pm-c4');
     if (sc && th && edge) sc.scrollTo({ left: Math.max(0, th.offsetLeft - edge.offsetLeft - edge.offsetWidth - 8), behavior: 'smooth' });
   };
+
+  // the widths of the matrix's columns as its header has them, for the effort above to line its days up with
+  useLayoutEffect(() => {
+    const row = scroller.current?.querySelector('thead tr');
+    if (!row) return;
+    const ths = [...row.children] as HTMLElement[];
+    const read = () => {
+      const w = ths.map((th) => th.getBoundingClientRect().width);
+      setCols((c) => (c.length === w.length && c.every((x, i) => Math.abs(x - w[i]) < 0.5) ? c : w));
+    };
+    read();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(read);
+    ths.forEach((th) => ro.observe(th));
+    return () => ro.disconnect();
+  }, [days]);
+  // one scrolls the other's days
+  const follow = (from: HTMLDivElement | null, to: HTMLDivElement | null) => {
+    if (from && to && to.scrollLeft !== from.scrollLeft) to.scrollLeft = from.scrollLeft;
+  };
+  useLayoutEffect(() => follow(scroller.current, effort.current), [cols]);
 
   // a line asked for (from the table of what stands before the push): its levels unfold, the filters go when they hide it,
   // then it scrolls into view
@@ -270,7 +319,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
   // renders again only when its own data changes
   const latest = useRef<LineActions | null>(null);
   useLayoutEffect(() => {
-    latest.current = { sendCell, sendStep, sendJira, deleteStep, assign, togglePick, openTicket, fold, swap };
+    latest.current = { sendCell, sendStep, sendJira, deleteStep, assign, togglePick, pickAll, rename, openTicket, fold, swap };
   });
   const [actions] = useState<LineActions>(() => ({
     sendCell: (l, day, hours) => latest.current?.sendCell(l, day, hours) ?? Promise.resolve(),
@@ -279,6 +328,8 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
     deleteStep: (l) => latest.current?.deleteStep(l),
     assign: (r, slot, id) => latest.current?.assign(r, slot, id),
     togglePick: (key) => latest.current?.togglePick(key),
+    pickAll: (key) => latest.current?.pickAll(key),
+    rename: (key, to) => latest.current?.rename(key, to),
     openTicket: (key) => latest.current?.openTicket(key),
     fold: (key) => latest.current?.fold(key),
     swap: (a, b) => latest.current?.swap(a, b),
@@ -293,7 +344,8 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
     const rows = gs.filter((x) => x.row);
     const i = rows.indexOf(g);
     return (
-      <GroupRow key={g.key} k={g.key} name={g.name} row={g.row} lines={linesOf([g])} closed={folded.has(g.key)} picked={picked.has(g.key)} admin={admin}
+      <GroupRow key={g.key} k={g.key} name={g.name} row={g.row} lines={linesOf([g])} closed={folded.has(g.key)} pick={pickOf(g)} admin={admin}
+        renamable={!!g.row || g.lines.some((l) => l.issue_key != null && !l.closed)}
         issues={g.row ? rowIssues(g.row) : []} warnings={g.row ? rowWarnings(g.row) : []} prev={rows[i - 1]?.row?.id} next={rows[i + 1]?.row?.id}
         days={days} today={today} />
     );
@@ -346,6 +398,8 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
 
   return (
     <LineActionsContext value={actions}>
+      <EffortDays v={v} name={personName} days={days} today={today} cols={cols} scroller={effort}
+        onScroll={() => follow(effort.current, scroller.current)} />
       <section className="card pm" aria-label="Detail plan matrix">
         <div className="pm-bar">
           <span className="pm-bar-t">Plan by day</span>
@@ -414,7 +468,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
             <Button size="sm" appearance="subtle" onClick={() => setPicked(new Set())}>Cancel</Button>
           </div>
         )}
-        <div className="pm-scroll" ref={scroller}>
+        <div className="pm-scroll" ref={scroller} onScroll={() => follow(scroller.current, effort.current)}>
           <table className="pm-table">
             <thead>
               <tr className="pm-head">

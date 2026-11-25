@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -22,6 +23,7 @@ import tracker.domain.DetailScheduler.Placed;
 import tracker.domain.Effort;
 import tracker.domain.EstimationRow;
 import tracker.domain.Issue;
+import tracker.domain.Member;
 import tracker.domain.Numbers;
 import tracker.domain.PhaseGroups;
 import tracker.domain.PlanRows;
@@ -60,6 +62,7 @@ final class PlanLines {
                        Map<String, String> names, StepWeights w, List<Cell> rowCells, Map<String, List<Cell>> jiraCells,
                        List<JiraEdit> edits, RowLinks links) {
         List<Draft> drafts = new ArrayList<>();
+        String pim = pim(ctx, epic, null);
         Map<String, List<Cell>> cellsOf = new HashMap<>();
         rowCells.forEach(c -> cellsOf.computeIfAbsent(c.ref(), k -> new ArrayList<>()).add(c));
         for (EstimationRow r : rows) {
@@ -68,8 +71,7 @@ final class PlanLines {
                         .map(c -> new DayHours(c.day(), c.hours(), c.auto())).toList());
                 String step = st.kind() == null ? null : st.kind().value();
                 MatrixLine base = new MatrixLine(st.ref(), r.id(), null, r.phase(), r.functionName(), step,
-                        names.getOrDefault(st.ref(), r.functionName()), PlanRows.assignee(st, r.baId(), r.balId(), w),
-                        st.kind() == StepKind.CREATE ? r.balId() : null, Numbers.hours(st.hours()), 0, 0, 0, null, null, cells, List.of(),
+                        names.getOrDefault(st.ref(), r.functionName()), PlanRows.assignee(st, r.baId(), r.balId(), w), reporter(st.kind(), r, w, pim), Numbers.hours(st.hours()), 0, 0, 0, null, null, cells, List.of(),
                         false, false, false, st.removed(), st.edit() != null && st.edit().effortH() != null, Numbers.hours(st.hours()), 0, 0,
                         r.subphase(), picSlot(st.kind(), w), null, null);
                 // a row with steps in Jira is ordered with them, in its function's chain there
@@ -169,12 +171,19 @@ final class PlanLines {
         double remaining = edit != null && edit.remainingH() != null ? edit.remainingH() : i.remainingH();
         double total = Numbers.hours(closed ? spent : spent + remaining);
         String pic = edit != null && edit.assigneeId() != null ? edit.assigneeId() : i.assigneeId();
+        String function = Text.hasText(i.functionName()) ? i.functionName() : i.summary();
+        String summary = i.summary();
+        String renamed = edit == null || edit.functionName() == null ? null : renamed(i.summary(), i.functionName(), edit.functionName());
+        if (renamed != null) {
+            function = Objects.requireNonNull(edit.functionName());
+            summary = renamed;
+        }
         Map<String, Double> logged = new TreeMap<>();
         for (Worklog wl : i.worklogs()) {
             logged.merge(wl.date(), wl.hours(), Numbers::sum);
         }
-        MatrixLine base = new MatrixLine(i.key(), null, i.key(), phase, Text.hasText(i.functionName()) ? i.functionName() : i.summary(),
-                i.step() == null ? null : i.step().value(), i.summary(), pic, i.reporterId(), total, spent, 0, 0, null, null, days,
+        MatrixLine base = new MatrixLine(i.key(), null, i.key(), phase, function,
+                i.step() == null ? null : i.step().value(), summary, pic, i.reporterId(), total, spent, 0, 0, null, null, days,
                 logged.entrySet().stream().map(e -> new DayHours(e.getKey(), Numbers.hours(e.getValue()), false)).toList(), closed, pending,
                 false, false, false, Numbers.hours(i.estimateH()), 0, 0,
                 ctx.issue(Text.orElse(i.parentKey(), "")).map(t -> PhaseGroups.taskName(t.summary())).orElse(""), null, linkedRowId,
@@ -185,15 +194,54 @@ final class PlanLines {
         return new Draft(base, line, closed ? List.of() : shares(past, i.assigneeId(), pic), past, i.step());
     }
 
-    /** Whose person a row's step's PIC cell picks: the JM on JM Review, else the step's PIC; a ticket's BA. */
+    /** {@code summary} with its function's name {@code from} (its last place) changed to {@code to}; null when it does not hold it. */
+    static @Nullable String renamed(String summary, @Nullable String from, String to) {
+        if (!Text.hasText(from)) {
+            return null;
+        }
+        int at = summary.lastIndexOf(from);
+        return at < 0 ? null : summary.substring(0, at) + to + summary.substring(at + from.length());
+    }
+
+    /** Whose person a row's step's PIC cell picks ({@link StepWeights#picRoleOf}); a ticket's BA. */
     static String picSlot(@Nullable StepKind kind, StepWeights w) {
         if (kind == null) {
             return "ba";
         }
-        if (kind == StepKind.JM_REVIEW) {
-            return "jm";
+        return switch (w.picRoleOf(kind)) {
+            case JM -> "jm";
+            case BAL -> "bal";
+            default -> "ba";
+        };
+    }
+
+    /**
+     * Who reports a row's step in Jira, by Settings › Step weights: the PIM ({@code pim}), the row's BA or its BAL; none (Jira's
+     * default, the account that pushes) for a ticket or when nobody is in that role.
+     */
+    static @Nullable String reporter(@Nullable StepKind kind, EstimationRow r, StepWeights w, @Nullable String pim) {
+        if (kind == null) {
+            return null;
         }
-        return w.picOf(kind) == Role.BAL ? "bal" : "ba";
+        return switch (w.reporterOf(kind)) {
+            case PIM -> pim;
+            case BA -> r.baId();
+            case BAL -> r.balId();
+            default -> null;
+        };
+    }
+
+    /** The anken's PIM who reports: {@code pusher} when they are one, else the first of them by id; null when it has none. */
+    static @Nullable String pim(TrackerContext ctx, String epic, @Nullable String pusher) {
+        if (pusher != null && isPim(ctx, epic, pusher)) {
+            return pusher;
+        }
+        return ctx.ankenMembers.getOrDefault(epic, Set.of()).stream().filter(id -> isPim(ctx, epic, id)).sorted().findFirst().orElse(null);
+    }
+
+    private static boolean isPim(TrackerContext ctx, String epic, String id) {
+        Member m = ctx.members.get(id);
+        return m != null && m.role() == Role.PIM && ctx.isMember(epic, id);
     }
 
     /** Planned effort: the hours of every day, past ones included. */

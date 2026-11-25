@@ -57,19 +57,24 @@ public record Function(String epicKey, String parentKey, String id, String name,
     }
 
     /**
-     * The function's BAL: the Create step's reporter when they have the BAL role; else the first assignee with the BAL role in
-     * the BAL Review step's history; else none.
+     * The function's BAL: the first reporter with the BAL role, step by step (the BAL reports Fix comment BAL, JM Review and Fix
+     * comment JM; sub-tasks pushed before reported Create); else the first assignee with the BAL role in the BAL Review step's
+     * history, then in the history of the steps after it; else none.
      */
     public @Nullable String balId(Map<String, Member> members) {
-        Issue create = cells.get(0);
-        if (create != null && has(members, create.reporterId(), Role.BAL)) {
-            return create.reporterId();
+        for (Issue i : cells) {
+            if (i != null && has(members, i.reporterId(), Role.BAL)) {
+                return i.reporterId();
+            }
         }
-        Issue review = cells.get(1);
-        if (review == null) {
-            return null;
+        for (int n = 1; n < cells.size(); n++) {
+            Issue i = cells.get(n);
+            String bal = i == null ? null : i.assigneeHistory().stream().filter(id -> has(members, id, Role.BAL)).findFirst().orElse(null);
+            if (bal != null) {
+                return bal;
+            }
         }
-        return review.assigneeHistory().stream().filter(id -> has(members, id, Role.BAL)).findFirst().orElse(null);
+        return null;
     }
 
     /**

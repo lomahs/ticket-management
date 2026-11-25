@@ -11,7 +11,12 @@ public interface PlanCellRepository {
     record Cell(String ref, String day, double hours, boolean auto) {}
 
     /** A Jira row's changes not pushed yet; a null field keeps Jira's value. */
-    record JiraEdit(String issueKey, @Nullable Double remainingH, @Nullable String assigneeId) {}
+    /** @param functionName its function renamed: the new name, which takes the old one's place in its Summary; null keeps it */
+    record JiraEdit(String issueKey, @Nullable Double remainingH, @Nullable String assigneeId, @Nullable String functionName) {
+        public JiraEdit(String issueKey, @Nullable Double remainingH, @Nullable String assigneeId) {
+            this(issueKey, remainingH, assigneeId, null);
+        }
+    }
 
     /** Cells of the epic's unpushed rows. */
     List<Cell> rowCells(String epic);
@@ -32,7 +37,7 @@ public interface PlanCellRepository {
 
     List<JiraEdit> jiraEdits(String epic);
 
-    /** Replaces the edit; an edit with both fields null is deleted. */
+    /** Replaces the edit; an edit with every field null is deleted. */
     void saveJiraEdit(String epic, JiraEdit edit);
 
     /** Its cells and edit (after a push). */

@@ -360,6 +360,21 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .pm-shift-n { width: 56px; height: 28px; padding: 0 6px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--surface-card); color: inherit; }
 .pm-shift-way { height: 28px; padding: 0 6px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--surface-card); color: inherit; }
 .pm-pick { margin: 0 2px 0 0; cursor: pointer; }
+/* the plan's checkboxes: a rounded box filled with the accent once ticked, a dash when only some of a function's steps are */
+.pm input[type="checkbox"], .pp input[type="checkbox"] {
+  appearance: none; -webkit-appearance: none; flex: none; box-sizing: border-box; width: 16px; height: 16px; margin: 0 2px 0 0;
+  border: 1.5px solid var(--border-strong); border-radius: 4px; background: var(--surface-card) center / 12px 12px no-repeat;
+  cursor: pointer; vertical-align: middle; }
+.pm input[type="checkbox"]:hover:not(:disabled), .pp input[type="checkbox"]:hover:not(:disabled) { border-color: var(--pm-today, var(--button-primary-bg)); }
+.pm input[type="checkbox"]:focus-visible, .pp input[type="checkbox"]:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--pm-today-bg, var(--surface-hover)); }
+.pm input[type="checkbox"]:checked, .pm input[type="checkbox"]:indeterminate,
+.pp input[type="checkbox"]:checked, .pp input[type="checkbox"]:indeterminate {
+  border-color: var(--pm-today, var(--button-primary-bg)); background-color: var(--pm-today, var(--button-primary-bg)); }
+.pm input[type="checkbox"]:checked, .pp input[type="checkbox"]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.5-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+.pm input[type="checkbox"]:indeterminate, .pp input[type="checkbox"]:indeterminate {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' stroke='white' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); }
+.pm input[type="checkbox"]:disabled, .pp input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
 /* where a line that cannot be picked has no box: its key lines up with the others */
 .pm-pick-sp { visibility: hidden; }
 .pm-key-open { border: 0; padding: 0; background: none; text-align: left; cursor: pointer; }
@@ -463,6 +478,22 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .pm-fn > .pm-c0 { padding: 3px 8px 3px 38px; box-shadow: inset 3px 0 0 var(--pm-accent); }
 .pm-fnh { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 26px; }
 .pm-fn-name { font: 700 13px/1.2 var(--font-text); color: var(--text-heading); min-width: 0; }
+.pm-fn-in { flex: 1; min-width: 0; height: 26px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--pm-today); border-radius: 6px; outline: none;
+  background: var(--surface-card); color: var(--text-heading); font: 700 13px/1 var(--font-text); box-shadow: 0 0 0 3px var(--pm-today-bg); }
+.pm-ren { flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px;
+  background: transparent; color: var(--text-muted); cursor: pointer; opacity: 0; }
+.pm-fn:hover .pm-ren, .pm-ren:focus-visible { opacity: 1; }
+.pm-ren:hover { background: var(--surface-hover); color: var(--text-heading); }
+
+/* effort per member per day: the matrix's columns (measured), its first five held as the days scroll with the matrix's */
+.pm-eff .pm-scroll { max-height: none; }
+.pm-eff .pm-sticky { position: sticky; z-index: 2; box-sizing: border-box; }
+.pm-eff .pm-head > .pm-sticky { z-index: 4; }
+.pm-eff .pm-eff-name { left: 0; padding-left: 16px; text-align: left; font: 600 12px/1.2 var(--font-text); color: var(--text-heading); }
+.pm-eff .pm-head > .pm-eff-name { color: var(--text-muted); font-size: 11px; }
+.pm-eff-total { font-weight: 700; color: var(--text-heading); box-shadow: 6px 0 8px -6px rgba(16, 18, 20, .18); border-right: 1px solid var(--border-subtle); }
+.pm-eff .pm-cell { overflow: hidden; text-overflow: ellipsis; }
+.pm-eff-other { display: block; font-size: 10px; font-weight: 400; color: var(--text-muted); }
 .pm-order { display: inline-flex; align-items: center; gap: 0; color: var(--text-muted); }
 .pm-ob { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: var(--text-heading); cursor: pointer; }
 .pm-ob:hover:not(:disabled) { background: var(--surface-hover); }
