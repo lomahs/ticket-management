@@ -1,5 +1,10 @@
 package tracker.adapters.fake;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -59,10 +64,75 @@ public final class FakeJira implements JiraReader, JiraWriter {
     /** In-memory site. Writes change the issues and mark them updated, like the real thing. */
     private final Map<String, FakeIssue> issues = new LinkedHashMap<>();
     private int nextKey = 1501;
+    /** The file the site is kept in between starts; null keeps it in memory only. */
+    private final @Nullable Path store;
 
     public FakeJira(Clock clock) {
+        this(clock, null);
+    }
+
+    /** With a store, the site is loaded from that file when it exists, and every write is saved to it. */
+    public FakeJira(Clock clock, @Nullable Path store) {
         this.clock = clock;
+        this.store = store;
+        if (store != null && Files.exists(store)) {
+            load(store);
+        } else {
+            Dataset.buildIssues().forEach(i -> issues.put(i.key, i));
+        }
+    }
+
+    /** Back to the demo data, as a new site (the demo's new database starts with it). */
+    public synchronized void reset() {
+        issues.clear();
+        nextKey = 1501;
         Dataset.buildIssues().forEach(i -> issues.put(i.key, i));
+        save();
+    }
+
+    // --- Store ------------------------------------------------------------------------------------------------------
+
+    record StoredIssue(String key, String summary, String parent, String status, String assignee, String reporter, String ps,
+                       String pe, double estH, Double remainingOverrideH, String created, String updated,
+                       List<FakeIssue.Log> worklogs, List<FakeIssue.Change> changes, List<String> labels) {
+    }
+
+    record StoredSite(int nextKey, List<StoredIssue> issues) {
+    }
+
+    private void load(Path file) {
+        StoredSite site;
+        try {
+            site = JSON.readValue(file.toFile(), StoredSite.class);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot read the simulated Jira site " + file, e);
+        }
+        nextKey = site.nextKey();
+        for (StoredIssue s : site.issues()) {
+            FakeIssue i = new FakeIssue(s.key(), s.summary(), s.parent(), s.status(), s.assignee(), s.ps(), s.pe(), s.estH(),
+                    s.created(), s.worklogs(), s.changes());
+            i.reporter = s.reporter();
+            i.remainingOverrideH = s.remainingOverrideH();
+            i.updated = s.updated();
+            i.labels = s.labels();
+            issues.put(i.key, i);
+        }
+    }
+
+    private void save() {
+        if (store == null) {
+            return;
+        }
+        List<StoredIssue> out = issues.values().stream().map(i -> new StoredIssue(i.key, i.summary, i.parent, i.status, i.assignee,
+                i.reporter, i.ps, i.pe, i.estH, i.remainingOverrideH, i.created, i.updated, i.worklogs, i.changes, i.labels)).toList();
+        Path tmp = store.resolveSibling(store.getFileName() + ".tmp");
+        try {
+            Files.createDirectories(store.toAbsolutePath().getParent());
+            JSON.writeValue(tmp.toFile(), new StoredSite(nextKey, out));
+            Files.move(tmp, store, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Cannot save the simulated Jira site " + store, e);
+        }
     }
 
     // --- JiraReader -------------------------------------------------------------------------------------------------
@@ -98,14 +168,15 @@ public final class FakeJira implements JiraReader, JiraWriter {
         }
         changes.addAll(remainingChanges(i));
         List<WorklogSnapshot> logs = i.worklogs.stream()
-                .map(w -> new WorklogSnapshot(USERS.get(w.member()), w.date(), w.hours(), w.comment())).toList();
+                .map(w -> new WorklogSnapshot(USERS.get(w.member()), w.date(), w.hours(), w.comment(), w.enteredOn())).toList();
         return new IssueSnapshot(i.key, i.project(), i.summary, status[0], status[1], user(i.assignee), i.parent, i.created,
                 i.updated, fields, logs, changes, user(i.reporter), i.labels);
     }
 
     /**
-     * The Remaining Estimate changes Jira's changelog would hold, day by day: each worklog takes its hours off, down to 0; an
-     * Original estimate change sets it to the new estimate less the hours logged; a Remaining set by hand comes last.
+     * The Remaining Estimate changes Jira's changelog would hold, day by day: each worklog takes its hours off on the day it was
+     * entered, down to 0; an Original estimate change sets it to the new estimate less the hours logged; a Remaining set by hand
+     * comes last.
      */
     private List<ChangeSnapshot> remainingChanges(FakeIssue i) {
         record Step(String date, boolean estimate, double hours) {
@@ -120,7 +191,7 @@ public final class FakeJira implements JiraReader, JiraWriter {
                 steps.add(new Step(c.at(), true, c.to() == null ? 0 : Double.parseDouble(c.to()) / 3600));
             }
         }
-        i.worklogs.forEach(w -> steps.add(new Step(w.date(), false, w.hours())));
+        i.worklogs.forEach(w -> steps.add(new Step(w.enteredOn(), false, w.hours())));
         steps.sort(java.util.Comparator.comparing(Step::date).thenComparing(x -> !x.estimate()));
         List<ChangeSnapshot> out = new ArrayList<>();
         double remaining = first != null ? first : i.estH;
@@ -239,14 +310,17 @@ public final class FakeJira implements JiraReader, JiraWriter {
         Matcher m;
         if (request.method().equals("PUT") && (m = ISSUE.matcher(request.path())).matches()) {
             update(issue(m.group(1)), body.path("fields"));
+            save();
             return new JiraResponse(204, "");
         }
         if (request.method().equals("POST") && (m = TRANSITION.matcher(request.path())).matches()) {
             transition(issue(m.group(1)), body.path("transition").path("id").asText());
+            save();
             return new JiraResponse(204, "");
         }
         if (request.method().equals("POST") && request.path().equals("/rest/api/3/issue")) {
             String key = create(body.path("fields"));
+            save();
             return new JiraResponse(201, "{\"id\":\"" + key.split("-", -1)[1] + "\",\"key\":\"" + key + "\"}");
         }
         throw new JiraRejected(404, "No such resource: " + request.method() + " " + request.path());

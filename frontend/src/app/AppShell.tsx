@@ -1,5 +1,5 @@
 import { Link, Outlet, useMatches, useParams } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { ChatPanel } from '../features/qa';
 import { TicketPanel } from '../features/ticket';
 import { can, useDraftAnken, useMe } from '../shared/api/queries';
@@ -9,6 +9,10 @@ import { isDraftKey, useAnkenScope } from '../shared/state/anken';
 import { systemTheme, usePref } from '../shared/state/prefs';
 import { useTicketKey } from '../shared/state/ticket';
 import { Sidebar } from './Sidebar';
+
+/** The floating Ask button: its offset from the bottom and the height of a large Button. */
+const FAB_BOTTOM = 20;
+const FAB_HEIGHT = 48;
 
 export function AppShell() {
   const [theme, setTheme] = usePref('theme', systemTheme());
@@ -26,17 +30,19 @@ export function AppShell() {
   const draft = ankenScreen && isDraftKey(key) ? key : null;
   useEffect(() => { document.documentElement.setAttribute('data-theme', theme); }, [theme]);
   const fabRight = ticket ? 468 : 20;
+  // the page ends above the floating Ask button (its bottom offset + its height + a gap), so nothing at the end sits under it
+  const fabClear = FAB_BOTTOM + FAB_HEIGHT + 20;
   return (
     <div className="tt-root">
       <Sidebar theme={theme} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        <main style={{ flex: 1, overflow: 'auto', padding: '20px 24px 40px' }}>
+        <main style={{ flex: 1, overflow: 'auto', padding: `20px 24px ${fabClear}px`, '--page-end': `${fabClear}px` } as CSSProperties}>
           {!allowed ? <NoScreenAccess /> : draft ? <DraftNotice draft={draft} /> : <Outlet />}
         </main>
       </div>
       <TicketPanel />
       {chat && <ChatPanel right={fabRight} onClose={() => setChat(false)} />}
-      <div style={{ position: 'fixed', right: fabRight, bottom: 20, zIndex: 42, transition: 'right var(--duration-fast) var(--easing-standard)', filter: 'drop-shadow(0 6px 16px rgba(16,18,20,.22))' }}>
+      <div style={{ position: 'fixed', right: fabRight, bottom: FAB_BOTTOM, zIndex: 42, transition: 'right var(--duration-fast) var(--easing-standard)', filter: 'drop-shadow(0 6px 16px rgba(16,18,20,.22))' }}>
         <Button size="lg" iconBefore={chat ? 'x' : 'message-square'} onClick={() => setChat(!chat)}>{chat ? 'Close' : 'Ask'}</Button>
       </div>
     </div>

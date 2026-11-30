@@ -36,7 +36,7 @@ powershell -ExecutionPolicy Bypass -File scripts\check.ps1           # -E2E for 
 
 | Spring profile | Jira | Writes | "Today" | Database |
 |---|---|---|---|---|
-| `demo` | simulated site with the design's data | admins, reviewed and logged; Planning push too | 2026-10-07 | `.tmp/demo/tracker.db`, recreated on start |
+| `demo` | simulated site with the design's data | admins, reviewed and logged; Planning push too | 2026-10-07 | `.tmp/demo/tracker.db` and the simulated site, kept between starts (`scripts/demo.sh --reset` starts over) |
 | none (default) | your Jira Cloud site | admins, reviewed and logged (ticket panel, new functions); Planning push stays off | real date (Asia/Ho_Chi_Minh) | `backend/data/tracker.db` |
 
 Other settings (environment variables): `SPRING_DATASOURCE_URL` (JDBC URL), `TRACKER_TODAY` (pin the date),

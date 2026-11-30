@@ -4857,7 +4857,7 @@
           },
           "source" : {
             "type" : [ "string", "null" ],
-            "enum" : [ "jira", "capture", "changelog", "worklogs" ]
+            "enum" : [ "jira", "changelog", "worklogs" ]
           },
           "step" : {
             "type" : [ "string", "null" ]
@@ -9686,6 +9686,9 @@
           "date" : {
             "type" : "string"
           },
+          "entered" : {
+            "type" : [ "string", "null" ]
+          },
           "hours" : {
             "type" : "number",
             "format" : "double"
@@ -9697,7 +9700,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "date", "hours", "member_id", "note" ]
+        "required" : [ "date", "entered", "hours", "member_id", "note" ]
       }
     }
   }

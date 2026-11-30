@@ -1,5 +1,6 @@
 package tracker.config;
 
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -11,6 +12,7 @@ import java.util.stream.Stream;
 
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -46,9 +48,11 @@ import tracker.domain.TaskTemplate;
 import tracker.domain.WorkStructure;
 
 /**
- * The {@code demo} profile: a simulated Jira site (writes enabled) and demo data. Every start begins with a new database
- * ({@code tracker.reset-database}), seeds the team (an, binh, chi, dung and minh can sign in), calendar and settings, and
- * runs a full sync, before the server accepts requests. Sign-in goes through an embedded LDAP server (demo-users.ldif).
+ * The {@code demo} profile: a simulated Jira site (writes enabled) and demo data. A new database is seeded with the team (an,
+ * binh, chi, dung and minh can sign in), calendar and settings and given a full sync, before the server accepts requests; the
+ * database is then kept between starts, and only {@code tracker.reset-database} ({@code DEMO_RESET=true}) starts it over. The
+ * simulated Jira is kept next to the database ({@code tracker.db-jira.json}) and goes back to the demo data with a new database.
+ * Sign-in goes through an embedded LDAP server (demo-users.ldif).
  */
 @Configuration(proxyBeanMethods = false)
 @Profile("demo")
@@ -59,9 +63,14 @@ public class DemoConfig {
         return new Mode("demo");
     }
 
+    /** Kept in {@code <database file>-jira.json}, so each database has its own site; an in-memory database keeps it in memory. */
     @Bean
-    public FakeJira fakeJira(Clock clock) {
-        return new FakeJira(clock);
+    public FakeJira fakeJira(Clock clock, DataSourceProperties db) {
+        String url = db.determineUrl();
+        if (url == null || !url.startsWith("jdbc:sqlite:") || url.contains(":memory:")) {
+            return new FakeJira(clock);
+        }
+        return new FakeJira(clock, Path.of(url.substring("jdbc:sqlite:".length()).split("\\?", 2)[0] + "-jira.json"));
     }
 
     @Bean
@@ -81,8 +90,12 @@ public class DemoConfig {
     @Bean
     public SmartInitializingSingleton demoData(MemberRepository members, CalendarRepository calendar, SettingsRepository settings,
                                                AccessRepository access, SecretBox secrets, SyncService sync, TransactionTemplate tx,
-                                               TicketNoteRepository notes) {
+                                               TicketNoteRepository notes, FakeJira jira) {
         return () -> {
+            if (!members.findAll().isEmpty()) { // seeded on an earlier start: keep what was done since
+                return;
+            }
+            jira.reset();
             tx.executeWithoutResult(status -> {
                 Dataset.demoMembers().forEach(members::save);
                 ACTIVE_MEMBERS.forEach(id -> access.saveStatus(id, AccessStatus.ACTIVE));

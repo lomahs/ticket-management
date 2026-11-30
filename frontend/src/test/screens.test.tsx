@@ -293,7 +293,7 @@ describe('screens render API data at their URLs', () => {
       actual_remaining_h: act, baseline_remaining_h: null });
     const ticket = (key: string, task: string, fn: string, step: string | null, pic: string, over: Record<string, unknown>) => ({
       key, task_key: task === 'ITA Prepare' ? 'PAY-1301' : 'PAY-1302', task, function: fn, step, pic_id: pic, estimate_h: 8, planned_h: 4,
-      logged_h: 3, plan_remaining_h: 4, actual_remaining_h: 5, source: 'capture', ...over,
+      logged_h: 3, plan_remaining_h: 4, actual_remaining_h: 5, source: 'changelog', ...over,
     });
     const asked: string[] = [];
     server.use(
@@ -325,7 +325,7 @@ describe('screens render API data at their URLs', () => {
     expect(cells()[0]).toEqual(['Sub-Phase', 'Function', 'Step', 'Ticket', 'PIC', 'Estimate', 'Plan effort', 'Actual effort',
       'Plan Remain effort', 'Actual Remain effort']);
     expect(cells()[1]).toEqual(['ITA Prepare', 'Login', 'Create', 'PAY-1311', 'An (BA)', '8.00', '4.00', '3.00', '4.00', '5.00Jira now']);
-    expect(cells()[2]).toEqual(['', '', 'BAL Review', 'PAY-1312', 'Minh (BAL)', '4.00', '3.00', '3.00', '1.00', '1.00Capture']);
+    expect(cells()[2]).toEqual(['', '', 'BAL Review', 'PAY-1312', 'Minh (BAL)', '4.00', '3.00', '3.00', '1.00', '1.00Jira history']);
     expect(cells()[3]).toEqual(['ITA Execute', 'Search', '–', 'PAY-1321', 'An (BA)', '8.00', '4.00', '0.00', '4.00', '5.00From worklogs']);
     expect(cells()[4]).toEqual(['Total', '', '', '', '', '20.00', '11.00', '6.00', '9.00', '11.00']); // the chart's point of 10/07
     // a plan and its actual that differ are highlighted, both of them: Plan / Actual effort, then Plan / Actual Remain effort

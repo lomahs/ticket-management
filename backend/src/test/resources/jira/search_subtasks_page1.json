@@ -14,9 +14,9 @@
         "customfield_10016": "2026-09-15",
         "timeoriginalestimate": 36000,
         "worklog": {"startAt": 0, "maxResults": 20, "total": 2, "worklogs": [
-          {"author": {"accountId": "557058:an", "displayName": "Nguyễn Thị An"}, "started": "2026-09-15T09:00:00.000+0700", "timeSpentSeconds": 18000,
+          {"author": {"accountId": "557058:an", "displayName": "Nguyễn Thị An"}, "started": "2026-09-15T09:00:00.000+0700", "created": "2026-09-15T18:00:00.000+0700", "timeSpentSeconds": 18000,
            "comment": {"type": "doc", "version": 1, "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Write spec"}]}]}},
-          {"author": {"accountId": "557058:an", "displayName": "Nguyễn Thị An"}, "started": "2026-09-14T13:00:00.000+0700", "timeSpentSeconds": 18000}
+          {"author": {"accountId": "557058:an", "displayName": "Nguyễn Thị An"}, "started": "2026-09-14T13:00:00.000+0700", "created": "2026-09-15T18:05:00.000+0700", "timeSpentSeconds": 18000}
         ]}
       },
       "changelog": {"startAt": 0, "maxResults": 100, "total": 1, "histories": [

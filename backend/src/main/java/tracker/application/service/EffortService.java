@@ -18,7 +18,6 @@ import tracker.application.AppError.NotFound;
 import tracker.application.TrackerContext;
 import tracker.application.TrackerContextLoader;
 import tracker.application.ports.PlanVersionRepository;
-import tracker.application.ports.RemainingDayRepository;
 import tracker.application.service.PlanningService.DayHead;
 import tracker.domain.Analysis.EffortBar;
 import tracker.domain.Analysis.Rework;
@@ -49,14 +48,11 @@ public class EffortService {
     private final TrackerContextLoader context;
 
     private final AllocationService allocations;
-    private final RemainingDayRepository remainingDays;
     private final PlanVersionRepository planVersions;
 
-    public EffortService(TrackerContextLoader context, AllocationService allocations, RemainingDayRepository remainingDays,
-                         PlanVersionRepository planVersions) {
+    public EffortService(TrackerContextLoader context, AllocationService allocations, PlanVersionRepository planVersions) {
         this.context = context;
         this.allocations = allocations;
-        this.remainingDays = remainingDays;
         this.planVersions = planVersions;
     }
 
@@ -72,11 +68,11 @@ public class EffortService {
     public record DayDetailView(String memberId, String date, double loggedH, double plannedH, List<DayEntryView> entries) {
     }
 
-    /** Each sub-task's planned load, shared by its step's shares (JM Review has none), handovers applied. */
+    /** Each sub-task's hours per day in Detail Planning, shared by its step's shares (JM Review has none). */
     private static Capacity.Plan plan(TrackerContext ctx) {
         List<PlanItem> items = new ArrayList<>();
         for (Issue i : ctx.subtasks()) {
-            items.addAll(ctx.planItems(i));
+            items.addAll(ctx.detailPlanItems(i));
         }
         return Capacity.dailyPlan(items, ctx.cal);
     }
@@ -301,9 +297,7 @@ public class EffortService {
     }
 
     private List<Burndown.Item> items(TrackerContext ctx, List<Issue> picked) {
-        List<String> keys = picked.stream().map(Issue::key).toList();
-        TrackerContext.Seen seen = new TrackerContext.Seen(remainingDays.find(keys), remainingDays.findEstimates(keys));
-        return picked.stream().map(i -> ctx.burndownItem(i, seen)).toList();
+        return picked.stream().map(ctx::burndownItem).toList();
     }
 
     private Scope scope(AnkenScope scope, @Nullable String requested, @Nullable String phase, @Nullable String task, @Nullable String member) {

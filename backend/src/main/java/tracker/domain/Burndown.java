@@ -14,9 +14,9 @@ import org.jspecify.annotations.Nullable;
  * baseline: nothing is planned or logged on it, so the plan still has the whole estimate left. The Baseline plan, when the
  * anken has one, is drawn the same way from its own estimates and days (docs/glossary.md).
  * Plan: the estimate less the hours planned up to the day ({@link PlanDays}). Actual: Jira's remaining estimate, live today;
- * on an earlier day as the Daily Overview capture saw it plus the Original Estimate changes approved after it, else as Jira's
- * changelog had it at the end of that day plus those changes, else (no changelog) rebuilt from the worklogs: what remains now
- * plus the hours logged after that day.
+ * on an earlier day as Jira's changelog had it at the end of that day, moved by the hours logged on another day than the one
+ * they were entered on, plus the Original Estimate changes approved after it; else (no changelog) rebuilt from the worklogs:
+ * what remains now plus the hours logged after that day.
  */
 public final class Burndown {
     private Burndown() {
@@ -25,18 +25,15 @@ public final class Burndown {
     /**
      * @param planDays    the hours planned on each day ({@link PlanDays#of})
      * @param remainingH  Jira's remaining estimate now (0 once Closed)
-     * @param remainingOn the remaining estimate the captures saw, by day
-     * @param estimateOn  the Original Estimate the captures saw, by day (captures taken before it was kept have none)
      * @param estimateChanges the Original Estimate changes (approved), by day: the hours added (negative: taken off)
      * @param remainingChanges the Remaining Estimate changes in Jira's changelog, in the order Jira made them
      */
     public record Item(String key, String start, String end, double estimateH, Map<String, Double> planDays, List<Worklog> worklogs,
-                       double remainingH, Map<String, Double> remainingOn, Map<String, Double> estimateOn, Map<String, Double> estimateChanges,
-                       List<RemainingChange> remainingChanges) {
+                       double remainingH, Map<String, Double> estimateChanges, List<RemainingChange> remainingChanges) {
         /** An item whose Remaining Estimate has no changelog. */
         public Item(String key, String start, String end, double estimateH, Map<String, Double> planDays, List<Worklog> worklogs,
-                    double remainingH, Map<String, Double> remainingOn, Map<String, Double> estimateOn, Map<String, Double> estimateChanges) {
-            this(key, start, end, estimateH, planDays, worklogs, remainingH, remainingOn, estimateOn, estimateChanges, List.of());
+                    double remainingH, Map<String, Double> estimateChanges) {
+            this(key, start, end, estimateH, planDays, worklogs, remainingH, estimateChanges, List.of());
         }
     }
 
@@ -137,9 +134,9 @@ public final class Burndown {
     }
 
     /**
-     * The remaining hours at the end of {@code day} (before {@code today}): each item's as the capture of that day saw it, plus
-     * the Original Estimate changes since (never below 0); else the changelog's plus those changes; else what remains now plus the
-     * hours logged after that day up to today.
+     * The remaining hours at the end of {@code day} (before {@code today}): each item's by the changelog, moved by the hours
+     * logged late or ahead, plus the Original Estimate changes since (never below 0); else what remains now plus the hours logged
+     * after that day up to today.
      */
     private static double actualOn(List<Item> items, String day, String today) {
         double sum = 0;
@@ -153,11 +150,12 @@ public final class Burndown {
     public enum RemainSource {
         /** today: Jira's remaining estimate now */
         JIRA("jira"),
-        /** the Daily Overview capture of that day, plus the Original Estimate changes approved since */
-        CAPTURE("capture"),
-        /** no capture: the Remaining Estimate at the end of that day by Jira's changelog, plus the Original Estimate changes approved since */
+        /**
+         * the Remaining Estimate at the end of that day by Jira's changelog, less the hours done by then but entered later, plus
+         * those entered by then for a later day, plus the Original Estimate changes approved since
+         */
         CHANGELOG("changelog"),
-        /** no capture: what remains now plus the hours logged after that day up to today */
+        /** no changelog: what remains now plus the hours logged after that day up to today */
         WORKLOGS("worklogs");
 
         private final String value;
@@ -191,21 +189,35 @@ public final class Burndown {
         return i.estimateChanges().entrySet().stream().filter(c -> c.getKey().compareTo(day) > 0).mapToDouble(Map.Entry::getValue).sum();
     }
 
+    /**
+     * The hours the changelog of {@code day} misses: logged for that day or before but entered after it (a log entered late),
+     * less those entered by then for a later day. A log whose entry day is unknown counts on the changelog's day.
+     */
+    private static double enteredOff(Item i, String day) {
+        double sum = 0;
+        for (Worklog w : i.worklogs()) {
+            if (w.entered() == null) {
+                continue;
+            }
+            boolean done = w.date().compareTo(day) <= 0;
+            boolean entered = w.entered().compareTo(day) <= 0;
+            if (done && !entered) {
+                sum += w.hours();
+            } else if (!done && entered) {
+                sum -= w.hours();
+            }
+        }
+        return sum;
+    }
+
     /** An item's remaining hours at the end of {@code day}, today or before, as {@link #actualOn} counts them. */
     private static Remain remainOn(Item i, String day, String today) {
         if (day.equals(today)) {
             return new Remain(i.remainingH(), RemainSource.JIRA);
         }
-        Double seen = i.remainingOn().get(day);
-        if (seen != null) {
-            // an Original Estimate change approved after the capture counts from the first day (docs/rules.md): what the
-            // estimate moved since the capture saw it, else (an older capture) the changes dated after its day
-            Double was = i.estimateOn().get(day);
-            double added = was != null ? i.estimateH() - was : changesAfter(i, day);
-            return new Remain(Math.max(0, seen + added), RemainSource.CAPTURE);
-        }
         if (!i.remainingChanges().isEmpty()) {
-            return new Remain(Math.max(0, remainingAt(i.remainingChanges(), day) + changesAfter(i, day)), RemainSource.CHANGELOG);
+            return new Remain(Math.max(0, remainingAt(i.remainingChanges(), day) - enteredOff(i, day) + changesAfter(i, day)),
+                    RemainSource.CHANGELOG);
         }
         double sum = i.remainingH();
         for (Worklog w : i.worklogs()) {

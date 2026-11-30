@@ -149,8 +149,7 @@ final class PlanLines {
                                   @Nullable JiraEdit edit, @Nullable Long linkedRowId) {
         boolean hasCells = pendingCells != null && !pendingCells.isEmpty();
         boolean pending = hasCells || edit != null;
-        Map<String, Double> saved = ctx.savedPlanDays(i);
-        Map<String, Double> plan = saved != null && within(saved, i) ? saved : ctx.planDays(i);
+        Map<String, Double> plan = ctx.detailPlanDays(i);
         // a past day typed here (0 too) replaces Jira's; the others stay Jira's. From today on, the pending cells alone
         Set<String> typedPast = new java.util.HashSet<>();
         if (hasCells) {
@@ -247,13 +246,6 @@ final class PlanLines {
     /** Planned effort: the hours of every day, past ones included. */
     private static double planH(List<DayHours> cells) {
         return Numbers.hours(cells.stream().mapToDouble(DayHours::hours).sum());
-    }
-
-    /** Whether every saved day is within the sub-task's Planned Start and End in Jira (none are without both). */
-    private static boolean within(Map<String, Double> days, Issue i) {
-        String from = i.plannedStart();
-        String to = i.plannedEnd();
-        return Text.hasText(from) && Text.hasText(to) && days.keySet().stream().allMatch(d -> d.compareTo(from) >= 0 && d.compareTo(to) <= 0);
     }
 
     /** The shares of a sub-task in Jira, the one of its assignee moved to the PIC not pushed yet. */

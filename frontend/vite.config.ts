@@ -9,7 +9,8 @@ export default defineConfig({
   plugins: [react(), babel({ presets: [reactCompilerPreset()], exclude: [/[\\/]node_modules[\\/]/, /\.test\.tsx?$/, /[\\/]src[\\/]test[\\/]/] })],
   server: {
     port: 5173,
-    proxy: { '/api': 'http://127.0.0.1:8000' },
+    // API_PORT: the API of another run, e.g. the demo on :8100
+    proxy: { '/api': `http://127.0.0.1:${process.env.API_PORT ?? 8000}` },
   },
   test: {
     environment: 'jsdom',

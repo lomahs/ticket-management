@@ -3,10 +3,19 @@ package tracker.adapters.fake;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.jspecify.annotations.Nullable;
+
 /** A Jira issue in the simulated site. Assignees and worklog authors are member ids; statuses are N/W/R/C. */
 public final class FakeIssue {
-    /** date, member, hours, comment */
-    public record Log(String date, String member, double hours, String comment) {
+    /** date, member, hours, comment; entered: the day it was logged, null: on its date */
+    public record Log(String date, String member, double hours, String comment, @Nullable String entered) {
+        public Log(String date, String member, double hours, String comment) {
+            this(date, member, hours, comment, null);
+        }
+
+        String enteredOn() {
+            return entered != null ? entered : date;
+        }
     }
 
     /** at, field, from, to */

@@ -116,7 +116,7 @@ function Burndown({ v, day, pick }: { v: Schemas['BurndownView']; day: string; p
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ flex: 1, minWidth: 220 }}>
             <div className="title">Effort burndown</div>
-            <div className="eyebrow">Remaining hours from the day before the start. Plan counts down by the hours planned per day (Detail Planning, else the estimate spread evenly); actual is Jira's remaining estimate: today live, an earlier day as its Daily Overview capture saw it, else what remains now plus the hours logged since. An Original Estimate change counts from the first day. Baseline plan: the first version saved on Planning › Detail plan.</div>
+            <div className="eyebrow">Remaining hours from the day before the start. Plan counts down by the hours planned per day (Detail Planning, else the estimate spread evenly); actual is Jira's remaining estimate: today live, an earlier day as Jira's history had it, with each worklog on the day the work was done, else what remains now plus the hours logged since. An Original Estimate change counts from the first day. Baseline plan: the first version saved on Planning › Detail plan.</div>
           </div>
           <div style={{ display: 'flex', gap: 8, fontSize: 12, color: 'var(--text-muted)', alignItems: 'center' }}>
             {b.baseline_h != null && (

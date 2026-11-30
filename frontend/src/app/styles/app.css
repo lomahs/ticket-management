@@ -121,12 +121,15 @@ a:hover { color: var(--text-heading); text-decoration: underline; }
 .dp-pop .rdp-range_middle .rdp-day_button:hover { background: transparent; color: var(--text-heading); }
 .dp-pop .rdp-day_button:focus-visible { outline: var(--focus-outline); outline-offset: 1px; }
 
-/* Sticky action bar at the foot of a step: clears the floating Ask button on the right. */
+/*
+ * Action bar at the foot of a step, stuck to the bottom edge of the page: it takes the room the page keeps under its end for
+ * the floating Ask button (--page-end) and clears Ask itself, on the right, with its buttons on Ask's centre line.
+ */
 .action-bar {
-  position: sticky; bottom: 12px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
-  padding: 12px 128px 12px 16px; box-shadow: var(--shadow-overlay);
+  position: sticky; bottom: calc(-1 * var(--page-end, 0px)); z-index: 5; /* a sticky inset counts from inside the page's padding */ display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  margin-bottom: calc(-1 * var(--page-end, 0px)); padding: 14px 128px 24px 16px;
+  border-bottom: 0; border-radius: 14px 14px 0 0; box-shadow: var(--shadow-overlay);
 }
-@media (max-width: 720px) { .action-bar { padding-right: 16px; bottom: 76px; } }
 
 /* Menu opened from a button (More ▾) */
 .menu {

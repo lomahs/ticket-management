@@ -114,8 +114,9 @@ class JiraReaderTest {
                 .containsExactly("PAY-1100", "PAY", "2026-09-10", "Hoàng Minh");
         assertThat(List.of(c.statusName(), c.statusCategory(), c.fields().get("customfield_10016"))).containsExactly("Done", "done", "2026-09-15");
         assertThat(((Number) c.fields().get("timeoriginalestimate")).intValue()).isEqualTo(36000);
-        assertThat(c.worklogs()).extracting(w -> w.date() + "/" + w.hours() + "/" + w.comment())
-                .containsExactly("2026-09-15/5.0/Write spec", "2026-09-14/5.0/");
+        // the second log was entered the day after the work
+        assertThat(c.worklogs()).extracting(w -> w.date() + "/" + w.hours() + "/" + w.comment() + "/" + w.entered())
+                .containsExactly("2026-09-15/5.0/Write spec/2026-09-15", "2026-09-14/5.0//2026-09-15");
         assertThat(c.changes()).extracting(x -> x.at() + "/" + x.field() + "/" + x.fromValue() + "/" + x.toValue())
                 .containsExactly("2026-09-16/status/In Progress/Done");
         // truncated worklogs and changelog were fetched in full

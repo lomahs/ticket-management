@@ -1981,7 +1981,7 @@ export interface components {
             /** Format: double */
             planned_h: number;
             /** @enum {string|null} */
-            source: "jira" | "capture" | "changelog" | "worklogs" | null;
+            source: "jira" | "changelog" | "worklogs" | null;
             step: string | null;
             task: string;
             task_key: string;
@@ -3586,6 +3586,7 @@ export interface components {
         };
         Worklog: {
             date: string;
+            entered: string | null;
             /** Format: double */
             hours: number;
             member_id: string;

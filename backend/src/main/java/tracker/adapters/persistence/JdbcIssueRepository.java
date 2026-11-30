@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -33,7 +34,7 @@ class JdbcIssueRepository implements IssueRepository {
                             String step, String reporterId, String labels) {
     }
 
-    private record WorklogRow(String issueKey, String date, String memberId, double hours, String note) {
+    private record WorklogRow(String issueKey, String date, String memberId, double hours, String note, @Nullable String entered) {
     }
 
     private record EventRow(String issueKey, String at, String field, String fromValue, String toValue) {
@@ -61,7 +62,7 @@ class JdbcIssueRepository implements IssueRepository {
         for (List<String> keys : chunks(rows.stream().map(IssueRow::key).toList())) {
             jdbc.sql("SELECT * FROM worklogs WHERE issue_key IN (:keys) ORDER BY id").param("keys", keys).query(WorklogRow.class)
                     .list().forEach(w -> logs.computeIfAbsent(w.issueKey(), k -> new ArrayList<>())
-                            .add(new Worklog(w.date(), w.memberId(), w.hours(), w.note())));
+                            .add(new Worklog(w.date(), w.memberId(), w.hours(), w.note(), w.entered())));
             jdbc.sql("SELECT * FROM issue_events WHERE issue_key IN (:keys) ORDER BY id").param("keys", keys).query(EventRow.class)
                     .list().forEach(e -> events.computeIfAbsent(e.issueKey(), k -> new ArrayList<>())
                             .add(new IssueEvent(e.at(), EventField.of(e.field()), e.fromValue(), e.toValue())));
@@ -121,8 +122,8 @@ class JdbcIssueRepository implements IssueRepository {
                 .update();
         jdbc.sql("DELETE FROM worklogs WHERE issue_key = :key").param("key", i.key()).update();
         jdbc.sql("DELETE FROM issue_events WHERE issue_key = :key").param("key", i.key()).update();
-        template.batchUpdate("INSERT INTO worklogs (issue_key, date, member_id, hours, note) VALUES (?, ?, ?, ?, ?)",
-                i.worklogs().stream().map(w -> new Object[]{i.key(), w.date(), w.memberId(), Numbers.hours(w.hours()), w.note()}).toList());
+        template.batchUpdate("INSERT INTO worklogs (issue_key, date, member_id, hours, note, entered) VALUES (?, ?, ?, ?, ?, ?)",
+                i.worklogs().stream().map(w -> new Object[]{i.key(), w.date(), w.memberId(), Numbers.hours(w.hours()), w.note(), w.entered()}).toList());
         template.batchUpdate("INSERT INTO issue_events (issue_key, at, field, from_value, to_value) VALUES (?, ?, ?, ?, ?)",
                 i.events().stream().map(e -> new Object[]{i.key(), e.at(), e.field().value(), e.fromValue(), e.toValue()}).toList());
     }

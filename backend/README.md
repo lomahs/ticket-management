@@ -58,7 +58,7 @@ Needs a JDK 25 (`java -version`). Maven comes with the wrapper (`./mvnw`). From 
 
 | Setting (environment variable) | Meaning | Default |
 |---|---|---|
-| `SPRING_PROFILES_ACTIVE` | `demo`: simulated Jira with writes and demo data recreated on every start; none: your Jira site, which admins write to through reviewed, logged changes | none |
+| `SPRING_PROFILES_ACTIVE` | `demo`: simulated Jira with writes and demo data seeded once, the database and the simulated site kept (`DEMO_RESET=true` starts over); none: your Jira site, which admins write to through reviewed, logged changes | none |
 | `SPRING_DATASOURCE_URL` | JDBC URL of the database | `jdbc:sqlite:data/tracker.db?…` (demo: `../.tmp/demo/tracker.db`) |
 | `TRACKER_TODAY` | pin "today" (YYYY-MM-DD) | demo: `2026-10-07`; otherwise the real date |
 | `TRACKER_TIME_ZONE` | the team's time zone | `Asia/Ho_Chi_Minh` |

@@ -30,6 +30,7 @@ import tracker.application.ports.AnkenRepository;
 import tracker.application.ports.IssueRepository;
 import tracker.application.ports.JiraReader;
 import tracker.application.ports.JiraReaderFactory;
+import tracker.application.ports.PlanDayRepository;
 import tracker.application.ports.PlanVersionRepository;
 import tracker.application.ports.SecretBox;
 import tracker.application.ports.SyncRunRepository;
@@ -104,6 +105,8 @@ class ServiceReadsTest {
 
     @Autowired
     TrackerContextLoader contexts;
+    @Autowired
+    PlanDayRepository planDays;
 
     @Test
     void untrackedTaskAndItsSubTasksAreLeftOut(@Autowired SettingsStore store) {
@@ -388,6 +391,28 @@ class ServiceReadsTest {
             ankenMembers.add("PAY-1300", "an", membership.addedBy(), membership.addedAt());
             jdbc.sql("DELETE FROM allocations WHERE member_id = 'an'").update();
             rows.forEach(r -> allocations.save(r.allocation(), r.setBy(), r.setAt()));
+        }
+    }
+
+    /** The planned hours are Detail Planning's days, not the estimate (or the remaining one) spread over the planned dates. */
+    @Test
+    void timesheetPlansDetailPlanningsDays() {
+        TrackerContext ctx = contexts.load(ALL);
+        Issue i = ctx.subtasks().stream().filter(x -> ctx.planShares(x).size() == 1 && ctx.planShares(x).get(0).fraction() == 1
+                && ctx.savedPlanDays(x) == null && ctx.planDays(x).size() >= 2).findFirst().orElseThrow();
+        String who = ctx.planShares(i).get(0).memberId();
+        List<String> days = new ArrayList<>(ctx.planDays(i).keySet());
+        planDays.save(i.key(), Map.of(days.get(0), i.estimateH()));
+        try {
+            Map<String, Double> planned = new HashMap<>();
+            for (String d : List.of(days.get(0), days.get(1))) {
+                planned.put(d, effort.dayDetail(ALL, who, d).entries().stream().filter(e -> e.key().equals(i.key()))
+                        .mapToDouble(EffortService.DayEntryView::plannedH).sum());
+            }
+            assertThat(planned.get(days.get(0))).isEqualTo(Numbers.round(i.estimateH(), 2));
+            assertThat(planned.get(days.get(1))).isZero();
+        } finally {
+            jdbc.sql("DELETE FROM issue_plan_days WHERE issue_key = :key").param("key", i.key()).update();
         }
     }
 

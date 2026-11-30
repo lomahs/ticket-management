@@ -147,18 +147,32 @@ public final class TrackerContext {
     }
 
     /**
-     * What the Daily Overview captures saw, key → day → hours.
-     *
-     * @param estimates the Original Estimate, on the captures that kept it
+     * The hours per day Detail Planning shows for {@code i}, all its people together: its saved days when they are all within its
+     * Planned Start and End in Jira, else {@link #planDays}.
      */
-    public record Seen(Map<String, Map<String, Double>> remaining, Map<String, Map<String, Double>> estimates) {
+    public Map<String, Double> detailPlanDays(Issue i) {
+        Map<String, Double> saved = savedPlanDays(i);
+        String from = i.plannedStart();
+        String to = i.plannedEnd();
+        boolean within = saved != null && Text.hasText(from) && Text.hasText(to)
+                && saved.keySet().stream().allMatch(d -> d.compareTo(from) >= 0 && d.compareTo(to) <= 0);
+        return within ? saved : planDays(i);
     }
 
-    /** {@code i} for a burndown, with what the Daily Overview captures saw, by day. */
-    public Burndown.Item burndownItem(Issue i, Seen seen) {
+    /** The planned load of {@code i} on Detail Planning's days ({@link #detailPlanDays}), one item per share and day. */
+    public List<Capacity.PlanItem> detailPlanItems(Issue i) {
+        List<Capacity.PlanItem> out = new ArrayList<>();
+        Map<String, Double> days = detailPlanDays(i);
+        for (Effort.PlanShare s : planShares(i)) {
+            days.forEach((d, h) -> out.add(new Capacity.PlanItem(i.key(), s.memberId(), d, d, h * s.fraction())));
+        }
+        return out;
+    }
+
+    /** {@code i} for a burndown. */
+    public Burndown.Item burndownItem(Issue i) {
         return new Burndown.Item(i.key(), i.plannedStart(), i.plannedEnd(), i.estimateH(), planDays(i), i.worklogs(),
-                i.status() == Status.CLOSED ? 0 : i.remainingH(), seen.remaining().getOrDefault(i.key(), Map.of()),
-                seen.estimates().getOrDefault(i.key(), Map.of()), estimateChanges(i), remainingChanges(i));
+                i.status() == Status.CLOSED ? 0 : i.remainingH(), estimateChanges(i), remainingChanges(i));
     }
 
     /** The Remaining Estimate changes of {@code i}, in changelog order. */

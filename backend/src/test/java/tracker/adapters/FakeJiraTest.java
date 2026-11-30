@@ -2,6 +2,7 @@ package tracker.adapters;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -70,6 +72,29 @@ class FakeJiraTest {
                 + "\"assignee\":{\"accountId\":\"acc-an\"},\"customfield_10020\":\"2026-10-08\",\"timetracking\":{\"originalEstimate\":\"480m\"}}}")).body();
         assertThat(body).contains("\"key\":\"PAY-1501\"");
         assertThat(((Number) j.findIssue("PAY-1501").orElseThrow().fields().get("timeoriginalestimate")).longValue()).isEqualTo(8 * 3600);
+    }
+
+    /** The demo keeps its site in a file: a new FakeJira on it sees the writes, and a reset goes back to the demo data. */
+    @Test
+    void aStoredSiteKeepsItsWritesUntilReset(@TempDir Path dir) {
+        Clock clock = Clock.fixed(Instant.parse(Dataset.DEMO_TODAY + "T02:00:00Z"), ZoneId.of("Asia/Ho_Chi_Minh"));
+        Path file = dir.resolve("tracker.db-jira.json");
+        FakeJira j = new FakeJira(clock, file);
+        j.send(new JiraRequest("POST", "/rest/api/3/issue/PAY-1214/transitions", "{\"transition\":{\"id\":\"21\"}}"));
+        j.send(new JiraRequest("POST", "/rest/api/3/issue", "{\"fields\":{\"issuetype\":{\"id\":\"10003\"},\"parent\":{\"key\":\"PAY-1102\"},"
+                + "\"summary\":\"X\",\"timetracking\":{\"originalEstimate\":\"480m\"}}}"));
+
+        FakeJira again = new FakeJira(clock, file);
+        assertThat(again.findIssue("PAY-1214").orElseThrow()).isEqualTo(j.findIssue("PAY-1214").orElseThrow());
+        assertThat(again.findIssue("PAY-1214").orElseThrow().statusName()).isEqualTo("In Progress");
+        assertThat(again.findIssue("PAY-1501").orElseThrow().summary()).isEqualTo("X");
+        assertThat(again.send(new JiraRequest("POST", "/rest/api/3/issue", "{\"fields\":{\"issuetype\":{\"id\":\"10003\"},"
+                + "\"parent\":{\"key\":\"PAY-1102\"},\"summary\":\"Y\"}}")).body()).contains("\"key\":\"PAY-1502\"");
+
+        again.reset();
+        FakeJira fresh = new FakeJira(clock, file);
+        assertThat(fresh.findIssue("PAY-1501")).isEmpty();
+        assertThat(fresh.findIssue("PAY-1214").orElseThrow()).isEqualTo(jira().findIssue("PAY-1214").orElseThrow());
     }
 
     /** Like Jira, the demo site refuses fields it does not know and transitions it does not offer. */

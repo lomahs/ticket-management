@@ -101,7 +101,7 @@ class PersistenceTest {
 
     @Test
     void flywayAppliedTheSchema() {
-        assertThat(jdbc.sql("SELECT version FROM flyway_schema_history WHERE success = 1").query(String.class).list()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24");
+        assertThat(jdbc.sql("SELECT version FROM flyway_schema_history WHERE success = 1").query(String.class).list()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25");
     }
 
     @Test
@@ -189,7 +189,7 @@ class PersistenceTest {
 
     @Test
     void issueRoundTripReplacesChildren() {
-        Issue i = issue(List.of(new Worklog("2026-09-15", "an", 2.5, "spec")));
+        Issue i = issue(List.of(new Worklog("2026-09-15", "an", 2.5, "spec", "2026-09-16"), new Worklog("2026-09-15", "an", 1, "")));
         issues.save(i);
         Issue got = issues.findByKey("PAY-1201").orElseThrow();
         assertThat(got).isEqualTo(i);

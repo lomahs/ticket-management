@@ -71,7 +71,7 @@ class SyncTest {
     static final IssueSnapshot CREATE = snap("PAY-1201", "[PAY][LocalTask][Implement_Coding]_Payment method selection_Create", "PAY-1102",
             "In Progress", "indeterminate", AN,
             Map.of("customfield_10020", "2026-09-14", "customfield_10016", "2026-09-15T00:00:00.000+0700", "timeoriginalestimate", 36000),
-            List.of(new WorklogSnapshot(AN, "2026-09-15", 2.5, "spec")), List.of());
+            List.of(new WorklogSnapshot(AN, "2026-09-15", 2.5, "spec", "2026-09-16")), List.of());
     static final IssueSnapshot REVIEW = snap("PAY-1202", "[PAY][LocalTask][Implement_Coding]_Payment method selection_BAL Review", "PAY-1102",
             "Resolved", "done", MINH, Map.of(), List.of(),
             List.of(new ChangeSnapshot("2026-09-16", "assignee", "acc-an", "acc-minh", AN, MINH),
@@ -190,6 +190,7 @@ class SyncTest {
         assertThat(c.assigneeId()).isEqualTo("an");
         assertThat(c.worklogs().get(0).memberId()).isEqualTo("an");
         assertThat(c.worklogs().get(0).hours()).isEqualTo(2.5);
+        assertThat(c.worklogs().get(0).entered()).isEqualTo("2026-09-16");
         assertThat(rv.status()).isEqualTo(Status.RESOLVED); // by-name mapping wins over the "done" category
         assertThat(rv.events()).extracting(e -> e.field() + ":" + e.toValue())
                 .containsExactly(EventField.ASSIGNEE + ":" + rv.assigneeId(), EventField.STATUS + ":R");

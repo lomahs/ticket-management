@@ -295,7 +295,7 @@ public class SyncService {
             }
             String assigneeId = member(snap.assignee());
             List<Worklog> worklogs = snap.worklogs().stream()
-                    .map((WorklogSnapshot w) -> new Worklog(w.date(), memberOf(w.author()), w.hours(), w.comment())).toList();
+                    .map((WorklogSnapshot w) -> new Worklog(w.date(), memberOf(w.author()), w.hours(), w.comment(), Text.hasText(w.entered()) ? w.entered() : null)).toList();
             TrackerSettings.FieldMapping fm = s.fieldMapping;
             List<IssueEvent> events = new ArrayList<>();
             for (ChangeSnapshot c : snap.changes()) {

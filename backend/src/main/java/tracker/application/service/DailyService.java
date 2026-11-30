@@ -18,10 +18,8 @@ import org.springframework.stereotype.Service;
 
 import tracker.application.AppError.NotFound;
 import tracker.application.TrackerContext;
-import tracker.application.TrackerContext.Seen;
 import tracker.application.TrackerContextLoader;
 import tracker.application.ports.DailySnapshotRepository;
-import tracker.application.ports.RemainingDayRepository;
 import tracker.application.ports.TicketNoteRepository;
 import tracker.application.settings.SettingsStore;
 import tracker.domain.AnkenScope;
@@ -55,16 +53,14 @@ public class DailyService {
 
     private final TrackerContextLoader context;
     private final DailySnapshotRepository snapshots;
-    private final RemainingDayRepository remainingDays;
     private final TicketNoteRepository notes;
     private final SettingsStore settings;
     private final Clock clock;
 
-    public DailyService(TrackerContextLoader context, DailySnapshotRepository snapshots, RemainingDayRepository remainingDays,
-                        TicketNoteRepository notes, SettingsStore settings, Clock clock) {
+    public DailyService(TrackerContextLoader context, DailySnapshotRepository snapshots, TicketNoteRepository notes,
+                        SettingsStore settings, Clock clock) {
         this.context = context;
         this.snapshots = snapshots;
-        this.remainingDays = remainingDays;
         this.notes = notes;
         this.settings = settings;
         this.clock = clock;
@@ -182,20 +178,10 @@ public class DailyService {
         return new DailyView(saved, false, captured.capturedAt(), captured.capturedBy(), ctx.today, auto, list, daily);
     }
 
-    /**
-     * Captures today's Daily Overview of {@code epic}, replacing an earlier capture of today, and the remaining estimate of each
-     * of its sub-tasks (0 once Closed), which the burndowns read back for this day.
-     */
+    /** Captures today's Daily Overview of {@code epic}, replacing an earlier capture of today. */
     public DailyView capture(AnkenScope scope, String epic, String by) {
         TrackerContext ctx = context.load(scope);
         require(ctx, epic);
-        Map<String, Double> remaining = new LinkedHashMap<>();
-        Map<String, Double> estimate = new LinkedHashMap<>();
-        ctx.subtasks().stream().filter(i -> i.epicKey().equals(epic)).forEach(i -> {
-            remaining.put(i.key(), i.status() == Status.CLOSED ? 0 : i.remainingH());
-            estimate.put(i.key(), i.estimateH());
-        });
-        remainingDays.save(ctx.today, remaining, estimate);
         snapshots.save(epic, ctx.today, now(), by, content(ctx, epic));
         return view(scope, epic, null);
     }
@@ -227,8 +213,6 @@ public class DailyService {
         WorkStructure st = ctx.settings.structureOf(epic);
         List<Issue> parents = ctx.parents().stream().filter(p -> p.epicKey().equals(epic)).toList();
         List<Issue> subs = ctx.subtasks().stream().filter(i -> i.epicKey().equals(epic)).toList();
-        Seen seen = new Seen(remainingDays.find(subs.stream().map(Issue::key).toList()),
-                remainingDays.findEstimates(subs.stream().map(Issue::key).toList()));
         Map<String, String> typeOf = new HashMap<>();
         parents.forEach(p -> typeOf.put(p.key(), st.typeOfTask(p.summary())));
         Map<String, List<Issue>> subsOf = new HashMap<>();
@@ -258,7 +242,7 @@ public class DailyService {
                     .sorted(Comparator.comparing((Issue t) -> earliestStart(subsOf.get(t.key()))).thenComparing(Issue::key))
                     .map(t -> subPhase(ctx, t, subsOf.get(t.key()))).toList();
             groups.add(new DailyGroup(g, stateOf(state), r.pct(), r.closed(), r.total(), r.schedule().overdue(), subPhases));
-            burndowns.add(new DailyBurndown(g, burndown(ctx, subsByGroup.get(g), seen), DailyProgress.of(r)));
+            burndowns.add(new DailyBurndown(g, burndown(ctx, subsByGroup.get(g)), DailyProgress.of(r)));
         }
 
         Map<String, String> noted = notes.find(subs.stream().map(Issue::key).toList());
@@ -266,7 +250,7 @@ public class DailyService {
                 .map(t -> new DailyTyped(t.type(), t.key(), t.summary(), t.assigneeId(), t.withJm(), t.status(), t.created(), t.heldDays(),
                         t.closedOn(), noted.getOrDefault(t.key(), ""))).toList();
         PhaseRollup all = Overview.phaseRollup(epic, subs, ctx.schedule);
-        burndowns.addFirst(new DailyBurndown(null, burndown(ctx, subs, seen), DailyProgress.of(all)));
+        burndowns.addFirst(new DailyBurndown(null, burndown(ctx, subs), DailyProgress.of(all)));
         String title = ctx.anken(epic).map(tracker.domain.Anken::title).orElse(epic);
         return new DailyContent(epic, title, ctx.today, all.pct(), all.schedule().planRemainH(), all.schedule().actualRemainH(),
                 all.schedule().diffH(), burndowns, groups, typed);
@@ -354,11 +338,10 @@ public class DailyService {
         return out;
     }
 
-    /** @param seen what the captures saw */
-    private static BurndownChart burndown(TrackerContext ctx, List<Issue> subs, Seen seen) {
+    private static BurndownChart burndown(TrackerContext ctx, List<Issue> subs) {
         List<Burndown.Item> items = subs.stream()
                 .filter(i -> Text.hasText(i.plannedStart()) && Text.hasText(i.plannedEnd()) && i.estimateH() > 0 && !Steps.isJmReview(i))
-                .map(i -> ctx.burndownItem(i, seen)).toList();
+                .map(ctx::burndownItem).toList();
         return Burndown.compute(items, ctx.cal, ctx.today, null);
     }
 }
