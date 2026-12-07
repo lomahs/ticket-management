@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQueryClient } from '@tanstack/react-query';
 import { http, unwrap } from '../../shared/api/client';
+import { ApiError } from '../../shared/api/errors';
 import type { Schemas } from '../../shared/api/types';
 
 export type OnboardingView = Schemas['OnboardingView'];
@@ -11,9 +12,11 @@ export const onboardingListQuery = {
   queryFn: () => unwrap(http.GET('/api/v1/onboarding')),
 };
 
+/** An anken's onboarding; a 404 (an anken tracked without onboarding, e.g. on Detail plan) is its answer, not tried again. */
 export const onboardingQuery = (epic: string) => ({
   queryKey: ['onboarding', epic] as const,
   queryFn: () => unwrap(http.GET('/api/v1/onboarding/{epic}', { params: { path: { epic } } })),
+  retry: (n: number, e: unknown) => !(e instanceof ApiError && e.status === 404) && n < 1,
 });
 
 /** The epic as Jira has it; nothing is saved. */

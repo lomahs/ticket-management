@@ -8,9 +8,9 @@ import { hrs, ymd } from '../../../shared/format/dates';
 import { useToast } from '../../../shared/state/toast';
 import { onboardingQuery } from '../../onboarding';
 import { PUSH_ALL, usePushPlan, usePushPreview, type DetailPlanView, type PushBody } from './api';
-import { overDayText } from './PlanSummary';
 import { PushProblems } from './PushProblems';
 import { PUSH_REVIEW, pushTable, sentLines } from './pushTable';
+import { OverDays } from './Warnings';
 
 /**
  * The push of the plan, for the step's action bar: Review push opens what stands before it when something does (the problems as
@@ -114,8 +114,8 @@ function PushDialog({ epic, v, name, creates, updates, pushing, forced, push, cl
         )}
         {v.over_day.length > 0 && (
           <div role="note" aria-label="Days above the allocation" style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '10px 12px', borderRadius: 10, background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)', fontSize: 13 }}>
-            <b style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="triangle-alert" size={14} />Some days go above the allocation: the sub-tasks are created with these dates.</b>
-            {v.over_day.map((o) => <span key={o.member_id + o.date}>{overDayText(o, name)}</span>)}
+            <b style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="triangle-alert" size={14} />Some days are above the allocation (planned / allocated): the push keeps them</b>
+            <OverDays v={v} name={name} />
           </div>
         )}
         {creates.length + updates.length === 0 && (
@@ -149,7 +149,6 @@ function PushDialog({ epic, v, name, creates, updates, pushing, forced, push, cl
           </div>
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span className="eyebrow">Nothing reaches Jira until you push.</span>
           <span className="spacer" />
           <Button appearance="subtle" disabled={pushing} onClick={close}>Cancel</Button>
           <Button iconBefore="upload" disabled={pushing} onClick={push}>{pushing ? 'Pushing…' : 'Push to Jira'}</Button>

@@ -3,6 +3,7 @@ import { ApiError, errorMessage } from '../../../shared/api/errors';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, IconButton, Select, TextField } from '../../../shared/ds';
 import { useToast } from '../../../shared/state/toast';
+import { useEscape } from '../../../shared/ui/useEscape';
 import { useAddRow } from './api';
 
 /** A function (3 or 5 steps, its Create effort) or a ticket (its effort) the plan is missing; it goes into the estimation. */
@@ -20,6 +21,7 @@ export function AddRowDialog({ epic, kind, tasks, close }: { epic: string; kind:
     onError: (e) => (e instanceof ApiError && e.errors.length ? setErr(e) : toast(errorMessage(e), true)),
   });
   const title = fn ? 'Add function' : 'Add task';
+  useEscape(close, !add.isPending);
   return (
     <div className="scrim" onClick={close}>
       <div className="dialog" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} style={{ width: 'min(480px,100%)' }}>

@@ -16,6 +16,7 @@ import { usePersonName, type Person } from './DetailPlan';
 import { checkText } from './PlanSummary';
 import { PushFlow } from './PushControls';
 import { GO_TO_LINE, pushTable } from './pushTable';
+import { InfoTip } from './InfoTip';
 import { FootRow, GroupRow, LevelRow } from './MatrixRows';
 import { left, LineActionsContext, slotOf, step, StepLine, type LineActions, type Slot } from './StepLine';
 
@@ -37,13 +38,23 @@ interface Sub { key: string; name: string; groups: Group[] }
 type Status = 'planned' | 'notyet' | 'blocked';
 const STATUS: [Status, string][] = [['planned', 'Planned'], ['notyet', 'Not yet planned'], ['blocked', 'Blocks the push']];
 
-/** A pill that opens a list of choices to tick, with Unselect all; it closes on Escape or a click outside. */
+/** Past this many choices a menu has a box to find one. */
+const FIND_FROM = 8;
+
+/**
+ * A pill that opens a list of choices to tick, with Unselect all and, for a long list, a box to find one by its text; it closes on
+ * Escape or a click outside.
+ */
 function FilterMenu({ label, icon, picked, options, toggle, clear, wide, children }: {
   label: string; icon?: IconName; picked: number; options?: [string, string, string][]; toggle?: (v: string) => void; clear?: () => void;
   wide?: boolean; children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [find, setFind] = useState('');
   const box = useRef<HTMLSpanElement>(null);
+  const many = (options?.length ?? 0) > FIND_FROM;
+  const needle = find.trim().toLowerCase();
+  const listed = needle ? options?.filter(([, text]) => text.toLowerCase().includes(needle)) : options;
   useEffect(() => {
     if (!open) return;
     const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
@@ -54,17 +65,26 @@ function FilterMenu({ label, icon, picked, options, toggle, clear, wide, childre
   }, [open]);
   return (
     <span ref={box} className="pm-dd">
-      <button type="button" className={`pm-pill${picked ? ' on' : ''}`} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((x) => !x)}>
+      <button type="button" className={`pm-pill${picked ? ' on' : ''}`} aria-haspopup="true" aria-expanded={open}
+        onClick={() => { setOpen((x) => !x); setFind(''); }}>
         {icon && <Icon name={icon} size={13} />}{label}{picked > 0 && <span>{` (${picked})`}</span>}<Icon name="chevron-down" size={12} />
       </button>
       {open && (
         <div className={`pm-menu${wide ? ' wide' : ''}`} role="group" aria-label={label}>
+          {many && (
+            <label className="pm-find">
+              <Icon name="search" size={13} />
+              <input type="search" placeholder={`Find a ${label.toLowerCase()}`} aria-label={`Find a ${label.toLowerCase()}`} value={find} autoFocus
+                onChange={(e) => setFind(e.target.value)} />
+            </label>
+          )}
           {clear && <button type="button" className="pm-unsel" disabled={!picked} onClick={clear}>Unselect all</button>}
-          {options?.map(([v, text, on]) => (
+          {listed?.map(([v, text, on]) => (
             <label key={v} className="pm-opt">
               <input type="checkbox" checked={on === 'on'} onChange={() => toggle?.(v)} />{text}
             </label>
           ))}
+          {many && listed?.length === 0 && <span className="pm-none">{`No ${label.toLowerCase()} matches`}</span>}
           {children}
         </div>
       )}
@@ -109,7 +129,6 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
   const [stories, setStories] = useState<Set<string>>(new Set());
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [legend, setLegend] = useState(false);
   // Done lines (Resolved or Closed in Jira) cannot change here: hidden until asked for, in the URL
   const showDone = route.useSearch({ select: (s) => !!s.done });
   const navigate = route.useNavigate();
@@ -118,6 +137,8 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
   // the effort per member per day above: the widths of the matrix's columns, and its days scrolled with the matrix's
   const effort = useRef<HTMLDivElement>(null);
   const [cols, setCols] = useState<number[]>([]);
+  // the width of the matrix's vertical scrollbar: the effort above scrolls as far past its days, so the last ones line up too
+  const [gutter, setGutter] = useState(0);
   const search = useRef<HTMLInputElement>(null);
   const personName = usePersonName(people);
   const name = (id?: string | null) => (id ? personName(id) : '');
@@ -247,33 +268,55 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
   };
 
   const fold = (k: string) => setFolded((f) => { const n = new Set(f); if (n.has(k)) n.delete(k); else n.add(k); return n; });
-  const toToday = () => {
+  // today's column just right of the columns that stay (measured on screen: the sticky ones move with the scroll)
+  const toToday = (behavior: ScrollBehavior = 'smooth') => {
     const sc = scroller.current;
     const th = sc?.querySelector<HTMLElement>('th.pm-today');
     const edge = sc?.querySelector<HTMLElement>('thead .pm-c4');
-    if (sc && th && edge) sc.scrollTo({ left: Math.max(0, th.offsetLeft - edge.offsetLeft - edge.offsetWidth - 8), behavior: 'smooth' });
+    if (!sc || !th || !edge) return;
+    sc.scrollTo({ left: Math.max(0, sc.scrollLeft + th.getBoundingClientRect().left - edge.getBoundingClientRect().right - 8), behavior });
   };
+  const todayShown = !!today && days.includes(today);
 
   // the widths of the matrix's columns as its header has them, for the effort above to line its days up with
   useLayoutEffect(() => {
-    const row = scroller.current?.querySelector('thead tr');
-    if (!row) return;
+    const sc = scroller.current;
+    const row = sc?.querySelector('thead tr');
+    if (!sc || !row) return;
     const ths = [...row.children] as HTMLElement[];
     const read = () => {
       const w = ths.map((th) => th.getBoundingClientRect().width);
       setCols((c) => (c.length === w.length && c.every((x, i) => Math.abs(x - w[i]) < 0.5) ? c : w));
+      setGutter(sc.offsetWidth - sc.clientWidth);
     };
     read();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(read);
     ths.forEach((th) => ro.observe(th));
+    ro.observe(sc); // its scrollbar comes and goes with the rows shown
     return () => ro.disconnect();
   }, [days]);
-  // one scrolls the other's days
+  // one scrolls the other's days. The scroll a sync causes (the side still where the sync put it) is not followed back: it lags a
+  // smooth scroll (Today) and would cut it short. Within a pixel is the same (a scroll lands on half pixels).
+  const synced = useRef<{ el: HTMLDivElement; left: number } | null>(null);
   const follow = (from: HTMLDivElement | null, to: HTMLDivElement | null) => {
-    if (from && to && to.scrollLeft !== from.scrollLeft) to.scrollLeft = from.scrollLeft;
+    if (!from || !to) return;
+    const s = synced.current;
+    if (s && s.el === from && Math.abs(from.scrollLeft - s.left) < 1) return;
+    if (Math.abs(to.scrollLeft - from.scrollLeft) < 1) return;
+    to.scrollLeft = from.scrollLeft;
+    synced.current = { el: to, left: to.scrollLeft };
   };
   useLayoutEffect(() => follow(scroller.current, effort.current), [cols]);
+  // the days open on today: once, when the matrix is first measured and today is known, unless it shows already
+  const opened = useRef(false);
+  useLayoutEffect(() => {
+    if (opened.current || !cols.length || !today) return;
+    opened.current = true;
+    const sc = scroller.current;
+    const th = sc?.querySelector<HTMLElement>('th.pm-today');
+    if (sc && th && th.getBoundingClientRect().right > sc.getBoundingClientRect().right) toToday('auto');
+  }, [cols, today]);
 
   // a line asked for (from the table of what stands before the push): its levels unfold, the filters go when they hide it,
   // then it scrolls into view
@@ -398,30 +441,26 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
 
   return (
     <LineActionsContext value={actions}>
-      <EffortDays v={v} name={personName} days={days} today={today} cols={cols} scroller={effort}
+      <EffortDays v={v} name={personName} days={days} today={today} cols={cols} gutter={gutter} scroller={effort}
         onScroll={() => follow(effort.current, scroller.current)} />
       <section className="card pm" aria-label="Detail plan matrix">
         <div className="pm-bar">
           <span className="pm-bar-t">Plan by day</span>
-          <span className="pm-info" tabIndex={0} role="button" aria-label="How to read the plan" aria-expanded={legend}
-            onMouseEnter={() => setLegend(true)} onMouseLeave={() => setLegend(false)} onFocus={() => setLegend(true)} onBlur={() => setLegend(false)}>
-            <Icon name="info" size={16} />
-            {legend && <span className="pm-tip" role="tooltip">
-              <span className="pm-tip-h">How to read the plan</span>
-              <span className="pm-tip-r"><span className="pm-k hand">4</span><span><b>Typed by hand</b>Auto allocate keeps it.</span></span>
-              <span className="pm-tip-r"><span className="pm-k red"><Icon name="triangle-alert" size={12} /></span><span><b>Out of step order</b>Starts before the step before it ends: blocks the push.</span></span>
-              <span className="pm-tip-r"><span className="pm-k">2.00</span><span><b>Not yet plan</b>Hours of the Plan Estimation not planned on a day yet: blocks the push.</span></span>
-              <span className="pm-tip-r"><span className="pm-k lock">1.5h</span><span><b>Logged</b>The hours logged on a day show under its plan; a past day can be planned too.</span></span>
-              <span className="pm-tip-r"><span className="pm-k today">{today ? Number(today.slice(8)) : ''}</span><span><b>Today</b>The framed column.</span></span>
-            </span>}
-          </span>
+          <InfoTip label="How to read the plan">
+            <span className="pm-tip-r"><span className="pm-k hand">4</span><span><b>Typed by hand</b>Auto allocate keeps it.</span></span>
+            <span className="pm-tip-r"><span className="pm-k red"><Icon name="circle-alert" size={12} /></span><span><b>Blocks the push</b>Out of step order, or hours not planned yet (Not yet plan), on a line the push sends.</span></span>
+            <span className="pm-tip-r"><span className="pm-k warn"><Icon name="triangle-alert" size={12} /></span><span><b>A warning: the push goes ahead</b>Above the allocation; or Jira&apos;s plan of a sub-task the push does not send, out of step order or not planned yet (changing it here sends it).</span></span>
+            <span className="pm-tip-r"><span className="pm-k lock">1.5h</span><span><b>Logged</b>Shown under the plan of its day.</span></span>
+            <span className="pm-tip-r"><span className="pm-k today">{today ? Number(today.slice(8)) : ''}</span><span><b>Today</b>The framed column.</span></span>
+          </InfoTip>
           <span className="spacer" />
           {allGroups.length > 0 && (
             <span className="pm-tools" role="group" aria-label="Plan view">
               <button type="button" className="pm-tb" onClick={() => setFolded(new Set())}><Icon name="chevrons-up-down" size={14} />Expand all</button>
               <button type="button" className="pm-tb" onClick={() => setFolded(new Set(allGroups.map((g) => g.key)))}><Icon name="chevrons-down-up" size={14} />Collapse all</button>
               <span className="pm-tsep" aria-hidden="true" />
-              <button type="button" className="pm-tb today" onClick={toToday} title="Scroll the days back to today"><Icon name="locate-fixed" size={14} />Today</button>
+              <button type="button" className="pm-tb today" onClick={() => toToday()} disabled={!todayShown}
+                title={todayShown ? 'Scroll the days back to today' : 'Today is not among the days shown'}><Icon name="locate-fixed" size={14} />Today</button>
             </span>
           )}
         </div>

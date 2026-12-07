@@ -338,7 +338,8 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .pm-bar { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
 .pm-bar-t { font: 700 14px/1.2 var(--font-text); color: var(--text-heading); }
 .pm-info { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 999px; color: var(--text-muted); cursor: help; }
-.pm-info:hover, .pm-info:focus-visible { background: var(--surface-hover); color: var(--text-heading); outline: none; }
+.pm-info:hover, .pm-info:focus-visible { background: var(--surface-hover); color: var(--text-heading); }
+.pm-info:focus-visible { outline: var(--focus-outline); outline-offset: var(--focus-offset); }
 .pm-tip { position: absolute; top: calc(100% + 8px); left: -8px; z-index: 40; width: 320px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px;
   background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: 12px; box-shadow: var(--shadow-overlay); cursor: default; }
 .pm-tip-h { font: 700 12px/1.2 var(--font-text); color: var(--text-heading); }
@@ -367,11 +368,37 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .pm input[type="checkbox"], .pp input[type="checkbox"] {
   appearance: none; -webkit-appearance: none; flex: none; box-sizing: border-box; width: 16px; height: 16px; margin: 0 2px 0 0;
   border: 1.5px solid var(--border-strong); border-radius: 4px; background: var(--surface-card) center / 12px 12px no-repeat;
+.pm-k.warn { background: var(--hl-amber); color: var(--hl-amber-fg); border-color: transparent; }
+/* the colour key of a section's bar: a swatch per colour, the warning with its icon too */
+.pm-legend { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font: 500 12px/1 var(--font-text); color: var(--text-muted); }
+.pm-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.pm-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.pm-sw.over { background: var(--hl-amber); box-shadow: inset 0 0 0 1px var(--hl-amber-fg); }
+.pm-sw.full { background: var(--hl-ok); box-shadow: inset 0 0 0 1px var(--hl-ok-fg); }
+.pm-sw.off { background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.pm-legend svg { color: var(--hl-amber-fg); }
+/* the warning icon sits in the corner, so the hours keep the whole cell (10.00 fits) */
+.pm-eff .pm-cell > svg { position: absolute; top: 1px; right: 1px; }
+
+/* the warnings of the plan (they do not stop the push): grouped by member, each day a chip */
+.pw { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--hl-amber); color: var(--hl-amber-fg); font-size: 13px; }
+.pw-h { display: flex; align-items: center; gap: 6px; font-weight: 700; }
+.pw-note { font-weight: 500; }
+.pw-sub { margin-top: 2px; font: 700 11px/1.2 var(--font-text); letter-spacing: .02em; text-transform: uppercase; }
+.pw-unit { margin-left: 8px; font-weight: 500; text-transform: none; letter-spacing: 0; }
+.pw-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.pw-row { display: flex; align-items: baseline; gap: 10px; }
+.pw-who { flex: none; min-width: 72px; font-weight: 600; }
+.pw-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.pw-chip { padding: 1px 7px; border-radius: 6px; background: var(--surface-card); color: var(--text-body); font-size: 12px; line-height: 20px; white-space: nowrap; }
+.pw-chip b { color: var(--text-heading); font-weight: 600; }
+.pw-box { background: var(--surface-card); border-radius: 8px; padding: 4px 6px; }
   cursor: pointer; vertical-align: middle; }
 .pm input[type="checkbox"]:hover:not(:disabled), .pp input[type="checkbox"]:hover:not(:disabled) { border-color: var(--pm-today, var(--button-primary-bg)); }
 .pm input[type="checkbox"]:focus-visible, .pp input[type="checkbox"]:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--pm-today-bg, var(--surface-hover)); }
 .pm input[type="checkbox"]:checked, .pm input[type="checkbox"]:indeterminate,
 .pp input[type="checkbox"]:checked, .pp input[type="checkbox"]:indeterminate {
+.pm-tb:disabled { color: var(--text-muted); opacity: .5; cursor: default; background: transparent; }
   border-color: var(--pm-today, var(--button-primary-bg)); background-color: var(--pm-today, var(--button-primary-bg)); }
 .pm input[type="checkbox"]:checked, .pp input[type="checkbox"]:checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.5-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
@@ -434,6 +461,12 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .pm-table .pm-c3 { left: calc(var(--pm-w0) + var(--pm-w1) + var(--pm-w2)); width: var(--pm-w3); min-width: var(--pm-w3); }
 .pm-table .pm-c4, .pm-table .pm-meta { box-shadow: 6px 0 8px -6px rgba(16, 18, 20, .18); border-right: 1px solid var(--border-subtle); }
 .pm-table .pm-c4 { left: calc(var(--pm-w0) + var(--pm-w1) + var(--pm-w2) + var(--pm-w3)); width: var(--pm-w4); min-width: var(--pm-w4); }
+/* the box that finds a choice in a long menu: it stays on top while the choices scroll (-6px: the menu's padding) */
+.pm-find { position: sticky; top: -6px; z-index: 1; display: flex; align-items: center; gap: 6px; height: 30px; margin: -6px -6px 4px; padding: 0 10px;
+  border-bottom: 1px solid var(--border-subtle); background: var(--surface-card); color: var(--text-muted); }
+.pm-find:focus-within { box-shadow: inset 0 -2px 0 var(--border-focus); color: var(--text-heading); }
+.pm-find input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-heading); font: 500 12px/1 var(--font-text); }
+.pm-none { padding: 6px 8px; font: 500 12px/1.2 var(--font-text); color: var(--text-muted); }
 .pm-table .pm-meta { left: var(--pm-w0); text-align: right; color: var(--text-muted); font: 500 11px/1.2 var(--font-text); }
 .pm-table .pm-meta.late { color: var(--pm-red-fg); font-weight: 600; }
 .pm-table .pm-c5, .pm-table .pm-c6, .pm-table .pm-c7 { color: var(--text-muted); }
@@ -495,7 +528,7 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .pm-eff .pm-eff-name { left: 0; padding-left: 16px; text-align: left; font: 600 12px/1.2 var(--font-text); color: var(--text-heading); }
 .pm-eff .pm-head > .pm-eff-name { color: var(--text-muted); font-size: 11px; }
 .pm-eff-total { font-weight: 700; color: var(--text-heading); box-shadow: 6px 0 8px -6px rgba(16, 18, 20, .18); border-right: 1px solid var(--border-subtle); }
-.pm-eff .pm-cell { overflow: hidden; text-overflow: ellipsis; }
+.pm-eff .pm-cell { position: relative; overflow: hidden; text-overflow: ellipsis; }
 .pm-eff-other { display: block; font-size: 10px; font-weight: 400; color: var(--text-muted); }
 .pm-order { display: inline-flex; align-items: center; gap: 0; color: var(--text-muted); }
 .pm-ob { width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 6px; background: transparent; color: var(--text-heading); cursor: pointer; }
@@ -545,6 +578,12 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 /* footer: the hours per day */
 .pm-foot > * { border-top: 2px solid var(--border-strong); border-bottom: 0; padding: 8px 6px; font: 700 12px/1.2 var(--font-text); color: var(--text-heading); background: var(--pm-group) !important; }
 .pm-foot > .pm-c0 { padding-left: 16px; }
+/* out of step order: the icon says which (circle: stops the push, triangle: Jira's plan, a warning), not the tint alone */
+.pm-table td.pm-cell.red, .pm-table td.pm-cell.amber { position: relative; }
+.pm-ord { position: absolute; top: 1px; left: 1px; display: inline-flex; pointer-events: none; }
+.pm-cell.red > .pm-ord { color: var(--pm-red-fg); }
+.pm-cell.amber > .pm-ord { color: var(--hl-amber-fg); }
+.pm-cell.amber { background: var(--hl-amber) !important; }
 .pm-foot > .zero { color: var(--text-muted); font-weight: 500; }
 
 /* Detail plan: what stands before the push, a line × check table (PushProblems) */

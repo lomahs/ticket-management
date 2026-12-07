@@ -4,6 +4,7 @@ import { Button, IconButton } from '../../../shared/ds';
 import { dm, f2 } from '../../../shared/format/dates';
 import { stepLabel } from '../../../shared/format/labels';
 import { useToast } from '../../../shared/state/toast';
+import { useEscape } from '../../../shared/ui/useEscape';
 import { useApplyImport, type ImportLine } from './api';
 
 type Change = Schemas['ImportChange'];
@@ -41,6 +42,7 @@ export function ImportDialog({ epic, file, lines, name, close }: {
   const where = (l: ImportLine) => `Line ${l.line} · ${l.function} · ${l.step ? stepLabel(l.step) : 'Ticket'}`;
   // a line with errors may name no sub-task of the plan: its step is not known
   const at = (l: ImportLine) => `Line ${l.line}${l.function ? ` · ${l.function}` : ''}`;
+  useEscape(close, !apply.isPending);
   const submit = () => apply.mutate(changed, {
     onSuccess: () => { toast(`${changed.length} line${changed.length === 1 ? '' : 's'} applied`); close(); },
     onError: (e) => toast(errorMessage(e), true),

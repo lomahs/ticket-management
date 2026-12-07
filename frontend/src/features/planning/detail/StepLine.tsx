@@ -6,7 +6,7 @@ import { STEPS } from '../../../shared/format/labels';
 import type { MatrixLine } from './api';
 import { usePersonName, type Person } from './DetailPlan';
 import { hoursByDay, type LineMarks } from './matrixModel';
-import { overDayText } from './PlanSummary';
+import { overDayText } from './Warnings';
 
 type Row = Schemas['EstimationRow'];
 export type Slot = 'ba_id' | 'bal_id' | 'jm_id';
@@ -94,7 +94,7 @@ function DayCell({ label, value, hand, send }: { label: string; value: number; h
 
 /**
  * What is wrong on a row or a cell: an error (Invalid, red: it stops the push) or a warning (amber: it does not). Its messages
- * open above everything on hover or focus, not clipped by the scrolling matrix.
+ * open above everything on hover or focus, not clipped by the scrolling matrix; Escape closes them.
  */
 export function Mark({ level, msgs }: { level: 'error' | 'warning'; msgs: string[] }) {
   const [at, setAt] = useState<DOMRect | null>(null);
@@ -102,7 +102,8 @@ export function Mark({ level, msgs }: { level: 'error' | 'warning'; msgs: string
   const show = (e: { currentTarget: Element }) => setAt(e.currentTarget.getBoundingClientRect());
   return (
     <span className={`pm-mark ${level}`} tabIndex={0} role="img" aria-label={`${level === 'error' ? 'Invalid' : 'Warning'}: ${msgs.join('; ')}`}
-      onMouseEnter={show} onFocus={show} onMouseLeave={() => setAt(null)} onBlur={() => setAt(null)}>
+      onMouseEnter={show} onFocus={show} onMouseLeave={() => setAt(null)} onBlur={() => setAt(null)}
+      onKeyDown={(e) => { if (e.key === 'Escape') setAt(null); }}>
       <Icon name={level === 'error' ? 'circle-alert' : 'triangle-alert'} size={12} />
       {at && (
         <span className={`pm-mark-tip ${level}`} role="tooltip" style={{ left: Math.max(8, at.left - 8), top: at.bottom + 6 }}>
@@ -219,9 +220,15 @@ export const StepLine = memo(function StepLine({ l, row: r, hand, marks = NO_MAR
         // every day of an open line can be planned, past ones too; the hours logged show under the plan
         const locked = !live;
         const warn = planned > 0 ? marks.overDay.filter((o) => o.date === d).map((o) => overDayText(o, name)) : [];
+        // out of order: red when it stops the push, amber on Jira's plan of a sub-task the push does not send
+        const order = l.out_of_order && !l.removed ? (marks.orderJira.length ? ' amber' : ' red') : '';
         return (
           <td key={d} data-day={d} data-out-of-order={(l.out_of_order && !l.removed) || undefined}
-            className={`pm-cell${d === today ? ' pm-today' : ''}${locked ? ' locked' : ''}${l.out_of_order && !l.removed ? ' red' : ''}${warn.length ? ' warn' : ''}`}>
+            className={`pm-cell${d === today ? ' pm-today' : ''}${locked ? ' locked' : ''}${order}${warn.length ? ' warn' : ''}`}
+            title={order ? (order === ' red' ? 'Out of step order: it stops the push' : "Jira's plan out of step order: the push goes ahead") : undefined}>
+            {order && planned > 0 && (
+              <span className="pm-ord" aria-hidden="true"><Icon name={order === ' red' ? 'circle-alert' : 'triangle-alert'} size={12} /></span>
+            )}
             <Mark level="warning" msgs={warn} />
             {locked
               ? <span className="pm-lk">{h(planned)}</span>

@@ -169,8 +169,10 @@ describe('detail plan', () => {
     expect((within(runRow).getByLabelText('PIC, [PAY] Run') as HTMLSelectElement).value).toBe('an'); // who carries the line
     expect(screen.getByText('ITA ends 10/14 · master 10/13 · 1 day late')).toBeTruthy();
     const days = screen.getByRole('region', { name: 'Effort per member per day' });
-    const tue = within(days).getByLabelText('An 2026-10-13');
-    expect(tue.textContent).toBe('9.00+3.00'); // the planned hours, red above the 8h allocation, then the hours on other anken
+    // the planned hours, red with a warning icon above the 8h allocation, then the hours on other anken; all of it in words too
+    const tue = within(days).getByLabelText('An 2026-10-13, 9.00h planned, above the allocation, 3.00h on other anken');
+    expect(tue.textContent).toBe('9.00+3.00');
+    expect(tue.querySelector('svg')).toBeTruthy();
     // the matrix's days, column for column, after each member's total
     const heads = within(days).getAllByRole('columnheader').map((h) => h.textContent);
     expect(heads.slice(0, 2)).toEqual(['Member', 'Total plan']);
@@ -458,7 +460,7 @@ describe('detail plan', () => {
     expect(within(screen.getByRole('row', { name: 'Function Login' })).getByRole('img', { name: 'Invalid: Row 1 (Login): choose a Task' })).toBeTruthy();
     const day = within(screen.getByRole('row', { name: '[PAY] Run' })).getByLabelText('[PAY] Run 2026-10-12').closest('td') as HTMLElement;
     expect(day.className).toContain('warn'); // An is over the day's allocation
-    expect(within(day).getByRole('img', { name: /^Warning: An has 9/ })).toBeTruthy();
+    expect(within(day).getByRole('img', { name: /^Warning: An: 9\.00h on 10\/12, above the/ })).toBeTruthy();
   });
 
   it('types hours into a day and sends them when the cell is left', async () => {
@@ -622,6 +624,8 @@ describe('detail plan', () => {
     const row = await screen.findByRole('row', { name: '[PAY] Login – BAL Review' });
     expect(row.getAttribute('data-out-of-order')).toBe('true');
     const cell = within(row).getByLabelText('[PAY] Login – BAL Review 2026-10-08').closest('td');
+    expect(cell?.classList.contains('red')).toBe(true); // a line the push sends: it stops the push
+    expect(cell?.querySelector('.pm-ord')).toBeTruthy(); // an icon besides the tint
     expect(cell?.getAttribute('data-out-of-order')).toBe('true');
     expect(screen.getByRole('row', { name: '[PAY] Run' }).getAttribute('data-out-of-order')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '1 line to fix before the push' }));
@@ -630,6 +634,27 @@ describe('detail plan', () => {
     fireEvent.click(within(table).getByRole('button', { name: /Login – BAL Review/ })); // goes to the line on the plan
     expect(screen.queryByRole('dialog', { name: 'Before the push' })).toBeNull();
   });
+  it('marks Jira’s plan out of order in amber when the push does not send it, red when it does', async () => {
+    onboarding({ step: 5 });
+    members();
+    const msg = '[PAY] Refund – Create: starts before the step before it ends';
+    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({
+      lines: [...LINES.slice(0, 2), { ...REFUND, out_of_order: true }],
+      issues: [{ row_id: null, ref: 'PAY-1201', field: 'order', message: msg, detail: 'starts before the step before it ends' }],
+    }))));
+    renderApp('/planning/detail?anken=PAY-1100');
+    const row = await screen.findByRole('row', { name: '[PAY] Refund – Create' });
+    const cell = row.querySelector('td[data-day="2026-10-08"]');
+    expect(cell?.classList.contains('amber')).toBe(true); // a sub-task in Jira with nothing changed here: the push goes ahead
+    expect(cell?.classList.contains('red')).toBe(false);
+    expect(cell?.querySelector('.pm-ord')).toBeTruthy();
+    expect(cell?.getAttribute('title')).toMatch(/the push goes ahead/);
+    const info = screen.getByRole('button', { name: 'How to read the plan' });
+    fireEvent.keyDown(info, { key: 'Enter' }); // the keyboard opens the key too
+    expect(info.getAttribute('aria-expanded')).toBe('true');
+    expect(within(info).getByRole('tooltip').textContent).toMatch(/A warning: the push goes ahead/);
+  });
+
 
   it('sends a write after the cell saved before it, not alongside it', async () => {
     const order: string[] = [];
@@ -900,9 +925,12 @@ describe('detail plan', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review push' }));
     const dialog = await screen.findByRole('dialog', { name: 'Push review' }); // the warnings show again in the review
     expect(allowed).toBeNull(); // nothing to confirm
-    expect(within(dialog).getByRole('note', { name: 'Days above the allocation' }).textContent).toContain('An has 9.00h planned on 10/13, above the 8.00h allocation');
-    const warn = screen.getByRole('region', { name: 'Over the allocation' });
-    expect(warn.textContent).toContain('An has 9.00h planned on 10/13, above the 8.00h allocation');
+    // grouped by member, each day a chip: planned / allocated, the sentence on hover
+    const inReview = within(within(dialog).getByRole('note', { name: 'Days above the allocation' })).getByRole('listitem');
+    expect(inReview.textContent).toBe('An10/13 9.00 / 8.00h');
+    expect(within(inReview).getByTitle('An: 9.00h on 10/13, above the 8.00h allocation')).toBeTruthy();
+    const warn = screen.getByRole('region', { name: 'Warnings' });
+    expect(within(warn).getByRole('list', { name: 'Days above the allocation' }).textContent).toBe('An10/13 9.00 / 8.00h');
     expect(screen.queryByRole('alert', { name: 'Before the push' })).toBeNull(); // a warning, not a block
   });
 
@@ -916,8 +944,8 @@ describe('detail plan', () => {
     }))), http.post('*/api/v1/planning/PAY-1100/detail/push/preview', () => HttpResponse.json({ updates: [], creates: [] })));
     renderApp('/planning/detail?anken=PAY-1100');
     fireEvent.click(await screen.findByRole('button', { name: 'Review push' })); // the push is tried: shows what stands before
-    expect(await screen.findByText('An is over budget in ITA: 40.00h of 36.00h')).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Over the allocation' }).textContent).toContain('An is over budget in ITA');
+    expect(await screen.findByText('ITA: 40.00h of 36.00h budget')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Warnings' })).getByRole('list', { name: 'Over budget' }).textContent).toBe('AnITA: 40.00h of 36.00h budget');
     expect(screen.queryByRole('alert', { name: 'Before the push' })).toBeNull();
     const matrix = screen.getByRole('table', { name: 'Allocated per anken' });
     expect(matrix.textContent).toContain('PAY-1100 (this)');

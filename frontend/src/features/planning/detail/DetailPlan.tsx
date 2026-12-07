@@ -7,6 +7,7 @@ import { Button } from '../../../shared/ds';
 import { downloadCsv } from '../../../shared/format/csv';
 import { ymd } from '../../../shared/format/dates';
 import { useToast } from '../../../shared/state/toast';
+import { useEscape } from '../../../shared/ui/useEscape';
 import { onboardingQuery } from '../../onboarding';
 import { AddRowDialog } from './AddRowDialog';
 import { ImportDialog } from './ImportDialog';
@@ -70,6 +71,7 @@ export function DetailPlan({ epic, v, people, checked = true }: {
   // a slot Auto allocate would fill: Auto allocate is the next thing to do while one is left
   const empty = open.some((r) => !r.ba_id || (r.steps && (!r.bal_id || (r.steps > 3 && !r.jm_id))));
 
+  useEscape(() => setClearing(false), clearing);
   const clearPlan = (keepInput: boolean) => clear.mutate(keepInput, {
     onSuccess: () => toast(keepInput ? 'What Auto allocate filled is cleared · what you typed or picked stays' : 'Plan cleared'),
     onError: (e) => toast(errorMessage(e), true),

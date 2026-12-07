@@ -109,7 +109,6 @@ export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed,
           )}
           {r && <Mark level="error" msgs={issues} />}
           {r && <Mark level="warning" msgs={warnings} />}
-          {!r && <span className="pm-badge">In Jira</span>}
           <span className="spacer" />
           {r && (
             <span className="pm-order" role="group" aria-label={`Order of ${name}`} title="Auto allocate plans the functions top to bottom">

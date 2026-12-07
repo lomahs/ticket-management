@@ -1,8 +1,10 @@
 import { useEffect, useState, type CSSProperties, type Ref, type UIEventHandler } from 'react';
 import { createPortal } from 'react-dom';
 import type { Schemas } from '../../../shared/api/types';
+import { Icon } from '../../../shared/ds';
 import { dm, f2, WDN } from '../../../shared/format/dates';
 import type { DetailPlanView } from './api';
+import { InfoTip } from './InfoTip';
 import { step } from './StepLine';
 
 type Day = Schemas['DayLoad'];
@@ -21,9 +23,11 @@ const LEAD = 8;
  * in Jira, every day of the plan), then the hours of each day, with the hours on other anken below them. Hovering a day lists
  * its function steps on this anken and the other anken by name. Above the allocation is red, a day used up to it green; days
  * off are greyed with their reason.
+ *
+ * @param gutter the width of the matrix's vertical scrollbar, kept free past the days so that both scroll as far
  */
-export function EffortDays({ v, name, days, today, cols, scroller, onScroll }: {
-  v: DetailPlanView; name: (id: string) => string; days: string[]; today: string; cols: number[];
+export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, onScroll }: {
+  v: DetailPlanView; name: (id: string) => string; days: string[]; today: string; cols: number[]; gutter?: number;
   scroller: Ref<HTMLDivElement>; onScroll: UIEventHandler<HTMLDivElement>;
 }) {
   const [hover, setHover] = useState<Hover | null>(null);
@@ -40,7 +44,7 @@ export function EffortDays({ v, name, days, today, cols, scroller, onScroll }: {
   const total = new Map<string, number>();
   v.days.forEach((d) => total.set(d.member_id, (total.get(d.member_id) ?? 0) + d.planned_h));
   const tone = (planned: number, allocated: number, off: boolean): CSSProperties => {
-    if (planned > allocated + 1e-9) return { background: 'var(--hl-red)', color: 'var(--hl-red-fg)', fontWeight: 700 };
+    if (planned > allocated + 1e-9) return { background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)', fontWeight: 700 };
     if (off) return { background: 'var(--surface-hover)', color: 'var(--text-muted)' };
     if (planned > 0 && planned >= allocated - 1e-9) return { background: 'var(--hl-ok)', fontWeight: 600 };
     return {};
@@ -53,10 +57,19 @@ export function EffortDays({ v, name, days, today, cols, scroller, onScroll }: {
     <section className="card card-clip pm pm-eff" aria-label="Effort per member per day">
       <div className="pm-bar">
         <span className="pm-bar-t">Effort per member per day</span>
-        <span className="eyebrow">Planned hours on this anken (this plan and its open sub-tasks in Jira), red above the allocation; + hours on
-          other anken. The days are the plan&apos;s below. Hover a day for its steps. JM Review counts for nobody.</span>
+        <InfoTip label="How to read the effort">
+          <span className="pm-tip-r"><span className="pm-k">4.00</span><span><b>Planned on this anken</b>This plan and its open sub-tasks in Jira. JM Review counts for nobody.</span></span>
+          <span className="pm-tip-r"><span className="pm-k">+2</span><span><b>On other anken</b>The hours the member has elsewhere that day.</span></span>
+          <span className="pm-tip-r"><span className="pm-k"><Icon name="list-todo" size={12} /></span><span><b>Hover or focus a day</b>Lists its steps.</span></span>
+        </InfoTip>
+        <span className="spacer" />
+        <span className="pm-legend">
+          <span><i className="pm-sw over" /><Icon name="triangle-alert" size={11} />Above the allocation</span>
+          <span><i className="pm-sw full" />Allocation used</span>
+          <span><i className="pm-sw off" />Day off</span>
+        </span>
       </div>
-      <div className="pm-scroll pm-eff-scroll" ref={scroller} onScroll={onScroll}>
+      <div className="pm-scroll pm-eff-scroll" ref={scroller} onScroll={onScroll} style={gutter ? { paddingRight: gutter } : undefined}>
         {measured && (
           <table className="pm-table" style={{ tableLayout: 'fixed', width: sum(0, cols.length), minWidth: 0 }}>
             <colgroup>{cols.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
@@ -85,12 +98,17 @@ export function EffortDays({ v, name, days, today, cols, scroller, onScroll }: {
                     const off = !!x.off;
                     const id = `${m}|${d}`;
                     const empty = x.items.length === 0;
+                    // above the allocation: an icon besides the red, and in words for a screen reader
+                    const over = x.planned_h > (off ? 0 : x.allocated_h) + 1e-9;
+                    const said = [`${name(m)} ${d}`, x.planned_h > 0 && `${f2(x.planned_h)}h planned`, over && 'above the allocation',
+                      x.other_h > 0 && `${f2(x.other_h)}h on other anken`, x.off].filter(Boolean).join(', ');
                     return (
-                      <td key={d} tabIndex={empty ? undefined : 0} aria-label={`${name(m)} ${d}`} className={`pm-cell${now}`}
+                      <td key={d} tabIndex={empty ? undefined : 0} aria-label={said} className={`pm-cell${now}`}
                         onMouseEnter={(e) => setHover({ id, rect: e.currentTarget.getBoundingClientRect() })} onMouseLeave={() => setHover(null)}
                         onFocus={(e) => setHover({ id, rect: e.currentTarget.getBoundingClientRect() })} onBlur={() => setHover(null)}
                         title={off ? x.off ?? undefined : undefined}
                         style={{ ...tone(x.planned_h, off ? 0 : x.allocated_h, off), cursor: empty ? undefined : 'default' }}>
+                        {over && <Icon name="triangle-alert" size={10} />}
                         {off && x.planned_h <= 0 && x.other_h <= 0 ? '' : x.planned_h > 0 ? f2(x.planned_h) : '–'}
                         {x.other_h > 0 && <span className="pm-eff-other" title={`${f2(x.other_h)}h on other anken`}>{`+${f2(x.other_h)}`}</span>}
                         {hover?.id === id && !empty && <DayTasks d={x} at={hover.rect} title={`${name(m)} · ${dm(d)}${x.off ? ` · ${x.off}` : ''}`} />}
