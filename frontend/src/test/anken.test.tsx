@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { http, HttpResponse, type JsonBodyType } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import meBa from './fixtures/me-ba.json';
+import { ankenGroup, ankenOptions, pickAnken, pickedKey, pickedLabel, switcher } from './ankenSwitcher';
 import { fixtures, renderApp, server } from './renderApp';
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -13,8 +14,6 @@ const hidden = (key: string) => HttpResponse.json(
   { code: 'not_found', detail: `Anken ${key} is not tracked`, errors: [{ field: 'anken', message: `Anken ${key} is not tracked` }] },
   { status: 404, headers: { 'Content-Type': 'application/problem+json' } },
 );
-const switcher = async () => (await screen.findByRole('combobox', { name: 'Anken' })) as HTMLSelectElement;
-const selectedText = (s: HTMLSelectElement) => s.options[s.selectedIndex]?.text;
 
 describe('global anken switcher', () => {
   it('switcher lists all my anken and narrows the overview', async () => {
@@ -25,10 +24,10 @@ describe('global anken switcher', () => {
       return HttpResponse.json(anken ? two.filter((a) => a.key === anken) : two);
     }));
     const { router } = renderApp('/anken');
-    const s = await switcher();
-    await waitFor(() => expect([...s.options].map((o) => o.text)).toEqual(['All my anken', 'PAY-1100 · Payment flow revision', 'PAY-1300 · e-KYC integration']));
-    expect(selectedText(s)).toBe('All my anken');
-    fireEvent.change(s, { target: { value: 'PAY-1300' } });
+    await switcher();
+    await waitFor(async () => expect(await ankenOptions()).toEqual(['All my anken', 'PAY-1100 · Payment flow revision', 'PAY-1300 · e-KYC integration']));
+    expect(await pickedLabel()).toBe('All my anken');
+    await pickAnken('PAY-1300');
     await waitFor(() => expect(asked).toContain('PAY-1300'));
     expect((router.state.location.search as { anken?: string }).anken).toBe('PAY-1300');
     expect(localStorage.getItem('tt.anken')).toBe('PAY-1300');
@@ -59,7 +58,7 @@ describe('global anken switcher', () => {
     fireEvent.change(await screen.findByRole('combobox', { name: 'Pick an anken' }), { target: { value: 'PAY-1300' } });
     await waitFor(() => expect(asked).toEqual(['PAY-1300']));
     expect((router.state.location.search as { anken?: string }).anken).toBe('PAY-1300');
-    expect(selectedText(await switcher())).toBe('PAY-1300 · e-KYC integration');
+    expect(await pickedLabel()).toBe('PAY-1300 · e-KYC integration');
   });
 
   it('analysis asks for an anken under All', async () => {
@@ -70,12 +69,12 @@ describe('global anken switcher', () => {
   it('opening an anken\'s matrix selects it', async () => {
     server.use(http.get('*/api/v1/anken/PAY-1300/matrix', () => HttpResponse.json(fixtures.matrix)));
     const { router } = renderApp('/anken/PAY-1300/matrix');
-    const s = await switcher();
-    await waitFor(() => expect(s.value).toBe('PAY-1300'));
+    await switcher();
+    await waitFor(async () => expect(await pickedKey()).toBe('PAY-1300'));
     expect(localStorage.getItem('tt.anken')).toBe('PAY-1300');
     // Another anken in the switcher opens that anken's matrix.
     server.use(http.get('*/api/v1/anken/PAY-1100/matrix', () => HttpResponse.json(fixtures.matrix)));
-    fireEvent.change(s, { target: { value: 'PAY-1100' } });
+    await pickAnken('PAY-1100');
     await waitFor(() => expect(router.state.location.pathname).toBe('/anken/PAY-1100/matrix'));
   });
 
@@ -92,10 +91,10 @@ describe('global anken switcher', () => {
     );
     renderApp('/anken/PAY-1300');
     expect(await screen.findByRole('region', { name: 'PAY-1300 details' })).toBeTruthy();
-    const s = await switcher();
-    await waitFor(() => expect(s.options.length).toBe(3));
+    await switcher();
+    await waitFor(async () => expect((await ankenOptions()).length).toBe(3));
     await new Promise((r) => setTimeout(r, 50));
-    expect(selectedText(s)).toBe('All my anken');
+    expect(await pickedLabel()).toBe('All my anken');
     expect(localStorage.getItem('tt.anken')).toBeNull();
     // The overview still lists every anken, with the opened one picked.
     expect(asked).toContain(null);
@@ -128,9 +127,9 @@ describe('global anken switcher', () => {
       return anken === 'CRM-400' ? hidden('CRM-400') : HttpResponse.json(two);
     }));
     renderApp('/anken');
-    const s = await switcher();
+    await switcher();
     await waitFor(() => expect(localStorage.getItem('tt.anken')).toBe(''));
-    expect(selectedText(s)).toBe('All my anken');
+    expect(await pickedLabel()).toBe('All my anken');
     expect((await screen.findAllByText('Payment flow revision')).length).toBeGreaterThan(0); // the overview of every visible anken
   });
 
@@ -150,8 +149,8 @@ describe('global anken switcher', () => {
   it('without read on the Overview the switcher lists the anken from /me', async () => {
     server.use(http.get('*/api/v1/me', () => HttpResponse.json({ ...meBa, permissions: { ...meBa.permissions, overview: 'none' } })));
     renderApp('/planning');
-    const s = await switcher();
-    await waitFor(() => expect([...s.options].map((o) => o.text)).toEqual(['All my anken', 'PAY-1100']));
+    await switcher();
+    await waitFor(async () => expect(await ankenOptions()).toEqual(['All my anken', 'PAY-1100']));
   });
 
   it('leave for a member outside the anken shows the server\'s message', async () => {
@@ -182,9 +181,9 @@ describe('global anken switcher', () => {
     }));
     const { router } = renderApp('/my-work?member=binh&anken=PAY-1100');
     await waitFor(() => expect(asked).toContainEqual({ member: 'binh', anken: 'PAY-1100' }));
-    const s = await switcher();
-    await waitFor(() => expect(s.value).toBe('PAY-1100'));
-    fireEvent.change(s, { target: { value: 'PAY-1300' } });
+    await switcher();
+    await waitFor(async () => expect(await pickedKey()).toBe('PAY-1100'));
+    await pickAnken('PAY-1300');
     await waitFor(() => expect(asked.at(-1)?.anken).toBe('PAY-1300'));
     expect(asked.filter((a) => a.anken === 'PAY-1300').map((a) => a.member)).toEqual(['minh']); // the viewer's own member
     expect((router.state.location.search as { member?: string }).member).toBeUndefined();
@@ -201,9 +200,8 @@ describe('draft anken in the switcher', () => {
   it('lists the draft anken being onboarded after the tracked ones, for an admin', async () => {
     server.use(http.get('*/api/v1/onboarding', () => HttpResponse.json([tracked, draft])));
     renderApp('/anken');
-    const s = await switcher();
-    await waitFor(() => expect(s.querySelector('optgroup')?.label).toBe('Draft · no epic'));
-    expect([...s.querySelector('optgroup')!.querySelectorAll('option')].map((o) => o.text)).toEqual(['draft-1 · Refund automation']);
+    await switcher();
+    await waitFor(async () => expect(await ankenGroup('Draft · no epic')).toEqual(['draft-1 · Refund automation']));
   });
 
   it('says a screen has nothing to show for a draft anken and points to its plan', async () => {
@@ -212,15 +210,16 @@ describe('draft anken in the switcher', () => {
     expect(await screen.findByText('Refund automation has no epic yet')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Master schedule' }).getAttribute('href')).toBe('/planning/schedule?anken=draft-1');
     expect(screen.getByRole('link', { name: 'Detail plan' }).getAttribute('href')).toBe('/planning/detail?anken=draft-1');
-    expect(selectedText(await switcher())).toBe('draft-1 · Refund automation');
+    expect(await pickedLabel()).toBe('draft-1 · Refund automation');
   });
 
   it('asks nobody but the admin for the draft anken', async () => {
     server.use(http.get('*/api/v1/me', () => HttpResponse.json(meBa)));
     renderApp('/anken');
-    const s = await switcher();
-    await waitFor(() => expect(s.options.length).toBeGreaterThan(1));
-    expect(s.querySelector('optgroup')).toBeNull(); // GET /api/v1/onboarding is not called: an unhandled request fails the test
+    await switcher();
+    await waitFor(async () => expect((await ankenOptions()).length).toBeGreaterThan(1));
+    fireEvent.click(await switcher());
+    expect(screen.queryByRole('group', { name: 'Draft · no epic' })).toBeNull(); // GET /api/v1/onboarding is not called: an unhandled request fails the test
   });
 
   it('opens the Matrix and Tickets of a draft anken on the notice, not on another anken', async () => {

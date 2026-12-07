@@ -1,5 +1,7 @@
+import { Link } from '@tanstack/react-router';
 import type { CSSProperties, ReactNode } from 'react';
 import type { Member } from '../api/types';
+import { InSubNav } from './SubNav';
 
 export interface Av { ini: string; color: string; name?: string }
 
@@ -66,15 +68,48 @@ export function EffortTrio({ est, spent, rem, spentFg }: { est: string; spent: s
   );
 }
 
-export function PageHead({ eyebrow, title, children }: { eyebrow: ReactNode; title: string; children?: ReactNode }) {
+/**
+ * Every screen's header: a context line, the title, the screen's actions on the right and, under them, its sub-tabs. A screen the
+ * tab row or the top bar already names (`named`) shows only its actions and sub-tabs; its title stays an h1 for screen readers.
+ */
+export function PageHead({ eyebrow, title, children, tabs, named = false }: {
+  eyebrow?: ReactNode; title: string; children?: ReactNode; tabs?: ReactNode; named?: boolean;
+}) {
+  if (named) {
+    return (
+      <>
+        <h1 className="sr-only">{title}</h1>
+        {tabs}
+        {children && <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 12, flexWrap: 'wrap' }}>{children}</div>}
+      </>
+    );
+  }
   return (
-    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
-      <div style={{ flex: 1, minWidth: 240 }}>
-        <div className="eyebrow">{eyebrow}</div>
-        <h1 className="h1" style={{ marginTop: 2 }}>{title}</h1>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+        <div style={{ flex: 1, minWidth: 240 }}>
+          <div className="eyebrow">{eyebrow}</div>
+          <h1 className="page-title" style={{ marginTop: 2 }}>{title}</h1>
+        </div>
+        {children}
       </div>
-      {children}
+      {tabs}
     </div>
+  );
+}
+
+export interface SubTab { to: string; label: string; on: boolean; search?: (p: Record<string, unknown>) => Record<string, unknown> }
+
+/** The tabs inside one screen (Planning's Gantt / Master schedule / Detail plan, Effort's Timesheet / Analysis / Burndown), shown in the header. */
+export function SubTabs({ label, items }: { label: string; items: SubTab[] }) {
+  return (
+    <InSubNav>
+      <div role="tablist" aria-label={label} className="sub-tabs">
+        {items.map((t) => (
+          <Link key={t.to} to={t.to} search={t.search} role="tab" aria-selected={t.on} className="sub-tab">{t.label}</Link>
+        ))}
+      </div>
+    </InSubNav>
   );
 }
 

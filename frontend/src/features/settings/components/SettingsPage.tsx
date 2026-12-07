@@ -22,7 +22,7 @@ export function SettingsPage() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%' }}>
       <div>
         <div className="eyebrow">Admin</div>
-        <h1 className="h1" style={{ marginTop: 2 }}>Settings</h1>
+        <h1 className="page-title" style={{ marginTop: 2 }}>Settings</h1>
       </div>
       <div role="tablist" style={{ display: 'flex', gap: 24, borderBottom: '1px solid var(--border-subtle)', overflowX: 'auto' }}>
         {SETTINGS_TABS.map(([k, label]) => (

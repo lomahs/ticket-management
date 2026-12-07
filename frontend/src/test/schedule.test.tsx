@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { pickedLabel } from './ankenSwitcher';
 import { fixtures, renderApp, server } from './renderApp';
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -166,9 +167,8 @@ describe('ticket list', () => {
       http.get('*/api/v1/anken/PAY-1100/tickets', () => HttpResponse.json([])),
     );
     renderApp('/anken/PAY-1100/tickets?label=overdue');
-    const s = (await screen.findByRole('combobox', { name: 'Anken' })) as HTMLSelectElement;
     await screen.findByText('No tickets with this label.');
-    expect(s.options[s.selectedIndex].text).toBe('All my anken');
+    expect(await pickedLabel()).toBe('All my anken');
     expect(localStorage.getItem('tt.anken')).toBeNull();
   });
 });

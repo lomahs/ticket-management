@@ -4,7 +4,7 @@ import { errorMessage } from '../../../shared/api/errors';
 import type { Feature, Schemas } from '../../../shared/api/types';
 import { Button, IconButton, Select } from '../../../shared/ds';
 import { useToast } from '../../../shared/state/toast';
-import { Avatar, av } from '../../../shared/ui/bits';
+import { Avatar, av, PageHead } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { usePatchUser, usersQuery } from '../api';
 import { AnkenDialog } from './AnkenDialog';
@@ -31,10 +31,7 @@ export function UsersPage() {
   const update = (id: string, body: Schemas['UserPatchIn']) => patch.mutate({ id, body }, { onError: (e) => toast(errorMessage(e), true) });
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%' }}>
-      <div>
-        <div className="eyebrow">Admin</div>
-        <h1 className="h1" style={{ marginTop: 2 }}>Users</h1>
-      </div>
+      <PageHead eyebrow="Admin" title="Users" />
       {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : (
         <>
           <RequestsSection users={q.data} />

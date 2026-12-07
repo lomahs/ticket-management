@@ -2,6 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import meBa from './fixtures/me-ba.json';
+import { pickAnken } from './ankenSwitcher';
 import { fixtures, renderApp, server } from './renderApp';
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -70,6 +71,81 @@ describe('screens render API data at their URLs', () => {
     const { router } = renderApp('/matrix');
     expect(await screen.findByText(/No sub-tasks in this anken follow the naming rule yet/)).toBeTruthy();
     expect(router.state.location.pathname).toBe('/anken/PAY-1100/matrix');
+  });
+
+  it('has no Add function screen on the Function Matrix (functions are added in Detail plan); its old URL opens the Matrix', async () => {
+    const { router } = renderApp('/anken/PAY-1100/matrix/new');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/anken/PAY-1100/matrix'));
+    await screen.findByRole('button', { name: 'Phase settings' });
+  });
+
+  it('opens Setting phase from a settings button on the Matrix, not from a tab, and comes back by the back link', async () => {
+    const { router } = renderApp('/anken/PAY-1100/matrix');
+    const settings = (await screen.findAllByRole('button', { name: 'Phase settings' }))[0];
+    // in the header of the phase matrix it sets up, not on a row of its own
+    expect(settings.closest('section')?.getAttribute('aria-label')).toMatch(/ matrix$/);
+    fireEvent.click(settings);
+    expect(screen.queryByRole('tablist', { name: 'Function matrix' })).toBeNull();
+    await waitFor(() => expect(router.state.location.pathname).toBe('/anken/PAY-1100/matrix/phases'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Setting phase' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Function matrix' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/anken/PAY-1100/matrix'));
+  });
+
+  describe('View as on My Work is for PM, PIM and admins', () => {
+    it('a BA sees only their own work: no picker, and a member in the URL is ignored', async () => {
+      const asked: string[] = [];
+      server.use(
+        http.get('*/api/v1/me', () => HttpResponse.json(meBa)),
+        http.get('*/api/v1/my-work', ({ request }) => { asked.push(new URL(request.url).searchParams.get('member') ?? ''); return HttpResponse.json(fixtures.myWork); }),
+      );
+      renderApp('/my-work?member=binh');
+      await waitFor(() => expect(asked).toContain('an'));
+      expect(asked).not.toContain('binh');
+      expect(screen.queryByLabelText('View as')).toBeNull();
+    });
+
+    it('a PIM picks whose work to view', async () => {
+      server.use(http.get('*/api/v1/me', () => HttpResponse.json({ ...meBa, role: 'PIM' })));
+      renderApp('/my-work?member=binh');
+      expect(await screen.findByLabelText('View as')).toBeTruthy();
+    });
+
+    it('an admin picks whose work to view', async () => {
+      renderApp('/my-work?member=binh');
+      expect(await screen.findByLabelText('View as')).toBeTruthy();
+    });
+  });
+
+  it('shows the colour legend as a hint in the phase header, not as a row above the matrices', async () => {
+    renderApp('/anken/PAY-1100/matrix');
+    const phase = (await screen.findAllByRole('region')).find((r) => r.getAttribute('aria-label')?.endsWith(' matrix'))!;
+    const hint = within(phase).getByRole('button', { name: 'How to read the matrix' });
+    const tip = within(hint).getByRole('tooltip');
+    for (const label of ['NYS', 'On schedule', 'Early start', 'Late start', 'Delay', 'Resolved', 'Closed', 'Over estimate']) {
+      expect(within(tip).getByText(label)).toBeTruthy();
+    }
+    expect(screen.getAllByText('Late start').every((el) => tip.contains(el) || el.closest('section'))).toBe(true);
+  });
+
+  it('collapses and expands a sub-phase, and all sub-phases of a phase', async () => {
+    renderApp('/anken/PAY-1100/matrix');
+    const phase = (await screen.findAllByRole('region')).find((r) => r.getAttribute('aria-label')?.endsWith(' matrix'))!;
+    const groups = within(phase).getAllByRole('rowgroup');
+    const first = groups[0];
+    const name = first.getAttribute('aria-label')!;
+    const rows = () => first.childElementCount - 1; // under the sub-phase header
+    expect(rows()).toBeGreaterThan(0);
+    const toggle = within(first).getByRole('button', { name: `Collapse ${name}` });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(toggle);
+    expect(rows()).toBe(0);
+    fireEvent.click(within(first).getByRole('button', { name: `Expand ${name}` }));
+    expect(rows()).toBeGreaterThan(0);
+    fireEvent.click(within(phase).getByRole('button', { name: 'Collapse all' }));
+    expect(groups.every((g) => g.childElementCount === 1)).toBe(true);
+    fireEvent.click(within(phase).getByRole('button', { name: 'Expand all' }));
+    expect(rows()).toBeGreaterThan(0);
   });
 
   it('writes matrix filter changes back to the URL', async () => {
@@ -221,8 +297,8 @@ describe('screens render API data at their URLs', () => {
     cleanup();
     renderApp('/anken/PAY-1100/matrix');
     await waitFor(() => expect(asked.at(-1)).toEqual(layout.shown)); // the Matrix asks for this browser's Tasks
-    expect(await screen.findByText(/Showing/)).toBeTruthy();
-    expect(screen.getByText('UAT, ITA')).toBeTruthy(); // in this browser's phase order
+    expect(await screen.findByText(/The shown sub-phases have no functions yet/)).toBeTruthy();
+    expect(screen.queryByText(/Showing/)).toBeNull(); // no "Showing …" line above the matrix
   });
 
   it('draws the effort burndown, writes the phase, sub-phase and member filters to the URL and drops them for another anken', async () => {
@@ -253,7 +329,7 @@ describe('screens render API data at their URLs', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Member' }), { target: { value: 'binh' } });
     await waitFor(() => expect(seen?.get('member')).toBe('binh'));
     expect(seen?.get('phase')).toBe('Implement_Coding');
-    fireEvent.change(screen.getByRole('combobox', { name: 'Anken' }), { target: { value: 'PAY-1300' } }); // the global switcher
+    await pickAnken('PAY-1300'); // the global switcher
     await waitFor(() => expect(seen?.get('anken')).toBe('PAY-1300'));
     expect(seen?.get('phase')).toBeNull(); // another anken has its own phases
     expect(seen?.get('task')).toBeNull();
@@ -666,12 +742,30 @@ describe('screens render API data at their URLs', () => {
     }));
   });
 
-  it('runs an incremental Jira sync from the sidebar', async () => {
+  it('titles an admin screen with the page title', async () => {
+    renderApp('/settings/jira');
+    expect((await screen.findByRole('heading', { level: 1 })).className).toContain('page-title');
+  });
+
+  it('does not repeat the tab name as a visible title: the h1 is for screen readers only', async () => {
+    for (const [url, name, line] of [
+      ['/my-work?member=binh', 'My Work', null],
+      ['/anken/PAY-1100/matrix', 'Function Matrix', 'PAY-1100 · Payment flow revision'],
+      ['/effort/timesheet', 'Effort', 'Worklogs synced from Jira · all projects'],
+    ] as const) {
+      renderApp(url);
+      const h1 = await screen.findByRole('heading', { level: 1, name });
+      expect(h1.className).toContain('sr-only');
+      if (line) expect(screen.queryByText(line, { exact: false })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('runs an incremental Jira sync from the top bar', async () => {
     let body: unknown;
     server.use(http.post('*/api/v1/sync', async ({ request }) => { body = await request.json(); return HttpResponse.json(fixtures.meta.sync); }));
     renderApp('/my-work?member=binh');
-    const sidebar = await screen.findByRole('complementary', { name: 'Sidebar' });
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Sync Jira' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sync Jira' }));
     await waitFor(() => expect(body).toEqual({ full: false }));
     expect(await screen.findByText('Synced with Jira')).toBeTruthy();
   });
@@ -822,9 +916,9 @@ describe('screens render API data at their URLs', () => {
       server.use(http.get('*/api/v1/me', () => HttpResponse.json(noMyWork)));
       const { router } = renderApp('/');
       await waitFor(() => expect(router.state.location.pathname).toBe(`/anken/${fixtures.anken[0].key}/matrix`));
-      const nav = await screen.findByRole('navigation', { name: 'Main' });
-      await within(nav).findByRole('link', { name: 'Function Matrix' });
-      expect(within(nav).queryByRole('link', { name: 'My Work' })).toBeNull();
+      const tabs = await screen.findByRole('navigation', { name: 'Anken screens' });
+      await within(tabs).findByRole('link', { name: 'Function matrix' });
+      expect(within(screen.getByRole('navigation', { name: 'Global' })).queryByRole('link', { name: 'My Work' })).toBeNull();
     });
 
     it('shows a no-access state on its screen without loading it', async () => {
@@ -848,6 +942,7 @@ describe('screens render API data at their URLs', () => {
     await screen.findByRole('link', { name: 'Planning' });
     expect(screen.queryByRole('link', { name: /Settings/ })).toBeNull();
     expect(screen.queryByRole('link', { name: /Users/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Admin' })).toBeNull();
   });
 
   it('BA leave dialog is fixed to themselves', async () => {

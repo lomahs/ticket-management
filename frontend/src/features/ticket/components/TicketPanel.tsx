@@ -34,6 +34,9 @@ function people(members: Record<string, Schemas['Member']>, current: string) {
   return current && !members[current] ? [{ value: current, label: current }, ...opts] : current ? opts : [{ value: '', label: '–' }, ...opts];
 }
 
+/** The panel starts under the shell's top bar (52px) and tab row (40px), so those stay usable while a ticket is open. */
+const PANEL_TOP = 52 + 40 + 8;
+
 export function TicketPanel() {
   const key = useTicketKey();
   const open = useOpenTicket();
@@ -41,7 +44,7 @@ export function TicketPanel() {
   if (!key) return null;
   return (
     <aside aria-label={`Ticket ${key}`} style={{
-      position: 'fixed', top: 8, bottom: 8, right: 8, width: 440, maxWidth: 'calc(100vw - 16px)', zIndex: 30, borderRadius: 16, overflow: 'hidden',
+      position: 'fixed', top: PANEL_TOP, bottom: 8, right: 8, width: 440, maxWidth: 'calc(100vw - 16px)', zIndex: 30, borderRadius: 16, overflow: 'hidden',
       background: 'var(--surface-card)', border: '1px solid var(--border-subtle)', boxShadow: 'var(--shadow-overlay)', display: 'flex', flexDirection: 'column',
     }}>
       <TicketBody key={key} ticketKey={key} back={back} close={back ? back.close : () => open(null)} />

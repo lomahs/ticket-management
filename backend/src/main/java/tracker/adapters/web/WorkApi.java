@@ -13,6 +13,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import tracker.adapters.web.auth.Requires;
 import tracker.application.service.WorkService.MyWork;
+import tracker.application.AppError.NotFound;
 import tracker.application.service.ScopeService;
 import tracker.application.service.WorkService;
 import tracker.domain.Feature;
@@ -36,6 +37,10 @@ public class WorkApi {
                          @RequestParam(defaultValue = "week") @Pattern(regexp = "^(week|month)$", message = "must be week or month")
                          @Parameter(schema = @Schema(allowableValues = {"week", "month"})) String backlog,
                          @RequestParam(required = false) @Nullable String anken, Viewer viewer) {
+        if (!viewer.viewsAnyonesWork() && !member.equals(viewer.memberId())) {
+            // like a person outside the viewer's anken: another's page is not there for them
+            throw new NotFound("Member " + member + " was not found", "member");
+        }
         return work.myWork(scopes.scope(viewer, anken), member, backlog, viewer.memberId());
     }
 }

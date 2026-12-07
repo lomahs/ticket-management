@@ -15,6 +15,7 @@ import { UsersPage } from '../features/users';
 import { detailSearch, planningSearch } from '../features/planning/search';
 import { isSettingsTab, settingsSearch } from '../features/settings/search';
 import { ApiError } from '../shared/api/errors';
+import { SelectMenus } from '../shared/ui/SelectMenus';
 import { can, meQuery, visibleAnkenQuery } from '../shared/api/queries';
 import type { Feature } from '../shared/api/types';
 import { homeOf } from '../shared/nav';
@@ -30,7 +31,8 @@ interface Ctx { queryClient: QueryClient }
 /** On every screen: `ticket` is open in the side panel; `anken` is the global switcher's anken (useAnkenScope). */
 const root = createRootRouteWithContext<Ctx>()({
   validateSearch: z.object({ ticket: z.string().optional().catch(undefined), anken: z.string().optional().catch(undefined) }),
-  component: Outlet,
+  // every select in the app (sign-in included) opens the app-style option list
+  component: () => <><SelectMenus /><Outlet /></>,
   notFoundComponent: NotFound,
 });
 
@@ -144,7 +146,11 @@ const ticketList = createRoute({
   component: lazyRouteComponent(() => import('../features/overview'), 'TicketListPage'),
 });
 const matrix = createRoute({ getParentRoute: () => app, path: 'anken/$epic/matrix', ...needsAnken('matrix'), validateSearch: matrixSearch, component: lazyRouteComponent(matrixPages, 'MatrixPage') });
-const addFunction = createRoute({ getParentRoute: () => app, path: 'anken/$epic/matrix/new', ...needsAnken('matrix'), component: lazyRouteComponent(matrixPages, 'AddFunctionPage') });
+// the Add function screen is gone (functions are added in Detail plan); an old link opens the Matrix
+const addFunction = createRoute({
+  getParentRoute: () => app, path: 'anken/$epic/matrix/new',
+  beforeLoad: ({ params }) => { throw redirect({ to: '/anken/$epic/matrix', params, replace: true }); },
+});
 const phaseSettings = createRoute({ getParentRoute: () => app, path: 'anken/$epic/matrix/phases', ...needsAnken('matrix'), component: lazyRouteComponent(matrixPages, 'PhaseSettingsPage') });
 
 const daily = createRoute({

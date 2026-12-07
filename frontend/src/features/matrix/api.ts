@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData } from '@tanstack/react-query';
 import { http, unwrap } from '../../shared/api/client';
 import type { Schemas } from '../../shared/api/types';
 
@@ -23,12 +23,3 @@ export const functionPreviewQuery = (epic: string, draft: Schemas['FunctionDraft
   placeholderData: keepPreviousData,
   retry: false,
 });
-
-export function useCreateFunction(epic: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationKey: ['write', 'function', epic],
-    mutationFn: (body: Schemas['FunctionCreateIn']) => unwrap(http.POST('/api/v1/anken/{epic}/functions', { params: { path: { epic } }, body })),
-    onSuccess: () => qc.invalidateQueries(),
-  });
-}

@@ -9,7 +9,7 @@ import { statusOf } from '../../../shared/format/labels';
 import { taskShort } from '../../../shared/format/task';
 import { useAnkenScope } from '../../../shared/state/anken';
 import { useOpenTicket } from '../../../shared/state/ticket';
-import { Avatar, av } from '../../../shared/ui/bits';
+import { Avatar, av, PageHead } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { ankenDetailQuery, overviewQuery } from '../api';
 import { MembersPanel, NotMembers } from './MembersPanel';
@@ -25,7 +25,6 @@ const ATTN: Record<string, { label: string; icon: IconName; meta: (c: Schemas['T
 export function OverviewPage() {
   const params = useParams({ strict: false }) as { epic?: string };
   const q = useQuery(overviewQuery(useAnkenScope().anken));
-  const projects = [...new Set((q.data ?? []).map((a) => a.project))].join(', ');
   const selected = params.epic ?? q.data?.[0]?.key;
   // Whoever sees every anken sees none only when none is tracked (only the admin can add them); anyone else is in none yet.
   const me = useMe().data;
@@ -34,10 +33,7 @@ export function OverviewPage() {
     : me?.all_anken ? 'No epics are tracked yet.' : 'You are not a member of any anken yet.';
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18, width: '100%' }}>
-      <div>
-        <div className="eyebrow">{q.data ? `Project ${projects} · ${q.data.length} active anken` : ' '}</div>
-        <h1 className="h1" style={{ marginTop: 2 }}>Anken Overview</h1>
-      </div>
+      <PageHead named title="Anken Overview" />
       {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : !q.data.length ? (
         <div className="card" style={{ padding: 24, color: 'var(--text-muted)' }}>{empty}</div>
       ) : (

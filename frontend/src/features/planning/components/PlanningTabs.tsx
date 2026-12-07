@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router';
+import { SubTabs } from '../../../shared/ui/bits';
 import type { ReactNode } from 'react';
 import { useAnkenScope } from '../../../shared/state/anken';
 
@@ -8,14 +8,7 @@ export type PlanningPath = (typeof TABS)[number][0];
 /** The tabs of Planning: the Gantt, the master schedule and the detail plan (who does each step, day by day, pushed to Jira). */
 export function PlanningTabs({ at }: { at: PlanningPath }) {
   return (
-    <div role="tablist" aria-label="Planning" style={{ display: 'flex', gap: 24, borderBottom: '1px solid var(--border-subtle)', overflowX: 'auto' }}>
-      {TABS.map(([to, label]) => (
-        <Link key={to} to={to} search={(p: { anken?: string }) => ({ anken: p.anken })} role="tab" aria-selected={to === at} style={{
-          padding: '10px 0', marginBottom: -1, whiteSpace: 'nowrap', textDecoration: 'none', font: 'var(--fw-semibold) var(--fs-small)/1.2 var(--font-text)',
-          color: to === at ? 'var(--text-heading)' : 'var(--text-muted)', borderBottom: `2px solid ${to === at ? 'var(--color-accent)' : 'transparent'}`,
-        }}>{label}</Link>
-      ))}
-    </div>
+    <SubTabs label="Planning" items={TABS.map(([to, label]) => ({ to, label, on: to === at, search: (p) => ({ anken: p.anken }) }))} />
   );
 }
 

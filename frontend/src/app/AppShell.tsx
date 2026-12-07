@@ -8,7 +8,12 @@ import { homeOf } from '../shared/nav';
 import { isDraftKey, useAnkenScope } from '../shared/state/anken';
 import { systemTheme, usePref } from '../shared/state/prefs';
 import { useTicketKey } from '../shared/state/ticket';
-import { Sidebar } from './Sidebar';
+import { SubNavSlot } from '../shared/ui/SubNav';
+import { TabRow } from './TabRow';
+import { TopBar } from './TopBar';
+
+/** The Ask button (chat box) is hidden for now; set to true to bring it back. */
+const SHOW_ASK = false;
 
 /** The floating Ask button: its offset from the bottom and the height of a large Button. */
 const FAB_BOTTOM = 20;
@@ -17,6 +22,7 @@ const FAB_HEIGHT = 48;
 export function AppShell() {
   const [theme, setTheme] = usePref('theme', systemTheme());
   const [chat, setChat] = useState(false);
+  const [subNav, setSubNav] = useState<HTMLElement | null>(null);
   const ticket = useTicketKey();
   const me = useMe().data;
   // The deepest screen's feature (staticData.feature); without read on it the screen is not rendered at all.
@@ -31,20 +37,25 @@ export function AppShell() {
   useEffect(() => { document.documentElement.setAttribute('data-theme', theme); }, [theme]);
   const fabRight = ticket ? 468 : 20;
   // the page ends above the floating Ask button (its bottom offset + its height + a gap), so nothing at the end sits under it
-  const fabClear = FAB_BOTTOM + FAB_HEIGHT + 20;
+  const fabClear = SHOW_ASK ? FAB_BOTTOM + FAB_HEIGHT + 20 : 24;
   return (
     <div className="tt-root">
-      <Sidebar theme={theme} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        <main style={{ flex: 1, overflow: 'auto', padding: `20px 24px ${fabClear}px`, '--page-end': `${fabClear}px` } as CSSProperties}>
-          {!allowed ? <NoScreenAccess /> : draft ? <DraftNotice draft={draft} /> : <Outlet />}
-        </main>
-      </div>
+      <TopBar theme={theme} toggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
+      <TabRow />
+      {/* a screen's own tabs (Effort, Planning, Function matrix) land here, so the header reads as one block */}
+      <div ref={setSubNav} className="tt-subnav" />
+      <SubNavSlot.Provider value={subNav}>
+      <main style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: `20px 28px ${fabClear}px`, '--page-end': `${fabClear}px` } as CSSProperties}>
+        {!allowed ? <NoScreenAccess /> : draft ? <DraftNotice draft={draft} /> : <Outlet />}
+      </main>
+      </SubNavSlot.Provider>
       <TicketPanel />
-      {chat && <ChatPanel right={fabRight} onClose={() => setChat(false)} />}
-      <div style={{ position: 'fixed', right: fabRight, bottom: FAB_BOTTOM, zIndex: 42, transition: 'right var(--duration-fast) var(--easing-standard)', filter: 'drop-shadow(0 6px 16px rgba(16,18,20,.22))' }}>
-        <Button size="lg" iconBefore={chat ? 'x' : 'message-square'} onClick={() => setChat(!chat)}>{chat ? 'Close' : 'Ask'}</Button>
-      </div>
+      {SHOW_ASK && chat && <ChatPanel right={fabRight} onClose={() => setChat(false)} />}
+      {SHOW_ASK && (
+        <div style={{ position: 'fixed', right: fabRight, bottom: FAB_BOTTOM, zIndex: 42, transition: 'right var(--duration-fast) var(--easing-standard)', filter: 'drop-shadow(0 6px 16px rgba(16,18,20,.22))' }}>
+          <Button size="lg" iconBefore={chat ? 'x' : 'message-square'} onClick={() => setChat(!chat)}>{chat ? 'Close' : 'Ask'}</Button>
+        </div>
+      )}
     </div>
   );
 }

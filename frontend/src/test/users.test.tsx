@@ -226,7 +226,8 @@ describe('User management', () => {
   it('shows the pending count on the Users link', async () => {
     server.use(http.get('*/api/v1/admin/access-requests', () => HttpResponse.json([request(), request({ id: 8, email: 'x@acme.vn' })])));
     renderApp('/my-work');
-    const link = await screen.findByRole('link', { name: /Users/ });
+    fireEvent.click(await screen.findByRole('button', { name: 'Admin' }));
+    const link = await screen.findByRole('menuitem', { name: /Users/ });
     await waitFor(() => expect(within(link).getByText('2')).toBeTruthy());
   });
 });

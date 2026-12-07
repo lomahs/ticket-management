@@ -17,8 +17,7 @@ import { PlanningTabs, WithAnken } from '../components/PlanningTabs';
 export function DetailPlanPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
-      <PageHead eyebrow="Planning" title="Detail plan" />
-      <PlanningTabs at="/planning/detail" />
+      <PageHead named title="Detail plan" tabs={<PlanningTabs at="/planning/detail" />} />
       <WithAnken>{(epic) => <Detail key={epic} epic={epic} />}</WithAnken>
     </div>
   );

@@ -114,8 +114,7 @@ describe('detail plan', () => {
       }),
     );
     renderApp('/planning/detail?anken=PAY-1100');
-    // the first test of the file waits for the lazy Planning route too
-    const ba = await screen.findByLabelText('PIC, [PAY] Login – Create', {}, { timeout: 5000 }); // Create's PIC is the function's BA
+    const ba = await screen.findByLabelText('PIC, [PAY] Login – Create'); // Create's PIC is the function's BA
     expect(ba.getAttribute('data-by-hand')).toBe('true');
     expect(screen.getByLabelText('PIC, [PAY] Login – BAL Review').getAttribute('data-by-hand')).toBeNull(); // the BAL: Auto allocate's pick
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
@@ -624,9 +623,9 @@ describe('detail plan', () => {
     const row = await screen.findByRole('row', { name: '[PAY] Login – BAL Review' });
     expect(row.getAttribute('data-out-of-order')).toBe('true');
     const cell = within(row).getByLabelText('[PAY] Login – BAL Review 2026-10-08').closest('td');
+    expect(cell?.getAttribute('data-out-of-order')).toBe('true');
     expect(cell?.classList.contains('red')).toBe(true); // a line the push sends: it stops the push
     expect(cell?.querySelector('.pm-ord')).toBeTruthy(); // an icon besides the tint
-    expect(cell?.getAttribute('data-out-of-order')).toBe('true');
     expect(screen.getByRole('row', { name: '[PAY] Run' }).getAttribute('data-out-of-order')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '1 line to fix before the push' }));
     const table = await screen.findByRole('dialog', { name: 'Before the push' });
@@ -634,6 +633,7 @@ describe('detail plan', () => {
     fireEvent.click(within(table).getByRole('button', { name: /Login – BAL Review/ })); // goes to the line on the plan
     expect(screen.queryByRole('dialog', { name: 'Before the push' })).toBeNull();
   });
+
   it('marks Jira’s plan out of order in amber when the push does not send it, red when it does', async () => {
     onboarding({ step: 5 });
     members();
@@ -654,7 +654,6 @@ describe('detail plan', () => {
     expect(info.getAttribute('aria-expanded')).toBe('true');
     expect(within(info).getByRole('tooltip').textContent).toMatch(/A warning: the push goes ahead/);
   });
-
 
   it('sends a write after the cell saved before it, not alongside it', async () => {
     const order: string[] = [];

@@ -268,7 +268,7 @@ Import boundaries are checked by `src/architecture.test.ts`.
 |---|---|
 | `/my-work?member=&backlog=` | My Work |
 | `/anken`, `/anken/$epic` | Anken Overview |
-| `/anken/$epic/matrix?task=&q=&members=&status=&prog=&sort=&r0…r4=`, `…/matrix/new` | Function Matrix (one Task at a time), Add function |
+| `/anken/$epic/matrix?task=&q=&members=&status=&prog=&sort=&r0…r4=` | Function Matrix (one Task at a time); the old `…/matrix/new` opens it (functions are added in Detail plan) |
 | `/tickets`, `/tickets/$epic` | Tickets: an anken's Tasks and sub-tasks; admins edit and create them in one reviewed commit to Jira, anyone can open a selection in Jira or export it |
 | `/planning?start=&weeks=&hide=` | Planning: the Gantt by member and capacity |
 | `/planning/schedule`, `/planning/detail?anken=` | Updating a running anken's plan: master schedule (versions, the first is the baseline), detail plan (the same matrix as Onboarding's last step) |

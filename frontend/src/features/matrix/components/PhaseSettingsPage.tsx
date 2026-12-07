@@ -41,7 +41,7 @@ export function PhaseSettingsPage() {
   const [layout, setLayout] = useMatrixLayout(epic);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
-      <MatrixHeader epic={epic} title={q.data?.title} tab="phases" />
+      <MatrixHeader epic={epic} tab="phases" />
       {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} />
         : <PhaseSettings key={JSON.stringify(toDraft(q.data, layout))} m={q.data} saved={toDraft(q.data, layout)} custom={!!layout} setLayout={setLayout} />}
     </div>

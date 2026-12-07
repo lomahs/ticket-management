@@ -188,6 +188,16 @@ class AnkenScopeApiTest extends ApiTestSupport {
         problem(call(get("/api/v1/my-work").param("member", "binh").with(as(AN))), 404, "not_found");
     }
 
+    /** View as on My Work is for PM, PIM and admins; anyone else reads only their own page, and another's is "not found". */
+    @Test
+    void onlyPmPimAndAdminsReadAnothersMyWork() throws Exception {
+        problem(call(get("/api/v1/my-work").param("member", "binh").with(as(AN))), 404, "not_found"); // a BA, binh is in PAY-1100 too
+        assertThat(call(get("/api/v1/my-work").param("member", "an").with(as(AN))).status()).isEqualTo(200);
+        pimOfPay1100Only();
+        assertThat(call(get("/api/v1/my-work").param("member", "binh").with(as(PIM))).status()).isEqualTo(200);
+        assertThat(call(get("/api/v1/my-work").param("member", "binh")).status()).isEqualTo(200); // the admin
+    }
+
     @Test
     void earlierAssigneesOfAHandoverAreNamed() throws Exception {
         members.save(new Member("yuki", "Yuki", "Yuki Former", Role.BA, "JP", "#654321")); // in no anken, on no other issue

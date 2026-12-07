@@ -47,7 +47,7 @@ export function CalendarPage() {
   return (
     <ImportCtx.Provider value={importState}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%' }}>
-        <PageHead eyebrow="Leave, WFH and holidays · feeds Planning, capacity and date suggestions" title="Team Calendar">
+        <PageHead named title="Team Calendar">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             {canImport && <Button appearance="secondary" size="sm" iconBefore="file-up" onClick={() => navigate({ to: '/calendar/import/$step', params: { step: '1' }, search: (p) => p })}>Import Excel</Button>}
             <Button appearance="secondary" size="sm" iconBefore="file-down" onClick={exportXls}>Export Excel</Button>

@@ -31,7 +31,7 @@ export function DailyPage() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20, width: '100%', minWidth: 0 }}>
       {anken ? <DailyOf anken={anken} /> : (
         <>
-          <h1 className="h1" style={{ margin: 0 }}>Daily Overview</h1>
+          <h1 className="sr-only">Daily Overview</h1>
           <PickAnken />
         </>
       )}

@@ -36,7 +36,7 @@ export function MatrixPage() {
   const q = useQuery(matrixQuery(epic, splitTasks(tasks), phase, layout?.shown));
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
-      <MatrixHeader epic={epic} title={q.data?.title} phase={q.data?.phase} tab="matrix" />
+      <MatrixHeader epic={epic} tab="matrix" />
       {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : <Matrix m={q.data} layout={layout} />}
     </div>
   );
@@ -83,12 +83,11 @@ function Matrix({ m, layout }: { m: Schemas['MatrixView']; layout: MatrixLayout 
   const shown = applyLayout(m.parents, layout).filter((p) => m.task_keys.includes(p.key));
   const phases = [...new Set(shown.map((t) => t.group))];
   const fromLink = !!(search.tasks || search.phase);
-  const picker = m.parents.length > 0 && (
+  // a link that picks the sub-phases overrides this browser's layout: say so, and offer the way back
+  const picker = m.parents.length > 0 && fromLink && (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 12, color: 'var(--text-muted)' }}>
-      <Icon name="list-todo" size={14} />
-      <span>Showing <b className="heading">{phases.join(', ') || '–'}</b> · {shown.length} of {m.parents.length} sub-phases{fromLink ? ' (from the link)' : ''}</span>
-      {fromLink && <Link to="/anken/$epic/matrix" params={{ epic: m.epic_key }}>Show the saved layout</Link>}
-      <Link to="/anken/$epic/matrix/phases" params={{ epic: m.epic_key }}>Change in Setting phase</Link>
+      <span>Sub-phases from the link</span>
+      <Link to="/anken/$epic/matrix" params={{ epic: m.epic_key }}>Show the saved layout</Link>
     </div>
   );
 
@@ -190,27 +189,14 @@ function Matrix({ m, layout }: { m: Schemas['MatrixView']; layout: MatrixLayout 
         )}
       </section>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', fontSize: 12, color: 'var(--text-muted)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px 14px', flexWrap: 'wrap' }}>
-          <ToneSwatch tone="nys" label="NYS" />
-          <span style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '3px 10px 3px 8px', borderRadius: 999, border: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
-            <span style={{ fontWeight: 700, color: 'var(--text-heading)' }} title="Late start and Delay also apply to a step not started yet, drawn with a dashed outline">WIP / NYS</span>
-            {(['ontime', 'early', 'latestart', 'delay'] as const).map((k) => <ToneSwatch key={k} tone={k} label={TONE[k]} />)}
-          </span>
-          <ToneSwatch tone="res" label="Resolved" />
-          <ToneSwatch tone="clo" label="Closed" />
-        </div>
-        <span className="spacer" />
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><OverBadge />Over estimate</span>
-      </div>
-
       {phases.map((g) => {
         const tasks = shown.filter((t) => t.group === g);
         const keys = new Set(tasks.map((t) => t.key));
         return (
           <PhaseMatrix key={g} phase={g} tasks={tasks} rows={rows.filter((r) => keys.has(r.task_key))}
             all={m.functions.filter((r) => keys.has(r.task_key))} tickets={tickets.filter((t) => keys.has(t.task_key))}
-            allTickets={m.tickets.filter((t) => keys.has(t.task_key))} f={f} setF={setF} openRange={openRange} />
+            allTickets={m.tickets.filter((t) => keys.has(t.task_key))} f={f} setF={setF} openRange={openRange}
+            onSettings={() => void navigate({ to: '/anken/$epic/matrix/phases', params: { epic: m.epic_key }, search: {} })} />
         );
       })}
       {!rows.length && !tickets.length && <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>No functions match the filters.</div>}
@@ -235,20 +221,34 @@ function Matrix({ m, layout }: { m: Schemas['MatrixView']; layout: MatrixLayout 
 }
 
 /** The matrix of one phase: one header, then a section per Task (sub-phase), then the pending counts of the phase. */
-function PhaseMatrix({ phase, tasks, rows, all, tickets, allTickets, f, setF, openRange }: {
+function PhaseMatrix({ phase, tasks, rows, all, tickets, allTickets, f, setF, openRange, onSettings }: {
   phase: string; tasks: Schemas['ParentOption'][]; rows: Schemas['FunctionRow'][]; all: Schemas['FunctionRow'][];
   tickets: Schemas['MatrixTicket'][]; allTickets: Schemas['MatrixTicket'][];
   f: MatrixFilter; setF: (patch: Partial<MatrixFilter>) => void; openRange: (i: number, e: MouseEvent<HTMLButtonElement>) => void;
+  onSettings: () => void;
 }) {
   const pending = pendingAtStep(rows);
+  // the sub-phases folded to their header (this visit only)
+  const [folded, setFolded] = useState<Set<string>>(() => new Set());
+  const allFolded = tasks.length > 0 && tasks.every((t) => folded.has(t.key));
+  const fold = (key: string) => setFolded((cur) => { const next = new Set(cur); if (!next.delete(key)) next.add(key); return next; });
   return (
-    <section className="card" aria-label={`${phase} matrix`} style={{ overflowX: 'auto' }}>
-      <div style={{ minWidth: 1010, display: 'flex', alignItems: 'baseline', gap: 10, padding: '10px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
+    // the header stays outside the horizontal scroll, so its hint is not clipped
+    <section className="card" aria-label={`${phase} matrix`}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px 8px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
         <span className="title">{phase}</span>
         <span className="eyebrow">
           {rows.length}/{all.length} function{allTickets.length ? ` · ${tickets.length}/${allTickets.length} single ticket` : ''} · {tasks.length} sub-phase{tasks.length === 1 ? '' : 's'}
         </span>
+        <span className="spacer" />
+        {tasks.length > 0 && (
+          <Button appearance="subtle" size="sm" iconBefore={allFolded ? 'chevrons-up-down' : 'chevrons-down-up'}
+            onClick={() => setFolded(allFolded ? new Set() : new Set(tasks.map((t) => t.key)))}>{allFolded ? 'Expand all' : 'Collapse all'}</Button>
+        )}
+        <Button appearance="subtle" size="sm" iconBefore="settings" title="Setting phase: the order of phases and the sub-phases shown" onClick={onSettings}>Phase settings</Button>
+        <MatrixLegend />
       </div>
+      <div style={{ overflowX: 'auto', borderRadius: '0 0 14px 14px' }}>
       <div style={{ display: 'grid', gridTemplateColumns: MX_GRID, minWidth: 1010, borderBottom: '1px solid var(--border-subtle)', background: 'var(--surface-hover)' }}>
         <div style={{ padding: '8px 12px 8px 14px', display: 'flex', flexDirection: 'column', gap: 6 }}>
           <span style={{ fontWeight: 600, color: 'var(--text-heading)' }}>Function</span>
@@ -291,10 +291,15 @@ function PhaseMatrix({ phase, tasks, rows, all, tickets, allTickets, f, setF, op
         const total = all.filter((r) => r.task_key === t.key).length;
         const ones = tickets.filter((x) => x.task_key === t.key);
         const onesTotal = allTickets.filter((x) => x.task_key === t.key).length;
+        const name = t.name || t.summary;
+        const open = !folded.has(t.key);
         return (
-          <div key={t.key} role="rowgroup" aria-label={t.name || t.summary}>
-            <div title={t.summary} style={{ minWidth: 1010, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px', borderBottom: '1px solid var(--border-subtle)', background: 'color-mix(in oklch, var(--surface-tint) 55%, var(--surface-card))' }}>
-              <Icon name="list-todo" size={14} />
+          <div key={t.key} role="rowgroup" aria-label={name}>
+            <div title={t.summary} style={{ minWidth: 1010, boxSizing: 'border-box', display: 'flex', alignItems: 'center', gap: 8, padding: '7px 14px 7px 8px', borderBottom: '1px solid var(--border-subtle)', background: 'color-mix(in oklch, var(--surface-tint) 55%, var(--surface-card))' }}>
+              <button type="button" className="mx-fold hv-bg" aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}
+                title={open ? 'Collapse this sub-phase' : 'Expand this sub-phase'} onClick={() => fold(t.key)}>
+                <Icon name={open ? 'chevron-down' : 'chevron-right'} size={14} />
+              </button>
               <span style={{ fontWeight: 700, color: 'var(--text-heading)' }}>{t.name || t.summary}</span>
               <span className="key">{t.key}</span>
               <span title="Earliest Planned Start – latest Planned End of the sub-phase's sub-tasks" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, font: '500 11px/1 var(--font-mono)', color: 'var(--text-heading)' }}>
@@ -302,9 +307,9 @@ function PhaseMatrix({ phase, tasks, rows, all, tickets, allTickets, f, setF, op
               </span>
               <span className="eyebrow">{own.length}/{total} function{onesTotal ? ` · ${ones.length}/${onesTotal} single ticket` : ''}</span>
             </div>
-            {own.map((r) => <FnRow key={r.task_key + '/' + r.id} r={r} />)}
-            {ones.map((x) => <TicketRow key={x.card.key} t={x} />)}
-            {!own.length && !ones.length && (
+            {open && own.map((r) => <FnRow key={r.task_key + '/' + r.id} r={r} />)}
+            {open && ones.map((x) => <TicketRow key={x.card.key} t={x} />)}
+            {open && !own.length && !ones.length && (
               <div style={{ minWidth: 1010, padding: '10px 14px', fontSize: 12, color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)' }}>
                 {total || onesTotal ? 'No functions match the filters.' : 'No functions under this Task yet.'}
               </div>
@@ -328,7 +333,27 @@ function PhaseMatrix({ phase, tasks, rows, all, tickets, allTickets, f, setF, op
           </div>
         ))}
       </div>
+      </div>
     </section>
+  );
+}
+
+/** What the colours of a step cell mean: an (i) in each phase header, open on hover or focus. */
+function MatrixLegend() {
+  return (
+    <button type="button" className="ts-info" aria-label="How to read the matrix">
+      <Icon name="info" size={17} />
+      <span className="ts-tip" role="tooltip">
+        <span className="ts-tip-h">How to read the matrix</span>
+        <ToneSwatch tone="nys" label="NYS" />
+        <span className="ts-tip-h2">WIP / NYS</span>
+        {(['ontime', 'early', 'latestart', 'delay'] as const).map((k) => <ToneSwatch key={k} tone={k} label={TONE[k]} />)}
+        <span className="muted">Late start and Delay also apply to a step not started yet, drawn with a dashed outline.</span>
+        <ToneSwatch tone="res" label="Resolved" />
+        <ToneSwatch tone="clo" label="Closed" />
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><OverBadge />Over estimate</span>
+      </span>
+    </button>
   );
 }
 

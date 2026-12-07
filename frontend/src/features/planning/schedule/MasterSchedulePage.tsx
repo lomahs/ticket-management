@@ -16,8 +16,7 @@ import { useDebounced } from '../../../shared/state/debounce';
 export function MasterSchedulePage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
-      <PageHead eyebrow="Planning · step 2" title="Master schedule" />
-      <PlanningTabs at="/planning/schedule" />
+      <PageHead named title="Master schedule" tabs={<PlanningTabs at="/planning/schedule" />} />
       <WithAnken>{(epic) => <Schedule key={epic} epic={epic} />}</WithAnken>
     </div>
   );

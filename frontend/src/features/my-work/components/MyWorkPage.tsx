@@ -5,11 +5,11 @@ import { useMe, useMemberMap, usePickableMembers } from '../../../shared/api/que
 import { useAnkenScope } from '../../../shared/state/anken';
 import type { TaskCard } from '../../../shared/api/types';
 import { Icon, Select, type IconName } from '../../../shared/ds';
-import { add, dm, hrs, longDate, ym } from '../../../shared/format/dates';
+import { add, dm, hrs, ym } from '../../../shared/format/dates';
 import { statusOf } from '../../../shared/format/labels';
 import { dueLabel, taskSub, taskTitle } from '../../../shared/format/task';
 import { useOpenTicket, useTicketKey } from '../../../shared/state/ticket';
-import { Avatar, av, EffortTrio, Seg, StatusPill } from '../../../shared/ui/bits';
+import { Avatar, av, EffortTrio, PageHead, Seg, StatusPill } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { myWorkQuery, type Backlog } from '../api';
 
@@ -19,7 +19,9 @@ export function MyWorkPage() {
   const search = route.useSearch();
   const navigate = route.useNavigate();
   const me = useMe().data;
-  const member = search.member ?? me?.member_id ?? '';
+  // View as is for PM, PIM and admins (the server holds the same rule); anyone else sees their own work, whatever the URL says
+  const anyone = !!me && (me.admin || me.role === 'PM' || me.role === 'PIM');
+  const member = (anyone ? search.member : undefined) ?? me?.member_id ?? '';
   const backlog = search.backlog ?? 'week';
   const { anken } = useAnkenScope();
   const q = useQuery({ ...myWorkQuery(member, backlog, anken), enabled: !!member });
@@ -30,17 +32,15 @@ export function MyWorkPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap' }}>
-        <div style={{ flex: 1, minWidth: 260 }}>
-          <div className="eyebrow">{q.data ? longDate(q.data.today) : ' '}</div>
-          <h1 className="h1" style={{ marginTop: 2 }}>My Work</h1>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span className="eyebrow">View as</span>
-          <Select aria-label="View as" options={opts} value={member} onChange={pick} style={{ width: 180 }} />
-        </div>
-      </div>
-      {!member ? <div className="empty-row">Pick a member to view their work.</div> : q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : (
+      <PageHead named title="My Work">
+        {anyone && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span className="eyebrow">View as</span>
+            <Select aria-label="View as" options={opts} value={member} onChange={pick} style={{ width: 180 }} />
+          </div>
+        )}
+      </PageHead>
+      {!member ? <div className="empty-row">{anyone ? 'Pick a member to view their work.' : 'Your sign-in is not linked to a person in the tracker yet.'}</div> : q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : (
         <MyWorkBody w={q.data} backlog={backlog} setBacklog={(b) => navigate({ search: (p) => ({ ...p, backlog: b }) })} />
       )}
     </div>

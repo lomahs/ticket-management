@@ -187,10 +187,8 @@ function Board({ b }: { b: Schemas['TicketBoard'] }) {
   return (
     <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 12, width: '100%', height: 'calc(100% + 40px)', minHeight: 520, marginBottom: -40 }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
-        <div style={{ flex: 1, minWidth: 240 }}>
-          <div className="eyebrow">{b.epic} · {b.title} · {b.tasks.length} tasks · {all.filter((it) => it.row && !it.task).length} sub-tasks</div>
-          <h1 className="h1" style={{ marginTop: 2 }}>Tickets</h1>
-        </div>
+        <h1 className="sr-only">Tickets</h1>
+        <span className="spacer" />
         {canWrite && (
           <>
             <input ref={file} type="file" accept=".csv,text/csv" aria-label="CSV file to import" hidden

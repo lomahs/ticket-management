@@ -39,7 +39,7 @@ export function PlanningPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
-      <PageHead eyebrow="All projects · Planned Start / End from Jira" title="Planning">
+      <PageHead named title="Planning" tabs={<PlanningTabs at="/planning" />}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <div className="seg" style={{ marginRight: 6 }}>
             {([[1, '1 week'], [2, '2 weeks']] as const).map(([k, l]) => (
@@ -58,7 +58,6 @@ export function PlanningPage() {
           <IconButton icon="chevron-right" label="Next" appearance="secondary" size="sm" onClick={() => setSearch({ start: add(start, weeks * 7) })} />
         </div>
       </PageHead>
-      <PlanningTabs at="/planning" />
       {view.isPending ? <Loading /> : view.isError ? <QueryError error={view.error} /> : (
         <Planning v={view.data} hidden={hidden} setHidden={(h) => setSearch({ hide: h.join(',') })}
           fn={search.fn} setFn={(fn) => navigate({ search: (prev) => ({ ...prev, fn: fn ?? undefined }) })}

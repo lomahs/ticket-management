@@ -5,7 +5,7 @@ import type { Schemas } from '../../../shared/api/types';
 import { statusOf } from '../../../shared/format/labels';
 import { useAnkenScope } from '../../../shared/state/anken';
 import { useOpenTicket } from '../../../shared/state/ticket';
-import { Avatar, av } from '../../../shared/ui/bits';
+import { Avatar, av, PageHead } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { ticketCheckQuery } from '../api';
 
@@ -33,10 +33,7 @@ export function TicketCheckPage() {
   const q = useQuery(ticketCheckQuery(anken));
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%', minWidth: 0 }}>
-      <div>
-        <div className="eyebrow">Jira data the other screens rely on · fixed tickets drop off after the next sync</div>
-        <h1 className="h1" style={{ margin: '2px 0 0' }}>Ticket Check</h1>
-      </div>
+      <PageHead named title="Ticket Check" />
       {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : (
         <Checks v={q.data} check={check} pick={(c) => navigate({ search: (s) => ({ ...s, check: c && c !== check ? c : undefined }) })} />
       )}

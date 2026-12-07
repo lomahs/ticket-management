@@ -2,6 +2,7 @@
    Charlie Display / Charlie Text are proprietary; Figtree substitutes for both (loaded in index.html). */
 
 :root {
+  color-scheme: light; /* scrollbars, selects, date pickers and checkboxes follow the theme */
   /* colors.css */
   --color-primary: #101214;
   --color-on-primary: #ffffff;
@@ -130,6 +131,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --color-primary: #e9ebee; --color-on-primary: #101214; --color-background: #121417; --color-white: #1b1e22;
   --color-text: #c7cad0; --color-surface: #22324b; --color-surface-strong: #2c4166; --color-accent: #a9c7f7;
   --color-primary-a04: rgba(233, 235, 238, .05); --color-primary-a08: rgba(233, 235, 238, .09);

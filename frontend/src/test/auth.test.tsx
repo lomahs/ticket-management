@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import meAdmin from './fixtures/me-admin.json';
@@ -132,10 +132,11 @@ describe('sign-in and the route gate', () => {
       http.post('*/api/v1/auth/logout', ({ request }) => { xsrf = request.headers.get('X-XSRF-TOKEN'); out = true; return new HttpResponse(null, { status: 204 }); }),
     );
     const { router } = renderApp('/my-work');
-    const side = await screen.findByRole('complementary', { name: 'Sidebar' });
-    expect(side.textContent).toContain('An');
-    expect(side.textContent).toContain('BA');
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Account' }));
+    const menu = screen.getByRole('menu', { name: 'Account' });
+    await waitFor(() => expect(menu.textContent).toContain('An'));
+    expect(menu.textContent).toContain('BA');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Sign out' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
     expect(xsrf).toBe('tok123');
     expect(localStorage.getItem('tt.anken') || null).toBeNull(); // the next user starts on All my anken

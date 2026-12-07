@@ -22,7 +22,7 @@ export function TicketListPage() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%' }}>
       <div>
         <Link to="/anken/$epic" params={{ epic }} style={{ fontSize: 12 }}>← {epic}</Link>
-        <h1 className="h1" style={{ marginTop: 2 }}>{SCHEDULE_LABEL[label]} · {epic}{phase ? ` · ${phase}` : ''}</h1>
+        <h1 className="page-title" style={{ marginTop: 2 }}>{SCHEDULE_LABEL[label]} · {epic}{phase ? ` · ${phase}` : ''}</h1>
       </div>
       {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : !q.data.length ? (
         <div className="card" style={{ padding: 24, color: 'var(--text-muted)' }}>No tickets with this label.</div>

@@ -13,6 +13,11 @@ public record Viewer(String email, String name, @Nullable String memberId, @Null
         this(email, name, memberId, role, admin, access, levels, false, Set.of());
     }
 
+    /** Whether the viewer may open another person's My Work (View as): PM, PIM and admins; anyone else sees only their own. */
+    public boolean viewsAnyonesWork() {
+        return admin || role == Role.PM || role == Role.PIM;
+    }
+
     public boolean active() {
         return access == AccessStatus.ACTIVE;
     }
