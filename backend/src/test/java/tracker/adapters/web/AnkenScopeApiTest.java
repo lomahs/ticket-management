@@ -347,7 +347,9 @@ class AnkenScopeApiTest extends ApiTestSupport {
                 .json().get("rows");
         List<String> ids = new ArrayList<>();
         rows.forEach(r -> ids.add(r.get("member_id").asText()));
-        assertThat(ids).isEqualTo(List.copyOf(new TreeSet<>(ankenMembers.findAll().get("PAY-1100"))));
+        TreeSet<String> people = new TreeSet<>(ankenMembers.findAll().get("PAY-1100"));
+        people.remove("tanaka"); // JM has no row
+        assertThat(ids).isEqualTo(List.copyOf(people));
         List<String> all = new ArrayList<>();
         call(get("/api/v1/effort/timesheet").param("from", "2026-10-05").param("to", "2026-10-11")).json().get("rows")
                 .forEach(r -> all.add(r.get("member_id").asText()));

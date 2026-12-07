@@ -273,7 +273,6 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .ts-sw.st-under { background: var(--ts-under); border-color: transparent; }
 .ts-sw.st-over { background: var(--ts-over); border-color: transparent; }
 .ts-sw.st-no_allocation, .ts-sw.st-off { background: var(--ts-grey); border-color: transparent; }
-.ts-sw .ts-mark { top: 4px; right: 4px; }
 .ts-tip-f { margin-top: 2px; padding-top: 9px; border-top: 1px solid var(--ts-line); font-size: 11.5px; color: var(--text-muted); }
 .ts-grid { position: relative; min-width: 760px; }
 .ts-row { position: relative; display: grid; border-bottom: 1px solid var(--ts-line); }
@@ -328,13 +327,10 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .dense .ts-p { font-size: 10.5px; }
 .ts-none { font: 400 14px/1 var(--font-text); color: color-mix(in oklch, var(--text-muted) 55%, transparent); }
 .ts-off { font: 600 11.5px/1 var(--font-text); letter-spacing: .02em; color: var(--text-muted); }
-.ts-mark { position: absolute; top: 6px; right: 6px; display: inline-flex; }
-.ts-c.today .ts-mark { top: 8px; right: 10px; }
 .ts-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
 .ts-dot.ok { background: var(--ts-ok); }
 .ts-dot.under { background: var(--ts-under-dot); }
 .ts-dot.no_allocation { box-shadow: inset 0 0 0 1.5px var(--text-muted); }
-.ts-warn { color: var(--ts-over-fg); }
 .ts-t { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 3px; padding: 8px 16px; border-left: 1px solid var(--ts-line); }
 .ts-t .ts-v b { font: 700 14px/1 var(--font-text); color: var(--text-heading); }
 .ts-t .ts-v span { font: 500 12px/1 var(--font-text); color: var(--text-muted); }

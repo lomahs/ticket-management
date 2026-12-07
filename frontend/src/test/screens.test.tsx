@@ -803,7 +803,7 @@ describe('screens render API data at their URLs', () => {
     const { router } = renderApp('/effort/timesheet?from=2026-10-05');
     const under = await screen.findByRole('button', { name: /Under allocation/ });
     expect(under.getAttribute('aria-label')).toBe('5.00h · plan 4.50h · Under allocation'); // hours and plan stay in the name
-    expect(under.textContent).toBe('5.00h/ 4.50h');
+    expect(under.textContent).toBe('5.00/ 4.50'); // the unit is implied: no 'h'
     expect(under.getAttribute('title')).toContain('target 8.00h');
     expect(under.getAttribute('title')).toContain('+1.50h on anken without allocation');
     expect(screen.getByRole('button', { name: '0.00h · plan – · No allocation' })).toBeTruthy();
@@ -811,8 +811,8 @@ describe('screens render API data at their URLs', () => {
     expect(screen.getByText('1d under')).toBeTruthy();
     expect(screen.getByText('1d over')).toBeTruthy();
     // the week total: actual / plan, and what was allocated to date
-    expect(screen.getAllByText('allocated 8.00h to date').map((e) => e.parentElement?.textContent))
-      .toEqual(['5.00h/ 7.50hallocated 8.00h to date', '13.00h/ 6.20hallocated 8.00h to date']);
+    expect(screen.getAllByText('allocated 8.00 to date').map((e) => e.parentElement?.textContent))
+      .toEqual(['5.00/ 7.50allocated 8.00 to date', '13.00/ 6.20allocated 8.00 to date']);
     const tip = within(screen.getByRole('button', { name: 'How to read the timesheet' }));
     for (const l of ['On allocation', 'Under allocation', 'Over allocation: burnout risk', 'Day off']) expect(tip.getByText(l)).toBeTruthy();
 
@@ -823,9 +823,22 @@ describe('screens render API data at their URLs', () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ show: 'over' }));
     expect(screen.queryByRole('button', { name: /Under allocation/ })).toBeNull();
     expect(screen.getByRole('button', { name: /Over allocation/ })).toBeTruthy();
+    // only the over day shows: An's on-allocation day and empty today stay blank
+    expect(screen.queryByRole('button', { name: /On allocation/ })).toBeNull();
+    expect(screen.queryByText('8.00')).toBeNull();
     fireEvent.click(show.getByRole('button', { name: /No allocation/ }));
     await waitFor(() => expect(screen.queryByRole('button', { name: /Over allocation/ })).toBeNull());
     expect(screen.getByRole('button', { name: '0.00h · plan – · No allocation' })).toBeTruthy();
+
+    // Plan hours off: the days and the week total keep the actual only
+    fireEvent.click(show.getByRole('button', { name: /^All/ }));
+    const planBtn = screen.getByRole('button', { name: 'Plan hours' });
+    expect(planBtn.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(planBtn);
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ plan: 'hide' }));
+    expect(screen.getByRole('button', { name: '5.00h · Under allocation' }).textContent).toBe('5.00');
+    expect(screen.getAllByText('allocated 8.00 to date').map((e) => e.parentElement?.textContent))
+      .toEqual(['5.00allocated 8.00 to date', '13.00allocated 8.00 to date']);
   });
 
   it('capacity shows no allocation', async () => {

@@ -328,10 +328,8 @@ class ServiceReadsTest {
     }
 
     @Test
-    void timesheetHasNoJmEffort() {
-        var tanaka = effort.timesheet(ALL, "2026-09-01", "2026-10-31").rows().stream()
-                .filter(r -> r.memberId().equals("tanaka")).findFirst().orElseThrow();
-        assertThat(tanaka.cells()).allMatch(c -> c.plannedH() == 0 && c.loggedH() == 0);
+    void timesheetHasNoJmRow() {
+        assertThat(effort.timesheet(ALL, "2026-09-01", "2026-10-31").rows()).extracting(tracker.domain.Timesheet.TimesheetRow::memberId).doesNotContain("tanaka");
     }
 
     @Test

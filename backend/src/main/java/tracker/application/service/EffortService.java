@@ -32,6 +32,7 @@ import tracker.domain.Function;
 import tracker.domain.Issue;
 import tracker.domain.Numbers;
 import tracker.domain.PhaseGroups;
+import tracker.domain.Role;
 import tracker.domain.Status;
 import tracker.domain.StepDef;
 import tracker.domain.StepKind;
@@ -77,7 +78,7 @@ public class EffortService {
         return Capacity.dailyPlan(items, ctx.cal);
     }
 
-    /** One row per person of the scope, from the worklogs of its issues. */
+    /** One row per person of the scope but JM, from the worklogs of its issues. */
     public TimesheetView timesheet(AnkenScope scope, String start, String end) {
         if (end.compareTo(start) < 0 || Dates.dayDiff(start, end) >= MAX_DAYS) {
             throw new Invalid("Choose a range of 1 to " + MAX_DAYS + " days", "to");
@@ -95,7 +96,9 @@ public class EffortService {
         }
         WorkingHours wh = ctx.settings.workingHours;
         AllocationService.Counted counted = allocations.counted(scope);
-        List<TimesheetRow> rows = Timesheet.timesheet(ctx.people, days, logs, plan(ctx), ctx.cal, ctx.today,
+        // JM (the client's reviewers) log no team effort: they have no row
+        List<String> people = ctx.people.stream().filter(id -> ctx.members.get(id) == null || ctx.members.get(id).role() != Role.JM).toList();
+        List<TimesheetRow> rows = Timesheet.timesheet(people, days, logs, plan(ctx), ctx.cal, ctx.today,
                 counted.allocations(), counted.epics(), wh.timesheetToleranceH());
         return new TimesheetView(start, end,
                 days.stream().map(x -> new DayHead(x, x.equals(ctx.today), ctx.cal.extraDays().get(x))).toList(), rows);

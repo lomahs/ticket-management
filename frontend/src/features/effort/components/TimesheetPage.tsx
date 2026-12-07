@@ -4,7 +4,7 @@ import { useState, type MouseEvent, type ReactNode } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { useMemberMap, useMeta } from '../../../shared/api/queries';
 import { useAnkenScope } from '../../../shared/state/anken';
-import { Icon, IconButton } from '../../../shared/ds';
+import { Button, Icon, IconButton } from '../../../shared/ds';
 import { add, dm, dow, f2, hrs, mondayOf, monLabel, monthDays, shiftMon, WDN, ymdSpan } from '../../../shared/format/dates';
 import { dayHeadStyle, stepLabel } from '../../../shared/format/labels';
 import { useOpenTicket } from '../../../shared/state/ticket';
@@ -46,6 +46,8 @@ export function TimesheetPage() {
   });
   const setView = (v: 'week' | 'month') => navigate({ search: (p) => ({ ...p, view: v, from: v === 'week' ? from : undefined, month: v === 'month' ? from.slice(0, 7) : undefined }) });
   const setShow = (show: Show | undefined) => navigate({ search: (p) => ({ ...p, show }), replace: true });
+  const showPlan = search.plan !== 'hide';
+  const togglePlan = () => navigate({ search: (p) => ({ ...p, plan: showPlan ? 'hide' as const : undefined }), replace: true });
   const rows = q.data?.rows ?? [];
 
   return (
@@ -60,6 +62,7 @@ export function TimesheetPage() {
           </span>
           <IconButton icon="chevron-right" label="Next" appearance="secondary" size="sm" onClick={() => step(1)} />
           <span className="spacer" />
+          <Button appearance="subtle" size="sm" iconBefore={showPlan ? 'eye' : 'eye-off'} aria-pressed={showPlan} onClick={togglePlan}>Plan hours</Button>
           <div className="ts-filters" role="group" aria-label="Show">
             <button type="button" className="ts-f" aria-pressed={!search.show} onClick={() => setShow(undefined)}>
               All<span className="ts-fn">{rows.length}</span>
@@ -73,7 +76,7 @@ export function TimesheetPage() {
           <HowToRead />
         </div>
         {q.isPending ? <Loading /> : q.isError ? <div style={{ padding: 16 }}><QueryError error={q.error} /></div>
-          : <Grid v={q.data} show={search.show} fit={isWeek || q.data.days.length <= PER_SCREEN} />}
+          : <Grid v={q.data} show={search.show} showPlan={showPlan} fit={isWeek || q.data.days.length <= PER_SCREEN} />}
       </section>
     </div>
   );
@@ -87,12 +90,12 @@ function HowToRead() {
       <Icon name="info" size={17} />
       <span className="ts-tip" role="tooltip">
         <b className="ts-tip-h">How to read a day</b>
-        {row(<span className="ts-v ts-tip-v"><b className="ts-a">5.50h</b><span className="ts-p">/ 4.58h</span></span>, 'Actual logged in Jira / Plan of the day')}
+        {row(<span className="ts-v ts-tip-v"><b className="ts-a">5.50</b><span className="ts-p">/ 4.58</span></span>, 'Hours: actual logged in Jira / plan of the day')}
         <span className="ts-tip-h2">Against the allocation of the day</span>
-        {row(<span className="ts-sw"><span className="ts-mark"><span className="ts-dot ok" /></span></span>, 'On allocation')}
-        {row(<span className="ts-sw st-under"><span className="ts-mark"><span className="ts-dot under" /></span></span>, 'Under allocation')}
-        {row(<span className="ts-sw st-over"><span className="ts-mark ts-warn"><Icon name="triangle-alert" size={12} strokeWidth={2.4} /></span></span>, 'Over allocation: burnout risk')}
-        {row(<span className="ts-sw st-no_allocation"><span className="ts-mark"><span className="ts-dot no_allocation" /></span></span>, 'No allocation: logged on an anken without allocation')}
+        {row(<span className="ts-sw" />, 'On allocation')}
+        {row(<span className="ts-sw st-under" />, 'Under allocation')}
+        {row(<span className="ts-sw st-over" />, 'Over allocation: burnout risk')}
+        {row(<span className="ts-sw st-no_allocation" />, 'No allocation: logged on an anken without allocation')}
         {row(<span className="ts-sw st-off"><span className="ts-off">Off</span></span>, 'Day off')}
         <span className="ts-tip-f">Hover a cell for worklogs · click to pin</span>
       </span>
@@ -101,22 +104,16 @@ function HowToRead() {
 }
 
 /** What a day cell shows: actual (none when nothing can be logged yet) and plan; the tint and mark come from the state. */
-function dayText(c: Cell): { actual: string | null; plan: string | null } {
+function dayText(c: Cell, showPlan: boolean): { actual: string | null; plan: string | null } {
   if (c.state === 'off') return { actual: null, plan: null };
   const counted = c.state === 'ok' || c.state === 'under' || c.state === 'over' || c.state === 'no_allocation';
   return {
-    actual: counted || c.logged_h > 0 ? hrs(c.logged_h) : null,
-    plan: c.planned_h ? hrs(c.planned_h) : null,
+    actual: counted || c.logged_h > 0 ? f2(c.logged_h) : null,
+    plan: showPlan && c.planned_h ? f2(c.planned_h) : null,
   };
 }
 
-function Mark({ state }: { state: string }) {
-  if (state === 'over') return <span className="ts-mark ts-warn" aria-hidden="true"><Icon name="triangle-alert" size={12} strokeWidth={2.4} /></span>;
-  if (state === 'ok' || state === 'under' || state === 'no_allocation') return <span className="ts-mark" aria-hidden="true"><span className={`ts-dot ${state}`} /></span>;
-  return null;
-}
-
-function Grid({ v, show, fit }: { v: Schemas['TimesheetView']; show: Show | undefined; fit: boolean }) {
+function Grid({ v, show, showPlan, fit }: { v: Schemas['TimesheetView']; show: Show | undefined; showPlan: boolean; fit: boolean }) {
   const members = useMemberMap();
   const [hover, setHover] = useState<Pop | null>(null);
   const [pin, setPin] = useState<Pop | null>(null);
@@ -137,7 +134,7 @@ function Grid({ v, show, fit }: { v: Schemas['TimesheetView']; show: Show | unde
           {ti >= 0 && <span className="ts-frame" aria-hidden="true"
             style={{ left: `calc(${MEMBER_W}px + (100% - ${SIDE}px) * ${(ti / n).toFixed(5)} + 2px)`, width: `calc((100% - ${SIDE}px) / ${n} - 4px)` }} />}
           <div className="ts-row ts-head" style={cols}>
-            <div className="sticky-col ts-mh">Member<span>each day: actual / plan</span></div>
+            <div className="sticky-col ts-mh">Member<span>{showPlan ? 'each day: actual / plan' : 'each day: actual'}</span></div>
             {v.days.map((d) => {
               const h = dayHeadStyle(d);
               return (
@@ -149,7 +146,7 @@ function Grid({ v, show, fit }: { v: Schemas['TimesheetView']; show: Show | unde
                 </div>
               );
             })}
-            <div className="ts-th">Week total<span>actual / plan</span></div>
+            <div className="ts-th">Week total<span>{showPlan ? 'actual / plan' : 'actual'}</span></div>
           </div>
           {rows.map((r) => {
             const m = members[r.member_id];
@@ -171,10 +168,12 @@ function Grid({ v, show, fit }: { v: Schemas['TimesheetView']; show: Show | unde
                   </div>
                 </div>
                 {r.cells.map((c, i) => {
+                  // A filter shows only the days in its state: every other day of the member stays blank.
+                  if (pick && c.state !== pick.key) return <div key={c.date} className="ts-c" aria-hidden="true" />;
                   const clickable = c.state !== 'future' && (c.logged_h > 0 || (c.state !== 'weekend' && c.state !== 'off'));
-                  const { actual, plan: planned } = dayText(c);
+                  const { actual, plan: planned } = dayText(c, showPlan);
                   // The state is told by colour, so screen readers hear it after what the cell shows.
-                  const name = [c.state === 'off' ? 'off' : actual, planned ? `plan ${planned}` : c.state === 'weekend' || c.state === 'off' ? '' : 'plan –', STATE_LABEL[c.state]]
+                  const name = [c.state === 'off' ? 'off' : actual && `${actual}h`, planned ? `plan ${planned}h` : !showPlan || c.state === 'weekend' || c.state === 'off' ? '' : 'plan –', STATE_LABEL[c.state]]
                     .filter(Boolean).join(' · ');
                   return (
                     <button key={c.date} type="button" className={`ts-c st-${c.state}${i === ti ? ' today' : ''}`} aria-label={name || undefined}
@@ -183,18 +182,17 @@ function Grid({ v, show, fit }: { v: Schemas['TimesheetView']; show: Show | unde
                       onMouseEnter={(e) => clickable && !pin && setHover(pos(e, r.member_id, c.date, false))}
                       onMouseLeave={() => setHover(null)}
                       style={{ cursor: clickable ? 'pointer' : 'default' }}>
-                      <Mark state={c.state} />
                       {c.state === 'off' ? <span className="ts-off">Off</span>
                         : !actual && !planned ? <span className="ts-none">{c.state === 'weekend' ? '' : '–'}</span>
-                          : <span className="ts-v"><b className={`ts-a${actual ? '' : ' nil'}`}>{actual ?? '–'}</b><span className="ts-p"><span className="ts-sl">/ </span>{planned ?? '–'}</span></span>}
+                          : <span className="ts-v"><b className={`ts-a${actual ? '' : ' nil'}`}>{actual ?? '–'}</b>{showPlan && <span className="ts-p"><span className="ts-sl">/ </span>{planned ?? '–'}</span>}</span>}
                     </button>
                   );
                 })}
                 <div className="ts-t">
-                  {r.logged_h || plan ? (
+                  {r.logged_h || (showPlan && plan) ? (
                     <>
-                      <span className="ts-v"><b>{hrs(r.logged_h)}</b><span>/ {hrs(plan)}</span></span>
-                      <span className="ts-ta">{r.target_h ? `allocated ${hrs(r.target_h)} to date` : 'nothing allocated to date'}</span>
+                      <span className="ts-v"><b>{f2(r.logged_h)}</b>{showPlan && <span>/ {f2(plan)}</span>}</span>
+                      <span className="ts-ta">{r.target_h ? `allocated ${f2(r.target_h)} to date` : 'nothing allocated to date'}</span>
                     </>
                   ) : <span className="ts-none">–</span>}
                 </div>
