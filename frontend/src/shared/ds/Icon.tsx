@@ -4,7 +4,7 @@ import {
   ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, ChevronUp, CircleAlert, Clock, CircleCheck, CirclePause, CloudUpload, Download, Eraser,
   ExternalLink, Eye, EyeOff, FileCheck, FileDown, FileSpreadsheet, FileUp, Flag, GitBranch, Grid3x3, GripVertical, Hourglass, Info, Layers, LayoutDashboard, Link, LocateFixed, ListTodo, Lock, LogOut,
   MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, RefreshCw, Repeat, RotateCcw, Save, Scale, ScanSearch, ScrollText, Search, Send,
-  Settings, ShieldCheck, SlidersHorizontal, Sun, Sunrise, Timer, Trash, TrendingUp, Users, TriangleAlert, Undo2, Upload, X, type LucideIcon,
+  Settings, ShieldCheck, SlidersHorizontal, Sun, Sunrise, Timer, Trash, TrendingUp, UserPlus, Users, TriangleAlert, Undo2, Upload, X, type LucideIcon,
 } from 'lucide-react';
 
 /** Lucide icons used by the app, keyed by their lucide-static names (as in the design). */
@@ -19,7 +19,7 @@ const ICONS = {
   'message-square': MessageSquare, moon: Moon, 'panel-left-close': PanelLeftClose, 'panel-left-open': PanelLeftOpen, pencil: Pencil,
   plug: Plug, plus: Plus, 'refresh-cw': RefreshCw, repeat: Repeat, 'rotate-ccw': RotateCcw, save: Save, scale: Scale, 'scan-search': ScanSearch, 'scroll-text': ScrollText, search: Search, send: Send,
   settings: Settings, 'shield-check': ShieldCheck, 'sliders-horizontal': SlidersHorizontal, sun: Sun, sunrise: Sunrise, timer: Timer, 'trash-2': Trash, 'trending-up': TrendingUp,
-  'triangle-alert': TriangleAlert, 'undo-2': Undo2, upload: Upload, users: Users, x: X,
+  'triangle-alert': TriangleAlert, 'undo-2': Undo2, upload: Upload, 'user-plus': UserPlus, users: Users, x: X,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

@@ -18,6 +18,9 @@ export const useSaveLeave = () => useCalendarWrite((v: { id?: number; body: Sche
   v.id ? unwrap(http.PUT('/api/v1/leaves/{leave_id}', { params: { path: { leave_id: v.id } }, body: v.body }))
     : unwrap(http.POST('/api/v1/leaves', { body: v.body })));
 
+/** A JM joins the anken as one of its people: the calendar, pickers and plans all list them, so every screen refreshes. */
+export const useAddJm = () => useCalendarWrite((body: Schemas['NewPersonIn']) => unwrap(http.POST('/api/v1/people', { body })));
+
 export const useDeleteLeave = () => useCalendarWrite((id: number) =>
   unwrap(http.DELETE('/api/v1/leaves/{leave_id}', { params: { path: { leave_id: id } } })));
 

@@ -992,6 +992,26 @@ describe('screens render API data at their URLs', () => {
     await waitFor(() => expect(body).toMatchObject({ member_id: 'an', date_from: '2026-10-07', date_to: '2026-10-07' }));
   });
 
+  it('adds the anken\'s JM from the calendar, with JP holidays by default', async () => {
+    let body: unknown;
+    server.use(
+      http.get('*/api/v1/calendar', () => HttpResponse.json({ month: '2026-10', days: [{ date: '2026-10-07', extra_note: null, is_today: true }], rows: [] })),
+      http.post('*/api/v1/people', async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ ...fixtures.members[0], id: 'sato', name: 'Sato', role: 'JM', country: 'JP' }, { status: 201 });
+      }),
+    );
+    renderApp('/calendar?anken=PAY-1100&month=2026-10');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add JM' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add JM' });
+    const add = within(dialog).getByRole('button', { name: 'Add' }) as HTMLButtonElement;
+    expect(add.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: ' Sato ' } });
+    fireEvent.click(add);
+    await waitFor(() => expect(body).toEqual({ name: 'Sato', role: 'JM', epics: ['PAY-1100'], country: 'JP' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add JM' })).toBeNull());
+  });
+
   describe('member pickers offer only the people of the anken', () => {
     // yuki is named (an earlier assignee of an issue in scope) but is not one of the people: the server rejects her.
     const yuki = { ...fixtures.members[0], id: 'yuki', name: 'Yuki', people: false };

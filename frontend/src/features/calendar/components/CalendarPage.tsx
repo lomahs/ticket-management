@@ -12,6 +12,7 @@ import { useToast } from '../../../shared/state/toast';
 import { Avatar, av, PageHead } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { calendarQuery, exportUrl } from '../api';
+import { AddJmDialog } from './AddJmDialog';
 
 const route = getRouteApi('/app/calendar');
 
@@ -32,6 +33,8 @@ export function CalendarPage() {
   const q = useQuery(calendarQuery(month, anken));
   const toast = useToast();
   const canImport = useCan('calendar', 'write');
+  const canAddJm = useCan('members', 'write');
+  const [addingJm, setAddingJm] = useState(false);
   const importState = useState<ImportState | null>(null);
   const setMonth = (m: string) => navigate({ to: '/calendar', search: (p) => ({ ...p, month: m }) });
   const exportXls = () => {
@@ -51,6 +54,7 @@ export function CalendarPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             {canImport && <Button appearance="secondary" size="sm" iconBefore="file-up" onClick={() => navigate({ to: '/calendar/import/$step', params: { step: '1' }, search: (p) => p })}>Import Excel</Button>}
             <Button appearance="secondary" size="sm" iconBefore="file-down" onClick={exportXls}>Export Excel</Button>
+            {canAddJm && anken && <Button appearance="secondary" size="sm" iconBefore="user-plus" onClick={() => setAddingJm(true)}>Add JM</Button>}
             <Button size="sm" iconBefore="plus" onClick={() => navigate({ to: '/calendar/leave/new', search: (p) => p })}>Add leave</Button>
           </div>
         </PageHead>
@@ -73,6 +77,7 @@ export function CalendarPage() {
         </section>
       </div>
       <Outlet />
+      {addingJm && anken && <AddJmDialog epic={anken} close={() => setAddingJm(false)} />}
     </ImportCtx.Provider>
   );
 }

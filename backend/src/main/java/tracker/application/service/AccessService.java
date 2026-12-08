@@ -159,10 +159,15 @@ public class AccessService {
     }
 
     Member createMember(String email, String name, @Nullable Role role, Permission permission) {
+        return createMember(email, name, role, permission, null);
+    }
+
+    /** @param country null: the team's default country */
+    Member createMember(String email, String name, @Nullable Role role, Permission permission, @Nullable String country) {
         String base = MemberIds.slugify(email.isBlank() ? name : email.contains("@") ? email.substring(0, email.indexOf('@')) : email);
         String memberId = MemberIds.newId(base, members.findAll().stream().map(Member::id).collect(Collectors.toSet()));
         String display = name.isBlank() ? email : name.strip();
-        Member m = new Member(memberId, display, display, role, settings.load().defaultCountry, MemberIds.color(memberId), email,
+        Member m = new Member(memberId, display, display, role, country != null ? country : settings.load().defaultCountry, MemberIds.color(memberId), email,
                 permission, false, null);
         members.save(m);
         return m;

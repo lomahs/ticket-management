@@ -118,6 +118,16 @@ class AnkenMembersServiceTest {
     }
 
     @Test
+    void aJmAddedFromTheCalendarKeepsTheCountryGiven() {
+        Member jm = service.addPerson(pim, new NewPerson(null, "Sato Ken", Role.JM, List.of("PAY-1100"), "JP"));
+        assertThat(jm.country()).isEqualTo("JP");
+        assertThat(jm.role()).isEqualTo(Role.JM);
+        assertThat(ankenMembers.exists("PAY-1100", jm.id())).isTrue();
+        Member ba = service.addPerson(pim, new NewPerson(null, "Default Country", Role.BA, List.of("PAY-1100")));
+        assertThat(ba.country()).isEqualTo("VN");
+    }
+
+    @Test
     void personWithoutAnkenNeedsTheAdmin() {
         assertThatThrownBy(() -> service.addPerson(pim, new NewPerson("none@acme.vn", "None", Role.BA, List.of())))
                 .isInstanceOf(Invalid.class).satisfies(e -> assertThat(((Invalid) e).field()).isEqualTo("epics"));

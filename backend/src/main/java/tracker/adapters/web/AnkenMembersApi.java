@@ -42,8 +42,12 @@ public class AnkenMembersApi {
     public record AddMemberIn(@NotBlank String memberId) {
     }
 
-    /** @param email optional: without one, the person cannot sign in until it is set */
-    public record NewPersonIn(@Nullable String email, @NotBlank String name, @Nullable Role role, @NotNull List<String> epics) {
+    /**
+     * @param email   optional: without one, the person cannot sign in until it is set
+     * @param country optional: the country whose holidays they keep; without one, the team's default
+     */
+    public record NewPersonIn(@Nullable String email, @NotBlank String name, @Nullable Role role, @NotNull List<String> epics,
+                              @Nullable Country country) {
     }
 
     /** {@code clearRole} removes the role; otherwise a role is required. */
@@ -72,7 +76,8 @@ public class AnkenMembersApi {
     @PostMapping("/people")
     @ResponseStatus(HttpStatus.CREATED)
     public Member addPerson(@RequestBody @Valid NewPersonIn body, Viewer viewer) {
-        return service.addPerson(viewer, new NewPerson(body.email(), body.name(), body.role(), body.epics()));
+        return service.addPerson(viewer, new NewPerson(body.email(), body.name(), body.role(), body.epics(),
+                body.country() == null ? null : body.country().name()));
     }
 
     @Requires(feature = Feature.MEMBERS, level = Level.WRITE)

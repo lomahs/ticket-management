@@ -2935,6 +2935,8 @@ export interface components {
             total: number;
         };
         NewPersonIn: {
+            /** @enum {string|null} */
+            country?: "VN" | "JP" | null;
             email?: string | null;
             epics: string[];
             name: string;

@@ -65,8 +65,12 @@ public class AnkenMembersService {
     /**
      * @param email null or blank: a person without an e-mail, who cannot sign in until one is set (no access request is filed)
      * @param epics the ankens the new person joins
+     * @param country the country whose holidays they keep, or null for the team's default
      */
-    public record NewPerson(@Nullable String email, String name, @Nullable Role role, List<String> epics) {
+    public record NewPerson(@Nullable String email, String name, @Nullable Role role, List<String> epics, @Nullable String country) {
+        public NewPerson(@Nullable String email, String name, @Nullable Role role, List<String> epics) {
+            this(email, name, role, epics, null);
+        }
     }
 
     private String now() {
@@ -135,7 +139,7 @@ public class AnkenMembersService {
         for (String epic : p.epics()) {
             scopes.requireVisible(v, epic);
         }
-        Member m = accessService.createMember(email, p.name(), p.role(), Permission.USER);
+        Member m = accessService.createMember(email, p.name(), p.role(), Permission.USER, p.country());
         for (String epic : p.epics()) {
             ankenMembers.add(epic, m.id(), v.email(), now());
         }
