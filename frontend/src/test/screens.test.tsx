@@ -742,6 +742,19 @@ describe('screens render API data at their URLs', () => {
     }));
   });
 
+  it('sets the anken prefix of a tracked epic on Settings › Jira', async () => {
+    let body: unknown;
+    server.use(http.put('*/api/v1/settings/epics/:key/anken-prefix', async ({ request, params }) => {
+      body = { key: params.key, ...(await request.json() as object) };
+      return HttpResponse.json(fixtures.jira);
+    }));
+    renderApp('/settings/jira');
+    const box = await screen.findByRole('textbox', { name: 'Anken prefix of PAY-1100' });
+    fireEvent.change(box, { target: { value: ' BookUI ' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    await waitFor(() => expect(body).toEqual({ key: 'PAY-1100', anken_prefix: 'BookUI' }));
+  });
+
   it('titles an admin screen with the page title', async () => {
     renderApp('/settings/jira');
     expect((await screen.findByRole('heading', { level: 1 })).className).toContain('page-title');

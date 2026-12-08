@@ -584,6 +584,20 @@ class DetailPlanningTest {
         assertThat(v.rows()).extracting(EstimationRow::functionName).endsWith("Export");
         assertThat(v.problems()).contains("Row 4 (Export): pick a member");
         assertThatThrownBy(() -> detail.addRow(ALL, EPIC, new NewRowIn(task("ITA Execute"), " ", null, 6))).isInstanceOf(Invalid.class);
+
+        // several functions of one Task, with the same steps, in order after the others
+        String t = task("ITA Execute");
+        int before = v.rows().size();
+        v = detail.addRows(ALL, EPIC, List.of(new NewRowIn(t, "Refund A", 3, 4), new NewRowIn(t, "Refund B", 3, 6.5)));
+        assertThat(v.rows()).hasSize(before + 2);
+        assertThat(v.rows().subList(before, before + 2)).extracting(EstimationRow::functionName, EstimationRow::steps, EstimationRow::effortH)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("Refund A", 3, 4.0), org.assertj.core.groups.Tuple.tuple("Refund B", 3, 6.5));
+        // one bad function: none of them is added
+        int now = v.rows().size();
+        assertThatThrownBy(() -> detail.addRows(ALL, EPIC, List.of(new NewRowIn(t, "Refund C", 5, 4), new NewRowIn(t, " ", 5, 4))))
+                .isInstanceOf(Invalid.class);
+        assertThat(detail.view(ALL, EPIC).rows()).hasSize(now);
+        assertThatThrownBy(() -> detail.addRows(ALL, EPIC, List.of())).isInstanceOf(Invalid.class).hasMessage("Add at least one function");
     }
 
     @Test

@@ -421,6 +421,16 @@ class SyncTest {
     }
 
     @Test
+    void theEpicKeepsItsOwnStatusThroughTheStatusMapping() {
+        EpicSnapshot wip = new EpicSnapshot("PAY-1100", "PAY", "Payment flow revision", "2026-11-20", "In Progress", "indeterminate");
+        run(new StubReader(List.of(PARENT), Map.of("PAY-1100", wip), null), true);
+        assertThat(anken.findAll()).extracting(tracker.domain.Anken::status).containsExactly("W");
+        EpicSnapshot resolved = new EpicSnapshot("PAY-1100", "PAY", "Payment flow revision", "2026-11-20", "Resolved", "done");
+        run(new StubReader(List.of(PARENT), Map.of("PAY-1100", resolved), null), true);
+        assertThat(anken.findAll()).extracting(tracker.domain.Anken::status).containsExactly("R");
+    }
+
+    @Test
     void failedReadKeepsExistingDataAndRecordsError() {
         run(new StubReader(List.of(PARENT, CREATE)), true);
         SyncResult r = run(new StubReader(List.of(), Map.of("PAY-1100", EPIC), new JiraAuthError("401 Unauthorized")), true);

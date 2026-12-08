@@ -701,7 +701,7 @@ public class DetailPlanService {
     /** The lines on a basis loaded once per request: the cells are read again, the rest is {@code b}'s. */
     private Drawn drawn(Basis b, String epic) {
         TrackerContext ctx = b.ctx();
-        Map<String, String> names = summaries(ctx, epic, onboarding.find(epic).map(Onboarding::ankenPrefix).orElse(null), b.rows(), b.stepsOf());
+        Map<String, String> names = summaries(ctx, epic, JiraSettingsService.ankenPrefixOf(ctx.settings, onboarding, epic), b.rows(), b.stepsOf());
         PlanLines.Built built = PlanLines.build(ctx, epic, b.rows(), b.stepsOf(), names, b.w(), cells.rowCells(epic), cells.jiraCells(epic),
                 cells.jiraEdits(epic), b.links());
         return new Drawn(b, names, built, window(ctx, b.schedule(), built.lines()));
@@ -1587,9 +1587,19 @@ public class DetailPlanService {
 
     /** Adds a function or a ticket to the estimation, after the other rows; its phase is its Task's. */
     public DetailPlanView addRow(AnkenScope scope, String epic, NewRowIn in) {
+        return addRows(scope, epic, List.of(in));
+    }
+
+    /** Adds several functions or tickets at once, in order after the other rows: all of them are saved, or none. */
+    public DetailPlanView addRows(AnkenScope scope, String epic, List<NewRowIn> in) {
+        if (in.isEmpty()) {
+            throw new Invalid("Add at least one function", "functions");
+        }
         List<EstimationRow> next = new ArrayList<>(estimation.findByEpic(epic).stream().filter(r -> !r.pushed()).toList());
-        next.add(new EstimationRow(0, epic, next.size(), "", "", Objects.requireNonNullElse(in.functionName(), ""), in.steps(), in.effortH(),
-                null, null, null, in.taskKey(), null));
+        for (NewRowIn r : in) {
+            next.add(new EstimationRow(0, epic, next.size(), "", "", Objects.requireNonNullElse(r.functionName(), ""), r.steps(), r.effortH(),
+                    null, null, null, r.taskKey(), null));
+        }
         estimations.save(scope, epic, next);
         return view(scope, epic);
     }

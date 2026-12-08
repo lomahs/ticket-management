@@ -91,21 +91,22 @@ public final class Dataset {
     public static final Map<String, String> EXTRA_DAYS = Map.of("2026-10-10", "Release support · go-live weekend");
 
     /** Epics on the simulated site: project, summary, due date. The first six are tracked; the last two can be added. */
-    record Epic(String project, String summary, String dueDate) {
+    /** @param status N / W / R / C, as {@link #STATUS_NAMES} names it in Jira */
+    record Epic(String project, String summary, String dueDate, String status) {
     }
 
     static final Map<String, Epic> EPICS = epics();
 
     private static Map<String, Epic> epics() {
         Map<String, Epic> e = new LinkedHashMap<>();
-        e.put("PAY-1100", new Epic("PAY", "Payment flow revision", "2026-11-20"));
-        e.put("PAY-1300", new Epic("PAY", "e-KYC integration", "2026-12-18"));
-        e.put("PAY-1420", new Epic("PAY", "Revenue report upgrade", "2027-01-29"));
-        e.put("PAY-0980", new Epic("PAY", "Rewards points system migration", "2026-10-16"));
-        e.put("CRM-400", new Epic("CRM", "Customer Hub · Loyalty program", "2026-11-30"));
-        e.put("OPS-200", new Epic("OPS", "Back-office · Daily operations", "2026-12-31"));
-        e.put("PAY-1500", new Epic("PAY", "Refund automation", "2027-03-31"));
-        e.put("CRM-450", new Epic("CRM", "Customer Hub · Campaigns", "2027-02-26"));
+        e.put("PAY-1100", new Epic("PAY", "Payment flow revision", "2026-11-20", "W"));
+        e.put("PAY-1300", new Epic("PAY", "e-KYC integration", "2026-12-18", "W"));
+        e.put("PAY-1420", new Epic("PAY", "Revenue report upgrade", "2027-01-29", "N"));
+        e.put("PAY-0980", new Epic("PAY", "Rewards points system migration", "2026-10-16", "W"));
+        e.put("CRM-400", new Epic("CRM", "Customer Hub · Loyalty program", "2026-11-30", "W"));
+        e.put("OPS-200", new Epic("OPS", "Back-office · Daily operations", "2026-12-31", "W"));
+        e.put("PAY-1500", new Epic("PAY", "Refund automation", "2027-03-31", "N"));
+        e.put("CRM-450", new Epic("CRM", "Customer Hub · Campaigns", "2027-02-26", "N"));
         return Collections.unmodifiableMap(e);
     }
 

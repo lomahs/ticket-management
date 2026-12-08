@@ -273,6 +273,9 @@ public class OnboardingService {
         Onboarding next = new Onboarding(epic, ankenPrefix == null ? o.ankenPrefix() : ankenPrefix.strip(), labels == null ? o.labels() : labels(labels),
                 Math.max(o.step(), step), o.startedAt(), o.startedBy(), now(), actor.email(), o.finishedAt(), o.draftTitle());
         repo.save(next);
+        if (Text.hasText(ankenPrefix) && !DraftAnken.isKey(epic)) {
+            jira.keepAnkenPrefix(epic, ankenPrefix); // Settings › Jira shows and keeps the same prefix
+        }
         return view(next);
     }
 

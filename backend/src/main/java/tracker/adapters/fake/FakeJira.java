@@ -239,7 +239,8 @@ public final class FakeJira implements JiraReader, JiraWriter {
 
     @Override
     public Optional<EpicSnapshot> findEpic(String key) {
-        return Optional.ofNullable(Dataset.EPICS.get(key)).map(e -> new EpicSnapshot(key, e.project(), e.summary(), e.dueDate()));
+        return Optional.ofNullable(Dataset.EPICS.get(key)).map(e -> new EpicSnapshot(key, e.project(), e.summary(), e.dueDate(),
+                Dataset.STATUS_NAMES.get(e.status())[0], Dataset.STATUS_NAMES.get(e.status())[1]));
     }
 
     @Override

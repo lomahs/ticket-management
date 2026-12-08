@@ -471,6 +471,23 @@ class ServiceWritesTest {
     }
 
     @Test
+    void theAnkenPrefixIsSetInSettingsElseTakenFromOnboarding() {
+        onboardingRows.save(new tracker.domain.Onboarding("PAY-1100", "PayUI", List.of(), 2, "2026-10-01T00:00:00Z", "minh", "2026-10-01T00:00:00Z",
+                "minh", null));
+        assertThat(prefixOf(jiraSettings.jiraSettings(), "PAY-1100")).isEqualTo("PayUI"); // Onboarding's while none is set here
+        assertThat(prefixOf(jiraSettings.setAnkenPrefix("PAY-1100", " BookUI "), "PAY-1100")).isEqualTo("BookUI");
+        assertThat(anken.overview(ALL)).filteredOn(c -> c.key().equals("PAY-1100")).extracting(AnkenService.AnkenCard::ankenPrefix)
+                .containsExactly("BookUI");
+        assertThat(prefixOf(jiraSettings.setAnkenPrefix("PAY-1100", ""), "PAY-1100")).isEqualTo("PayUI"); // blank: back to Onboarding's
+        assertThat(prefixOf(jiraSettings.jiraSettings(), "PAY-1300")).isNull();
+        assertThatThrownBy(() -> jiraSettings.setAnkenPrefix("PAY-9999", "X")).isInstanceOf(NotFound.class);
+    }
+
+    private static @org.jspecify.annotations.Nullable String prefixOf(JiraSettingsService.JiraSettingsView v, String key) {
+        return v.epics().stream().filter(e -> e.key().equals(key)).findFirst().orElseThrow().ankenPrefix();
+    }
+
+    @Test
     void holidaysExtraDaysHoursAlerts() {
         teamSettings.addHoliday("2026-04-30", "Reunification Day", List.of("VN"));
         assertThat(teamSettings.holidays()).anyMatch(h -> h.date().equals("2026-04-30"));

@@ -130,6 +130,16 @@ public class SettingsApi {
         return jiraSettings.addEpic(body.key());
     }
 
+    /** @param ankenPrefix blank clears it: the one entered at Onboarding is used */
+    public record AnkenPrefixIn(@NotNull @Size(max = 50) String ankenPrefix) {
+    }
+
+    @Open(Rule.ADMIN)
+    @PutMapping("/settings/epics/{key}/anken-prefix")
+    public JiraSettingsView setAnkenPrefix(@PathVariable("key") String key, @RequestBody @Valid AnkenPrefixIn body) {
+        return jiraSettings.setAnkenPrefix(key, body.ankenPrefix());
+    }
+
     @Open(Rule.ADMIN)
     @DeleteMapping("/settings/epics/{key}")
     public JiraSettingsView removeEpic(@PathVariable("key") String key) {

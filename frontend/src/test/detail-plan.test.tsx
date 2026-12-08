@@ -904,7 +904,7 @@ describe('detail plan', () => {
         steps.push(b);
         return HttpResponse.json(detailView({ lines: LINES.map((l) => (l.ref === '1:balr' ? { ...l, removed: !!b.removed } : l)) }));
       }),
-      http.post('*/api/v1/planning/PAY-1100/detail/rows', async ({ request }) => {
+      http.post('*/api/v1/planning/PAY-1100/detail/functions', async ({ request }) => {
         added = await request.json() as Record<string, unknown>;
         return HttpResponse.json(detailView());
       }),
@@ -924,10 +924,19 @@ describe('detail plan', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Add function' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add function' });
-    fireEvent.change(within(dialog).getByLabelText('Function'), { target: { value: 'Export' } });
-    fireEvent.change(within(dialog).getByLabelText('Create effort (h)'), { target: { value: '6' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
-    await waitFor(() => expect(added).toEqual({ task_key: 'PAY-1102', function_name: 'Export', steps: 5, effort_h: 6 }));
+    // several functions of the Task, the steps shared; a row left empty is not added
+    fireEvent.change(within(dialog).getByLabelText('Steps'), { target: { value: '3' } });
+    fireEvent.change(within(dialog).getByLabelText('Function 1'), { target: { value: 'Export' } });
+    fireEvent.change(within(dialog).getByLabelText('Create effort (h), function 1'), { target: { value: '6' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add another function' }));
+    fireEvent.change(within(dialog).getByLabelText('Function 2'), { target: { value: ' Import ' } });
+    expect((within(dialog).getByRole('button', { name: 'Add 2 functions' }) as HTMLButtonElement).disabled).toBe(true); // no effort yet
+    fireEvent.change(within(dialog).getByLabelText('Create effort (h), function 2'), { target: { value: '2.5' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add another function' }));
+    expect(within(dialog).getByText('2 functions · 8.50h Create effort')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add 2 functions' }));
+    await waitFor(() => expect(added).toEqual({ task_key: 'PAY-1102', steps: 3,
+      functions: [{ function_name: 'Export', create_effort_h: 6 }, { function_name: 'Import', create_effort_h: 2.5 }] }));
   });
 
   it('imports a filled template: shows what changes and what is wrong, then applies the good lines', async () => {

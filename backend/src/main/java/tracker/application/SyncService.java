@@ -161,14 +161,15 @@ public class SyncService {
         if (epics.isEmpty()) {
             return 0;
         }
-        fetched.epics().forEach(e -> anken.save(new Anken(e.key(), e.project(), e.summary(), e.dueDate())));
+        TrackerSettings s = settings.load();
+        fetched.epics().forEach(e -> anken.save(new Anken(e.key(), e.project(), e.summary(), e.dueDate(),
+                e.statusName() == null && e.statusCategory() == null ? null : status(s, e.statusName(), e.statusCategory()).value())));
         anken.deleteAllExcept(epics);
         List<IssueSnapshot> snaps = fetched.issues();
         if (full && snaps.isEmpty() && !issues.findByEpics(epics).isEmpty()) {
             throw new EmptySyncException("Jira returned no issues for the tracked epics; kept the existing data "
                     + "(check the service account's access)");
         }
-        TrackerSettings s = settings.load();
         snaps.forEach(snap -> s.statusMapping.seen.put(snap.statusName(), snap.statusCategory()));
         Mapper mapper = new Mapper(s, epics);
         Map<String, Issue> parents = new LinkedHashMap<>();

@@ -25,6 +25,7 @@ import tracker.application.dto.IssueSnapshot;
 import tracker.application.dto.JiraField;
 import tracker.application.ports.AnkenRepository;
 import tracker.application.ports.IssueRepository;
+import tracker.application.ports.OnboardingRepository;
 import tracker.application.ports.JiraError;
 import tracker.application.dto.EpicSnapshot;
 import tracker.application.ports.JiraReader;
@@ -34,6 +35,7 @@ import tracker.application.ports.SyncRunRepository.SyncRun;
 import tracker.application.ports.SyncRunRepository;
 import tracker.application.settings.SettingsStore;
 import tracker.application.settings.TrackerSettings;
+import tracker.domain.Onboarding;
 import tracker.domain.Anken;
 import tracker.domain.Issue;
 import tracker.domain.IssueKind;
@@ -59,6 +61,7 @@ public class JiraSettingsService {
     public static final List<String> INTERVALS = List.of("5", "15", "60", "manual");
     private static final Pattern EPIC_KEY = Pattern.compile("[A-Z][A-Z0-9_]*-\\d+");
 
+    private final OnboardingRepository onboarding;
     private final SettingsStore settings;
     private final AnkenRepository anken;
     private final IssueRepository issues;
@@ -69,7 +72,8 @@ public class JiraSettingsService {
     private final SyncService sync;
 
     public JiraSettingsService(SettingsStore settings, AnkenRepository anken, IssueRepository issues, SyncRunRepository runs,
-                               JiraReader reader, JiraReaderFactory readers, SecretBox secrets, SyncService sync) {
+                               JiraReader reader, JiraReaderFactory readers, SecretBox secrets, SyncService sync, OnboardingRepository onboarding) {
+        this.onboarding = onboarding;
         this.settings = settings;
         this.anken = anken;
         this.issues = issues;
@@ -82,7 +86,39 @@ public class JiraSettingsService {
 
     // --- Jira connection & epics ------------------------------------------------------------------------------------
 
-    public record EpicView(String key, String title, String project) {
+    /** @param ankenPrefix the anken's {anken_prefix} ({@link #ankenPrefixOf}); null when none is set */
+    public record EpicView(String key, String title, String project, @Nullable String ankenPrefix) {
+    }
+
+    /** The anken prefix of an epic: the one set in Settings › Jira, else the one entered at Onboarding; null when neither. */
+    public static @Nullable String ankenPrefixOf(TrackerSettings s, OnboardingRepository onboarding, String epic) {
+        TrackerSettings.AnkenSettings a = s.anken.get(epic);
+        if (a != null && Text.hasText(a.ankenPrefix)) {
+            return a.ankenPrefix;
+        }
+        return onboarding.find(epic).map(Onboarding::ankenPrefix).filter(Text::hasText).orElse(null);
+    }
+
+    /** Sets the anken prefix of a tracked epic; blank clears it (back to the one entered at Onboarding). */
+    public JiraSettingsView setAnkenPrefix(String epic, @Nullable String prefix) {
+        if (!settings.load().jira.epics.contains(epic)) {
+            throw new NotFound(epic + " is not tracked", "key");
+        }
+        keepAnkenPrefix(epic, prefix);
+        return jiraSettings();
+    }
+
+    /** Keeps {@code prefix} as a tracked epic's anken prefix (Onboarding keeps it here too); blank clears it. Untracked: nothing. */
+    void keepAnkenPrefix(String epic, @Nullable String prefix) {
+        if (!settings.load().jira.epics.contains(epic)) {
+            return;
+        }
+        String p = prefix == null ? "" : prefix.strip();
+        if (p.length() > 50) {
+            throw new Invalid("Keep the anken prefix to 50 characters", "anken_prefix");
+        }
+        settings.update(s -> s.anken.computeIfAbsent(epic, e -> TrackerSettings.AnkenSettings.copyOf(s.structure, s.nameRules))
+                .ankenPrefix = p.isEmpty() ? null : p);
     }
 
     /** @param status result of the last connection test: ok | fail | null */
@@ -102,7 +138,7 @@ public class JiraSettingsService {
         String masked = token.isEmpty() ? "" : token.substring(0, Math.min(12, token.length())) + "••••••••";
         List<EpicView> epics = s.jira.epics.stream().map(k -> new EpicView(k,
                 known.containsKey(k) ? known.get(k).title() : "",
-                known.containsKey(k) ? known.get(k).project() : k.split("-", -1)[0])).toList();
+                known.containsKey(k) ? known.get(k).project() : k.split("-", -1)[0], ankenPrefixOf(s, onboarding, k))).toList();
         return new JiraSettingsView(s.jira.url, s.jira.email, masked, s.jira.interval, s.jira.status, epics,
                 runs.findLatestOk().map(SyncRun::finishedAt).orElse(null));
     }
@@ -597,6 +633,8 @@ public class JiraSettingsService {
         String source = "default".equals(from) ? null : tracked(from);
         settings.update(s -> {
             TrackerSettings.AnkenSettings copy = TrackerSettings.AnkenSettings.copyOf(s.structureOf(source), s.nameRulesOf(source));
+            TrackerSettings.AnkenSettings own = s.anken.get(target);
+            copy.ankenPrefix = own == null ? null : own.ankenPrefix; // the prefix is the anken's own, not part of what is copied
             s.anken.put(target, copy);
         });
         sync.run(true);

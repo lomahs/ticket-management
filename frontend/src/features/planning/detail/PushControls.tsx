@@ -22,7 +22,7 @@ export function PushControls({ epic, v, name }: { epic: string; v: DetailPlanVie
   const lines = sentLines(v, null).length;
   if (!admin || (!v.rows.some((r) => !r.pushed_at) && lines === 0)) return null;
   return (
-    <PushFlow epic={epic} v={v} name={name} body={PUSH_ALL} label="Review push" icon="eye" disabled={lines === 0} check
+    <PushFlow epic={epic} v={v} name={name} body={PUSH_ALL} label="Review push" icon="eye" size="sm" disabled={lines === 0} check
       title={lines === 0 ? 'Nothing to push' : 'What the push creates and changes in Jira'} />
   );
 }

@@ -2451,6 +2451,42 @@
         "tags" : [ "detail-planning-api" ]
       }
     },
+    "/api/v1/planning/{epic}/detail/functions" : {
+      "post" : {
+        "operationId" : "addDetailFunctions",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewFunctionsBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DetailPlanView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "detail-planning-api" ]
+      }
+    },
     "/api/v1/planning/{epic}/detail/import" : {
       "post" : {
         "operationId" : "applyDetailImport",
@@ -3248,6 +3284,42 @@
             "type" : "string"
           }
         } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/JiraSettingsView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "settings-api" ]
+      }
+    },
+    "/api/v1/settings/epics/{key}/anken-prefix" : {
+      "put" : {
+        "operationId" : "setAnkenPrefix",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AnkenPrefixIn"
+              }
+            }
+          },
+          "required" : true
+        },
         "responses" : {
           "200" : {
             "content" : {
@@ -4328,6 +4400,9 @@
       "AnkenCard" : {
         "type" : "object",
         "properties" : {
+          "anken_prefix" : {
+            "type" : [ "string", "null" ]
+          },
           "estimate_h" : {
             "type" : "number",
             "format" : "double"
@@ -4380,6 +4455,9 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "status" : {
+            "type" : [ "string", "null" ]
+          },
           "title" : {
             "type" : "string"
           },
@@ -4388,7 +4466,7 @@
             "format" : "double"
           }
         },
-        "required" : [ "estimate_h", "forecast", "has_functions", "key", "late_functions", "late_subtasks", "member_ids", "phases", "pim_ids", "plan", "project", "schedule", "slip_days", "title", "used_h" ]
+        "required" : [ "anken_prefix", "estimate_h", "forecast", "has_functions", "key", "late_functions", "late_subtasks", "member_ids", "phases", "pim_ids", "plan", "project", "schedule", "slip_days", "status", "title", "used_h" ]
       },
       "AnkenDetail" : {
         "type" : "object",
@@ -4478,6 +4556,17 @@
           }
         },
         "required" : [ "candidates", "epic_key", "members", "not_members" ]
+      },
+      "AnkenPrefixIn" : {
+        "type" : "object",
+        "properties" : {
+          "anken_prefix" : {
+            "type" : "string",
+            "maxLength" : 50,
+            "minLength" : 0
+          }
+        },
+        "required" : [ "anken_prefix" ]
       },
       "AnkenSettingsView" : {
         "type" : "object",
@@ -6089,6 +6178,9 @@
       "EpicView" : {
         "type" : "object",
         "properties" : {
+          "anken_prefix" : {
+            "type" : [ "string", "null" ]
+          },
           "key" : {
             "type" : "string"
           },
@@ -6099,7 +6191,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "key", "project", "title" ]
+        "required" : [ "anken_prefix", "key", "project", "title" ]
       },
       "EstimationImportRow" : {
         "type" : "object",
@@ -7760,6 +7852,42 @@
           }
         },
         "required" : [ "aliases", "matched", "rule", "task_rule", "total" ]
+      },
+      "NewFunctionIn" : {
+        "type" : "object",
+        "properties" : {
+          "create_effort_h" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "function_name" : {
+            "type" : "string",
+            "minLength" : 1
+          }
+        },
+        "required" : [ "function_name" ]
+      },
+      "NewFunctionsBody" : {
+        "type" : "object",
+        "properties" : {
+          "functions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/NewFunctionIn"
+            },
+            "maxItems" : 100,
+            "minItems" : 1
+          },
+          "steps" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "task_key" : {
+            "type" : "string",
+            "minLength" : 1
+          }
+        },
+        "required" : [ "functions", "steps", "task_key" ]
       },
       "NewPersonIn" : {
         "type" : "object",

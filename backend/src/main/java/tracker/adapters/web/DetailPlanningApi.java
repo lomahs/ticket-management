@@ -295,6 +295,22 @@ public class DetailPlanningApi {
         return detail.addRow(epicScope(viewer, epic), epic, new NewRowIn(body.taskKey(), body.functionName(), body.steps(), body.effortH()));
     }
 
+    /** @param createEffortH the function's Create effort in hours */
+    public record NewFunctionIn(@NotBlank String functionName, @Positive double createEffortH) {
+    }
+
+    /** Functions of one Task, with the same number of steps. */
+    public record NewFunctionsBody(@NotBlank String taskKey, @NotNull Integer steps, @NotNull @Size(min = 1, max = 100) List<@NotNull @Valid NewFunctionIn> functions) {
+    }
+
+    /** Adds several functions of one Task to the estimation at once (all or none) and returns the plan that follows. */
+    @Open(Rule.ADMIN)
+    @PostMapping("/{epic}/detail/functions")
+    public DetailPlanView addDetailFunctions(@PathVariable("epic") String epic, @RequestBody @Valid NewFunctionsBody body, Viewer viewer) {
+        return detail.addRows(epicScope(viewer, epic), epic, body.functions().stream()
+                .map(f -> new NewRowIn(body.taskKey(), f.functionName().strip(), body.steps(), f.createEffortH())).toList());
+    }
+
     @Requires(feature = Feature.PLANNING, level = Level.READ)
     @GetMapping("/{epic}/detail/auto-settings")
     public AutoAllocSettings autoAllocSettings(@PathVariable("epic") String epic, Viewer viewer) {

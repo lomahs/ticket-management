@@ -59,6 +59,9 @@ export const useSaveJira = () => useSettingsWrite((b: Schemas['JiraIn']) => unwr
 export const useSaveDailyCapture = () => useSettingsWrite((time: string) => unwrap(http.PUT('/api/v1/settings/daily-capture', { body: { time } })));
 export const useTestJira = () => useMutation({ mutationFn: (b: Schemas['JiraTestIn']) => unwrap(http.POST('/api/v1/settings/jira/test', { body: b })) });
 export const useAddEpic = () => useSettingsWrite((key: string) => unwrap(http.POST('/api/v1/settings/epics', { body: { key } })));
+/** Sets the anken prefix of a tracked epic; blank clears it. */
+export const useSetAnkenPrefix = () => useSettingsWrite(({ key, prefix }: { key: string; prefix: string }) =>
+  unwrap(http.PUT('/api/v1/settings/epics/{key}/anken-prefix', { params: { path: { key } }, body: { anken_prefix: prefix } })));
 export const useRemoveEpic = () => useSettingsWrite((key: string) => unwrap(http.DELETE('/api/v1/settings/epics/{key}', { params: { path: { key } } })));
 export const useSaveFieldMapping = () => useSettingsWrite((b: Schemas['FieldMappingIn']) => unwrap(http.PUT('/api/v1/settings/field-mapping', { body: b })));
 export const useCheckFieldMapping = () => useMutation({ mutationFn: (b: Schemas['FieldCheckIn']) => unwrap(http.POST('/api/v1/settings/field-mapping/check', { body: b })) });

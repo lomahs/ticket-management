@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { ankenOptions, pickAnken, pickedKey, pickedLabel, switcher } from './ankenSwitcher';
+import { ankenGroup, ankenOptions, pickAnken, pickedKey, pickedLabel, switcher } from './ankenSwitcher';
 import { fixtures, renderApp, server } from './renderApp';
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -114,6 +114,40 @@ describe('app shell', () => {
     expect(picked.getAttribute('aria-selected')).toBe('true');
     expect(within(picked).getByText('PAY')).toBeTruthy();
     expect(within(list).getByRole('group', { name: 'Draft · no epic' })).toBeTruthy();
+  });
+
+  it('groups the anken by Jira project, named in full, each with its epic status', async () => {
+    server.use(http.get('*/api/v1/anken', () => HttpResponse.json([
+      { key: 'APYDEV-12345', title: 'Refund flow', project: 'APYDEV', status: 'W' },
+      { key: 'PAY-1100', title: 'Payment flow revision', project: 'PAY', status: 'N' },
+      { key: 'APYDEV-12400', title: 'Card wallet', project: 'APYDEV', status: 'C' },
+    ])));
+    renderApp('/daily');
+    await waitFor(async () => expect(await ankenGroup('APYDEV')).toEqual(['APYDEV-12345 · Refund flow', 'APYDEV-12400 · Card wallet']));
+    expect(await ankenGroup('PAY')).toEqual(['PAY-1100 · Payment flow revision']);
+    expect((await ankenOptions()).slice(0, 4)).toEqual(['All my anken', 'APYDEV-12345 · Refund flow', 'APYDEV-12400 · Card wallet',
+      'PAY-1100 · Payment flow revision']);
+    fireEvent.click(await switcher());
+    const list = screen.getByRole('listbox', { name: 'Anken' });
+    const refund = within(list).getByRole('option', { name: 'APYDEV-12345 · Refund flow' });
+    expect(within(refund).getByText('APYDEV')).toBeTruthy();
+    expect(within(refund).getByText('WIP')).toBeTruthy();
+    expect(within(within(list).getByRole('option', { name: 'APYDEV-12400 · Card wallet' })).getByText('Done')).toBeTruthy();
+    expect(within(within(list).getByRole('option', { name: 'PAY-1100 · Payment flow revision' })).getByText('NYS')).toBeTruthy();
+  });
+
+  it('shows the ticket ID and the anken prefix, and the name while no prefix is set', async () => {
+    localStorage.setItem('tt.anken', 'APYDEV-12345');
+    server.use(http.get('*/api/v1/anken', () => HttpResponse.json([
+      { key: 'APYDEV-12345', title: 'Refund flow', project: 'APYDEV', status: 'W', anken_prefix: 'BookUI' },
+      { key: 'PAY-1100', title: 'Payment flow revision', project: 'PAY', status: 'N', anken_prefix: null },
+    ])));
+    renderApp('/daily');
+    await waitFor(async () => expect(await pickedLabel()).toBe('APYDEV-12345 · BookUI'));
+    fireEvent.click(await switcher());
+    const list = screen.getByRole('listbox', { name: 'Anken' });
+    expect(within(within(list).getByRole('option', { name: 'APYDEV-12345 · Refund flow' })).getByText('BookUI')).toBeTruthy();
+    expect(within(within(list).getByRole('option', { name: 'PAY-1100 · Payment flow revision' })).getByText('Payment flow revision')).toBeTruthy();
   });
 
   it('picks an anken from the list and closes it', async () => {

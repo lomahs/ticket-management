@@ -1060,6 +1060,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/planning/{epic}/detail/functions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addDetailFunctions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/planning/{epic}/detail/import": {
         parameters: {
             query?: never;
@@ -1375,6 +1391,22 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["removeEpic"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/epics/{key}/anken-prefix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setAnkenPrefix"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1811,6 +1843,7 @@ export interface components {
             title: string;
         };
         AnkenCard: {
+            anken_prefix: string | null;
             /** Format: double */
             estimate_h: number;
             forecast: string | null;
@@ -1828,6 +1861,7 @@ export interface components {
             schedule: components["schemas"]["ScheduleRollup"];
             /** Format: int32 */
             slip_days: number;
+            status: string | null;
             title: string;
             /** Format: double */
             used_h: number;
@@ -1856,6 +1890,9 @@ export interface components {
             epic_key: string;
             members: components["schemas"]["AnkenMemberRow"][];
             not_members: components["schemas"]["NotMember"][];
+        };
+        AnkenPrefixIn: {
+            anken_prefix: string;
         };
         AnkenSettingsView: {
             name_rules: components["schemas"]["NameRulesView"];
@@ -2380,6 +2417,7 @@ export interface components {
             tracked: boolean;
         };
         EpicView: {
+            anken_prefix: string | null;
             key: string;
             project: string;
             title: string;
@@ -2933,6 +2971,17 @@ export interface components {
             task_rule: string;
             /** Format: int32 */
             total: number;
+        };
+        NewFunctionIn: {
+            /** Format: double */
+            create_effort_h?: number;
+            function_name: string;
+        };
+        NewFunctionsBody: {
+            functions: components["schemas"]["NewFunctionIn"][];
+            /** Format: int32 */
+            steps: number;
+            task_key: string;
         };
         NewPersonIn: {
             /** @enum {string|null} */
@@ -5508,6 +5557,32 @@ export interface operations {
             };
         };
     };
+    addDetailFunctions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewFunctionsBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailPlanView"];
+                };
+            };
+        };
+    };
     applyDetailImport: {
         parameters: {
             query?: never;
@@ -6110,6 +6185,32 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JiraSettingsView"];
+                };
+            };
+        };
+    };
+    setAnkenPrefix: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnkenPrefixIn"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {

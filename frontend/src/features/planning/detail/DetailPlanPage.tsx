@@ -33,17 +33,11 @@ function Detail({ epic }: { epic: string }) {
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
   return (
-    <>
-      {/* the push sits above the plan; nothing to push leaves it empty, and an empty bar takes no room (no gap above the toolbar) */}
-      <div className="dp-push">
-        {isDraftKey(epic) ? (
-          <span className="eyebrow" style={{ alignSelf: 'center' }}>
-            {'Link the epic first: the plan is pushed to Jira once it is linked. '}
-            <Link to="/onboarding/$epic/$step" params={{ epic, step: 'epic' }} style={{ fontWeight: 600 }}>Link epic</Link>
-          </span>
-        ) : <PushControls epic={epic} v={q.data} name={name} />}
-      </div>
-      <DetailPlan epic={epic} v={q.data} people={people} />
-    </>
+    <DetailPlan epic={epic} v={q.data} people={people} push={isDraftKey(epic) ? (
+      <span className="eyebrow">
+        {'Link the epic first: the plan is pushed to Jira once it is linked. '}
+        <Link to="/onboarding/$epic/$step" params={{ epic, step: 'epic' }} style={{ fontWeight: 600 }}>Link epic</Link>
+      </span>
+    ) : <PushControls epic={epic} v={q.data} name={name} />} />
   );
 }

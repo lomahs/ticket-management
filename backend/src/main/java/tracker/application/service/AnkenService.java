@@ -44,7 +44,6 @@ import tracker.domain.Issue;
 import tracker.domain.IssueSchedule;
 import tracker.domain.Naming;
 import tracker.domain.Numbers;
-import tracker.domain.Onboarding;
 import tracker.domain.Role;
 import tracker.domain.Overview.PhaseRollup;
 import tracker.domain.Overview.ScheduleRollup;
@@ -78,10 +77,15 @@ public class AnkenService {
         this.onboarding = onboarding;
     }
 
-    /** @param slipDays working days the forecast is past the plan */
+    /**
+     * @param slipDays working days the forecast is past the plan
+     * @param status      the epic's own status in Jira (N / W / R / C), null until a sync reads it
+     * @param ankenPrefix the anken's {anken_prefix}: Settings › Jira's, else Onboarding's; null when neither
+     */
     public record AnkenCard(String key, String title, String project, @Nullable String plan, @Nullable String forecast, int slipDays,
                             int lateFunctions, int lateSubtasks, double usedH, double estimateH, List<PhaseRollup> phases,
-                            List<String> memberIds, boolean hasFunctions, List<String> pimIds, ScheduleRollup schedule) {
+                            List<String> memberIds, boolean hasFunctions, List<String> pimIds, ScheduleRollup schedule,
+                            @Nullable String status, @Nullable String ankenPrefix) {
     }
 
     /** Someone with work on the epic's sub-tasks who is not a member of the anken: open sub-tasks assigned and hours logged. */
@@ -122,7 +126,7 @@ public class AnkenService {
         return PhaseGroups.of(ctx.parents().stream().filter(p -> p.epicKey().equals(epic)).toList(), ctx.settings.structureOf(epic));
     }
 
-    private static AnkenCard card(TrackerContext ctx, String key) {
+    private AnkenCard card(TrackerContext ctx, String key) {
         Anken a = anken(ctx, key);
         List<Issue> subs = epicSubtasks(ctx, key);
         Map<String, String> groups = groupOfTask(ctx, key);
@@ -152,7 +156,7 @@ public class AnkenService {
                 phases, ctx.members.keySet().stream().filter(assignees::contains).toList(), !fns.isEmpty(),
                 ctx.ankenMembers.getOrDefault(key, Set.of()).stream().sorted()
                         .filter(id -> ctx.members.containsKey(id) && ctx.members.get(id).role() == Role.PIM).toList(),
-                Overview.scheduleRollup(subs, ctx.schedule));
+                Overview.scheduleRollup(subs, ctx.schedule), a.status(), JiraSettingsService.ankenPrefixOf(ctx.settings, onboarding, key));
     }
 
     /** Assignees of open sub-tasks and authors of worklogs on the epic who are not in its anken, most open sub-tasks first. */
@@ -475,7 +479,7 @@ public class AnkenService {
     }
 
     /**
-     * The {anken_prefix} of the names under a Task: the one entered at Onboarding, else the Task pattern's in the Task's Summary.
+     * The {anken_prefix} of the names under a Task: the anken's (Settings › Jira, else Onboarding), else the Task pattern's in the Task's Summary.
      */
     static String ankenPrefix(TrackerContext ctx, String epic, @Nullable String onboarded, String taskSummary) {
         return Text.hasText(onboarded) ? onboarded.strip()
@@ -531,7 +535,7 @@ public class AnkenService {
             overrides.add(null);
         }
         overrides = overrides.subList(0, draft.steps());
-        String prefix = ankenPrefix(ctx, epic, onboarding.find(epic).map(Onboarding::ankenPrefix).orElse(null), parent.summary());
+        String prefix = ankenPrefix(ctx, epic, JiraSettingsService.ankenPrefixOf(ctx.settings, onboarding, epic), parent.summary());
         List<Scheduling.PlannedStep> plan = Scheduling.suggestFunctionPlan(Dates.addDays(ctx.today, 1), draft.createHours(),
                 five ? List.of(draft.ba(), draft.bal(), draft.ba(), draft.jm(), draft.ba()) : List.of(draft.ba(), draft.bal(), draft.ba()),
                 ctx.settings.stepWeightsOf(epic), ctx.cal, overrides);

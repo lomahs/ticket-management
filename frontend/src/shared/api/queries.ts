@@ -72,7 +72,8 @@ export function useMembers() {
  * The anken the viewer may see, as key and title. Without read on the Overview the cards cannot be listed, so the
  * keys come from /me.
  */
-export function useVisibleAnken(): { key: string; title: string }[] {
+/** The anken the viewer sees; `project` (the Jira project), `status` (the epic's own N / W / R / C) and `anken_prefix` only with the cards. */
+export function useVisibleAnken(): { key: string; title: string; project?: string; status?: string | null; anken_prefix?: string | null }[] {
   const me = useMe().data;
   const listable = can(me, 'overview');
   const cards = useQuery({ ...visibleAnkenQuery, enabled: listable }).data;

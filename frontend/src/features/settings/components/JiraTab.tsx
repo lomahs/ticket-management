@@ -6,7 +6,7 @@ import { Button, IconButton, Select, TextField } from '../../../shared/ds';
 import { dm } from '../../../shared/format/dates';
 import { useToast } from '../../../shared/state/toast';
 import { Loading, QueryError } from '../../../shared/ui/states';
-import { dailyCaptureQuery, jiraQuery, useAddEpic, useRemoveEpic, useSaveDailyCapture, useSaveJira, useTestJira } from '../api';
+import { dailyCaptureQuery, jiraQuery, useAddEpic, useRemoveEpic, useSetAnkenPrefix, useSaveDailyCapture, useSaveJira, useTestJira } from '../api';
 import { Busy, ErrText, Section } from './common';
 
 const INTERVALS = [['5', 'Every 5 minutes'], ['15', 'Every 15 minutes'], ['60', 'Every hour'], ['manual', 'Manual only']] as const;
@@ -77,14 +77,15 @@ function JiraForm({ j }: { j: Schemas['JiraSettingsView'] }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div>
           <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-heading)' }}>Tracked epics</div>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Each epic is one anken; its project and title are read from Jira. Adding or removing one runs a full sync.</div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Each epic is one anken; its project and title are read from Jira. Adding or removing one runs a full sync. The anken prefix (e.g. BookUI) names its Tasks and sub-tasks and shows in the anken switcher.</div>
         </div>
         <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 12 }}>
           {j.epics.map((e) => (
-            <div key={e.key} style={{ display: 'grid', gridTemplateColumns: '100px minmax(0,1fr) minmax(0,1fr) auto', gap: 12, alignItems: 'center', padding: '6px 8px 6px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
+            <div key={e.key} style={{ display: 'grid', gridTemplateColumns: '100px minmax(0,1fr) 80px 200px auto', gap: 12, alignItems: 'center', padding: '6px 8px 6px 14px', borderBottom: '1px solid var(--border-subtle)' }}>
               <span className="key">{e.key}</span>
               <b className="ellipsis heading">{e.title || '—'}</b>
               <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{e.project}</span>
+              <AnkenPrefix key={`${e.key}|${e.anken_prefix ?? ''}`} epic={e.key} saved={e.anken_prefix ?? ''} />
               <IconButton icon="x" label={`Stop tracking ${e.key}`} size="sm" disabled={removeEpic.isPending}
                 onClick={() => removeEpic.mutate(e.key, { onError: (err) => toast(errorMessage(err), true) })} />
             </div>
@@ -105,5 +106,23 @@ function JiraForm({ j }: { j: Schemas['JiraSettingsView'] }) {
         <Button size="sm" disabled={save.isPending} onClick={runSave}>Save</Button>
       </div>
     </Section>
+  );
+}
+
+/** The anken prefix of one tracked epic, saved when it is left changed (Enter or leaving the box); blank clears it. */
+function AnkenPrefix({ epic, saved }: { epic: string; saved: string }) {
+  const toast = useToast();
+  const setPrefix = useSetAnkenPrefix();
+  const [v, setV] = useState(saved);
+  const commit = () => {
+    if (v.trim() === saved) return;
+    setPrefix.mutate({ key: epic, prefix: v.trim() }, {
+      onSuccess: () => toast(v.trim() ? `${epic}: anken prefix ${v.trim()}` : `${epic}: anken prefix cleared`),
+      onError: (e) => { setV(saved); toast(errorMessage(e), true); },
+    });
+  };
+  return (
+    <TextField size="sm" aria-label={`Anken prefix of ${epic}`} placeholder="Anken prefix" value={v} maxLength={50} disabled={setPrefix.isPending}
+      onChange={setV} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && commit()} />
   );
 }

@@ -28,6 +28,7 @@ import tracker.application.ports.AllocationRepository;
 import tracker.application.ports.AnkenMemberRepository;
 import tracker.application.ports.AnkenRepository;
 import tracker.application.ports.IssueRepository;
+import tracker.application.ports.OnboardingRepository;
 import tracker.application.ports.JiraReader;
 import tracker.application.ports.JiraReaderFactory;
 import tracker.application.ports.PlanDayRepository;
@@ -650,9 +651,9 @@ class ServiceReadsTest {
     void connectionTestUsesUnsavedValuesAndTheStoredToken(@Autowired SettingsStore store, @Autowired AnkenRepository ankenRepo,
                                                          @Autowired IssueRepository issues, @Autowired SyncRunRepository runs,
                                                          @Autowired FakeJira jira, @Autowired SecretBox secrets,
-                                                         @Autowired SyncService sync) {
+                                                         @Autowired SyncService sync, @Autowired OnboardingRepository onboardingRows) {
         JiraReaderFactory checksToken = (url, email, token) -> token.startsWith("ATATT") ? jira : new Rejecting();
-        JiraSettingsService s = new JiraSettingsService(store, ankenRepo, issues, runs, jira, checksToken, secrets, sync);
+        JiraSettingsService s = new JiraSettingsService(store, ankenRepo, issues, runs, jira, checksToken, secrets, sync, onboardingRows);
         assertThat(s.testJira("https://acme-pay.atlassian.net", "x@acme.vn", null)).isEqualTo("ok");
         assertThat(s.testJira("https://elsewhere.example.com", "x@acme.vn", "short")).isEqualTo("fail");
     }

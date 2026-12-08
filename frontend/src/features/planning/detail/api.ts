@@ -195,6 +195,19 @@ export function useAddRow(epic: string) {
   });
 }
 
+/** Adds several functions of one Task, with the same steps, at once (all or none); the plan that follows comes back. */
+export function useAddFunctions(epic: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    scope: planScope(epic),
+    mutationFn: (body: Schemas['NewFunctionsBody']) => unwrap(http.POST('/api/v1/planning/{epic}/detail/functions', { params: { path: { epic } }, body })),
+    onSuccess: (v) => {
+      qc.setQueryData(detailPlanQuery(epic).queryKey, v);
+      void qc.invalidateQueries({ queryKey: ['planning'] });
+    },
+  });
+}
+
 export type ImportLine = Schemas['ImportLine'];
 
 /** The plan's sub-tasks not in Jira yet, with a column per day, as an .xlsx to change offline and import back. */

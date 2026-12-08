@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import { membersQuery, useCan, useMemberMap } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
@@ -40,10 +40,10 @@ const at = (iso: string) => {
 /**
  * The plan of the anken on one screen: each member's effort per day on top, then the plan matrix (every line × day) with who
  * does each function. Hours typed in a day are saved at once and the effort per day follows; Auto allocate fills what is not
- * planned yet around them. Save version keeps a snapshot of the whole plan. The push to Jira sits in the step's action bar
- * (PushControls).
+ * planned yet around them. Save version keeps a snapshot of the whole plan. The push to Jira (`push`, PushControls) ends the
+ * toolbar row.
  */
-export function DetailPlan({ epic, v, people }: { epic: string; v: DetailPlanView; people: Person[] }) {
+export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailPlanView; people: Person[]; push?: ReactNode }) {
   const admin = useCan('planning', 'write');
   const toast = useToast();
   const name = usePersonName(people);
@@ -140,6 +140,7 @@ export function DetailPlan({ epic, v, people }: { epic: string; v: DetailPlanVie
           </Button>
         )}
         {admin && shown.length > 0 && <IconButton icon="sliders-horizontal" label="Auto allocate settings" appearance="secondary" size="sm" onClick={() => setSettings(true)} />}
+        {push}
       </div>
       {!v.days.length && <div className="card" style={{ padding: 16, color: 'var(--text-muted)' }}>Nothing is planned yet: type hours in a day, or Auto allocate.</div>}
       <PlanMatrix key={epic} epic={epic} v={v} people={people} admin={admin} assign={assign} swap={swap} />

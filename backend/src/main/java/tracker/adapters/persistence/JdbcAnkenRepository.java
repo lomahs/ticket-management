@@ -25,10 +25,12 @@ class JdbcAnkenRepository implements AnkenRepository {
     @Override
     public void save(Anken a) {
         jdbc.sql("""
-                INSERT INTO anken ("key", project, title, due_date) VALUES (:key, :project, :title, :dueDate)
-                ON CONFLICT ("key") DO UPDATE SET project = excluded.project, title = excluded.title, due_date = excluded.due_date
+                INSERT INTO anken ("key", project, title, due_date, status) VALUES (:key, :project, :title, :dueDate, :status)
+                ON CONFLICT ("key") DO UPDATE SET project = excluded.project, title = excluded.title, due_date = excluded.due_date,
+                    status = excluded.status
                 """)
                 .param("key", a.key()).param("project", a.project()).param("title", a.title()).param("dueDate", a.dueDate())
+                .param("status", a.status())
                 .update();
     }
 

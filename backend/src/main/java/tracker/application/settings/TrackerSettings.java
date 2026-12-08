@@ -44,6 +44,8 @@ public class TrackerSettings {
         public NameRules nameRules = new NameRules();
         /** Null: the default {@link TrackerSettings#stepWeights}. */
         public @Nullable StepWeights stepWeights = null;
+        /** The {anken_prefix} of the anken's Task and sub-task names (Settings › Jira); null: the one entered at Onboarding. */
+        public @Nullable String ankenPrefix = null;
 
         /** A deep copy: editing the copy never touches the source. */
         public static AnkenSettings copyOf(WorkStructure structure, NameRules nameRules) {

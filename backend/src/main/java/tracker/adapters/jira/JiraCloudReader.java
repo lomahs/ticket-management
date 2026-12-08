@@ -247,7 +247,7 @@ public final class JiraCloudReader implements JiraReader {
     @Override
     public Optional<EpicSnapshot> findEpic(String key) {
         Client client = client();
-        JsonNode data = call(client, "GET", "/rest/api/3/issue/" + key, Map.of("fields", "summary,issuetype,project,duedate"), null);
+        JsonNode data = call(client, "GET", "/rest/api/3/issue/" + key, Map.of("fields", "summary,issuetype,project,duedate,status"), null);
         if (data == null || data.isNull()) {
             return Optional.empty();
         }
@@ -258,8 +258,9 @@ public final class JiraCloudReader implements JiraReader {
         if (!epic) {
             return Optional.empty();
         }
+        JsonNode status = obj(f.get("status"));
         return Optional.of(new EpicSnapshot(data.path("key").asText(), f.path("project").path("key").asText(), text(f, "summary", ""),
-                textOrNull(f, "duedate")));
+                textOrNull(f, "duedate"), textOrNull(status, "name"), textOrNull(obj(status.get("statusCategory")), "key")));
     }
 
     @Override
