@@ -129,6 +129,39 @@ describe('detail plan', () => {
     expect(await screen.findByText('Plan cleared')).toBeTruthy();
   });
 
+  it('saves the Auto allocate settings and marks a day left short by a task limit', async () => {
+    let saved: Record<string, unknown> | null = null;
+    onboarding({ step: 5 });
+    members();
+    const days = [{ member_id: 'an', date: '2026-10-12', planned_h: 5, allocated_h: 8, off: null, other_h: 0, under_effort: true,
+      items: [{ key: null, title: '[PAY] Login – Create', subphase: 'ITA Create test case', function: 'Login', step: 'create', hours: 5, other: false }] }];
+    server.use(
+      http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ rows: [{ ...LOGIN, ba_id: 'an', bal_id: 'minh', jm_id: 'tanaka' }, RUN],
+        ...planned, days }))),
+      http.get('*/api/v1/planning/PAY-1100/master-schedule', () => HttpResponse.json({ current: { epic_key: 'PAY-1100', id: 1, reason: '', saved_at: '', saved_by: '',
+        phases: [{ phase: 'ITA', start: '2026-10-12', end: '2026-10-23', member_ids: [], plan_md: 5, total_effort_h: 40 }] }, estimation_phases: ['ITA'], shifts: [], versions: [] })),
+      http.get('*/api/v1/planning/PAY-1100/detail/auto-settings', () => HttpResponse.json({ phase_start: {}, max_effort_ba: null, max_effort_bal: null,
+        max_tasks: {}, under_effort_h: 2 })),
+      http.put('*/api/v1/planning/PAY-1100/detail/auto-settings', async ({ request }) => {
+        saved = await request.json() as Record<string, unknown>;
+        return HttpResponse.json({ ...saved, max_tasks: { create: 1 }, phase_start: { ITA: '2026-10-19' } });
+      }),
+    );
+    renderApp('/planning/detail?anken=PAY-1100');
+    const cell = await screen.findByLabelText(/^An 2026-10-12, 5.00h planned, under effort: task limit reached/);
+    expect(cell.className).toContain('pm-under');
+    fireEvent.click(screen.getByRole('button', { name: 'Auto allocate settings' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Auto allocate settings' });
+    fireEvent.change(await within(dialog).findByLabelText(/^ITA · master 2026\/10\/12/), { target: { value: '2026/10/19' } });
+    fireEvent.blur(within(dialog).getByLabelText(/^ITA · master/));
+    fireEvent.change(within(dialog).getByLabelText('BA'), { target: { value: '8' } });
+    fireEvent.change(within(dialog).getByLabelText('Create'), { target: { value: '1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saved).toMatchObject({ phase_start: { ITA: '2026-10-19' }, max_effort_ba: 8, max_effort_bal: null,
+      max_tasks: { create: 1, balr: null, jmr: null, fix: null }, under_effort_h: 2 }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Auto allocate settings' })).toBeNull());
+  });
+
   it('assigns members and shows the plan with the effort per member per day above it', async () => {
     let saved: { assigns: Record<string, unknown>[] } | null = null;
     onboarding({ step: 5 });

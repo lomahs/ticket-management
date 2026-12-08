@@ -3,13 +3,14 @@ import { useRef, useState, type ChangeEvent } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import { membersQuery, useCan, useMemberMap } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
-import { Button } from '../../../shared/ds';
+import { Button, IconButton } from '../../../shared/ds';
 import { downloadCsv } from '../../../shared/format/csv';
 import { ymd } from '../../../shared/format/dates';
 import { useToast } from '../../../shared/state/toast';
 import { useEscape } from '../../../shared/ui/useEscape';
 import { onboardingQuery } from '../../onboarding';
 import { AddRowDialog } from './AddRowDialog';
+import { AutoSettingsDialog } from './AutoSettingsDialog';
 import { ImportDialog } from './ImportDialog';
 import { MoreMenu, type MenuItem } from './MoreMenu';
 import { PlanSummary } from './PlanSummary';
@@ -54,6 +55,7 @@ export function DetailPlan({ epic, v, people, checked = true }: {
   const name = usePersonName(people);
   const [adding, setAdding] = useState<'function' | 'task' | null>(null);
   const [clearing, setClearing] = useState(false);
+  const [settings, setSettings] = useState(false);
   const [imported, setImported] = useState<{ file: string; lines: ImportLine[] } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const preview = useImportPreview(epic);
@@ -144,9 +146,11 @@ export function DetailPlan({ epic, v, people, checked = true }: {
             {auto.isPending ? 'Allocating…' : 'Auto allocate'}
           </Button>
         )}
+        {admin && shown.length > 0 && <IconButton icon="sliders-horizontal" label="Auto allocate settings" appearance="secondary" size="sm" onClick={() => setSettings(true)} />}
       </div>
       {!v.days.length && <div className="card" style={{ padding: 16, color: 'var(--text-muted)' }}>Nothing is planned yet: type hours in a day, or Auto allocate.</div>}
       <PlanMatrix key={epic} epic={epic} v={v} people={people} admin={admin} assign={assign} swap={swap} />
+ {settings && <AutoSettingsDialog epic={epic} close={() => setSettings(false)} />}
       <input ref={fileInput} type="file" accept=".xlsx,.csv" aria-label="Import file" hidden onChange={onFile} />
       {imported && <ImportDialog epic={epic} file={imported.file} lines={imported.lines} name={label} close={() => setImported(null)} />}
       {adding && <AddRowDialog epic={epic} kind={adding} tasks={v.tasks} close={() => setAdding(null)} />}

@@ -41,6 +41,29 @@ class DetailSchedulerTest {
     }
 
     @Test
+    void aTaskCapLeavesTheDayShortRatherThanAddAnotherTask() { // one Create a day: the second waits for Tuesday, Monday keeps 4h of 6h
+        DetailScheduler.Limits one = new DetailScheduler.Limits(Map.of(DetailScheduler.Group.CREATE, 1));
+        Chain c1 = new Chain(MON, List.of(new Step("c1", "ITA", StepKind.CREATE, "an", 4, null)));
+        Chain c2 = new Chain(MON, List.of(new Step("c2", "ITA", StepKind.CREATE, "an", 4, null)));
+        Result r = DetailScheduler.schedule("E", List.of(c1, c2), Map.of(), new DetailScheduler.Tasks(), DetailScheduler.hours("E", A, CAL), CAL, 8,
+                StepWeights.DaySplit.DEFAULT, one);
+        assertThat(spans(r)).containsExactly("2026-10-05/2026-10-05", "2026-10-06/2026-10-06");
+        assertThat(r.ledger().get("an")).containsEntry("2026-10-05", 4.0).containsEntry("2026-10-06", 4.0);
+        assertThat(r.tasks().on("an", "2026-10-05", DetailScheduler.Group.CREATE)).containsExactly("c1");
+    }
+
+    @Test
+    void aJmReviewWaitsForADayTheJmHasRoomOn() { // the JM has a JM Review on Monday already, with one a day at most
+        DetailScheduler.Tasks given = new DetailScheduler.Tasks();
+        given.add("tanaka", MON, DetailScheduler.Group.JM_REVIEW, "other");
+        Chain c = new Chain(MON, List.of(new Step("j", "ITA", StepKind.JM_REVIEW, "tanaka", 2, null)));
+        Result r = DetailScheduler.schedule("E", List.of(c), Map.of(), given, DetailScheduler.hours("E", A, CAL), CAL, 8, StepWeights.DaySplit.DEFAULT,
+                new DetailScheduler.Limits(Map.of(DetailScheduler.Group.JM_REVIEW, 1)));
+        assertThat(spans(r)).containsExactly("2026-10-06/2026-10-06");
+        assertThat(given.on("tanaka", "2026-10-06", DetailScheduler.Group.JM_REVIEW)).isEmpty(); // the tasks given are never changed
+    }
+
+    @Test
     void weekendsAreSkipped() {
         Chain c = new Chain("2026-10-09", List.of(new Step("t", "ITA", null, "an", 10, null)));
         assertThat(spans(run(Map.of(), c))).containsExactly("2026-10-09/2026-10-12");

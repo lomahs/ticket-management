@@ -7,6 +7,7 @@ import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
 
+import tracker.domain.AutoAllocSettings;
 import tracker.domain.DraftAnken;
 import tracker.domain.Naming;
 import tracker.domain.StepKind;
@@ -34,6 +35,8 @@ public class TrackerSettings {
     public StepWeights stepWeights = StepWeights.defaults();
     /** Per tracked epic: its own Phases & Tasks and name rules. {@link #structure} and {@link #nameRules} are the default for new anken. */
     public Map<String, AnkenSettings> anken = new LinkedHashMap<>();
+    /** Epic (or draft anken) → its Auto allocate settings; missing: {@link AutoAllocSettings#DEFAULT}. */
+    public Map<String, AutoAllocSettings> autoAllocation = new LinkedHashMap<>();
 
     /** The Phases & Tasks and the name rules of one anken. */
     public static class AnkenSettings {
@@ -66,6 +69,11 @@ public class TrackerSettings {
     public NameRules nameRulesOf(@Nullable String epic) {
         AnkenSettings a = epic == null || epic.isBlank() || DraftAnken.isKey(epic) ? null : anken.get(epic);
         return a == null ? nameRules : a.nameRules;
+    }
+
+    public AutoAllocSettings autoAllocationOf(String epic) {
+        AutoAllocSettings a = autoAllocation.get(epic);
+        return a == null ? AutoAllocSettings.DEFAULT : a;
     }
 
     /** The step weights of an epic; the default when the epic is null, blank or has none of its own. */

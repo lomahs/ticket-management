@@ -43,6 +43,7 @@ import tracker.application.AppError.Invalid;
 import tracker.application.service.DetailPlanImportService;
 import tracker.application.service.DetailPlanImportService.ImportLine;
 import tracker.application.service.DetailPlanImportService.ImportLineIn;
+import tracker.application.service.AutoAllocSettingsService;
 import tracker.application.service.DetailPlanService;
 import tracker.application.service.DetailPlanService.DetailPlanView;
 import tracker.application.service.DetailPlanService.DraftIn;
@@ -63,6 +64,7 @@ import tracker.application.service.ScopeService;
 import tracker.application.service.TicketService.BatchPreview;
 import tracker.application.service.TicketService.BatchResult;
 import tracker.domain.AnkenScope;
+import tracker.domain.AutoAllocSettings;
 import tracker.domain.EstimationRow;
 import tracker.domain.Feature;
 import tracker.domain.Level;
@@ -78,9 +80,11 @@ public class DetailPlanningApi {
     private final DetailPlanService detail;
     private final DetailPlanImportService detailImport;
     private final ScopeService scopes;
+    private final AutoAllocSettingsService autoSettings;
 
     public DetailPlanningApi(EstimationService estimation, MasterScheduleService schedule, DetailPlanService detail,
-                             DetailPlanImportService detailImport, ScopeService scopes) {
+                             DetailPlanImportService detailImport, ScopeService scopes, AutoAllocSettingsService autoSettings) {
+        this.autoSettings = autoSettings;
         this.estimation = estimation;
         this.schedule = schedule;
         this.detail = detail;
@@ -289,6 +293,33 @@ public class DetailPlanningApi {
     @PostMapping("/{epic}/detail/rows")
     public DetailPlanView addDetailRow(@PathVariable("epic") String epic, @RequestBody @Valid NewRowBody body, Viewer viewer) {
         return detail.addRow(epicScope(viewer, epic), epic, new NewRowIn(body.taskKey(), body.functionName(), body.steps(), body.effortH()));
+    }
+
+    @Requires(feature = Feature.PLANNING, level = Level.READ)
+    @GetMapping("/{epic}/detail/auto-settings")
+    public AutoAllocSettings autoAllocSettings(@PathVariable("epic") String epic, Viewer viewer) {
+        epicScope(viewer, epic);
+        return autoSettings.get(epic);
+    }
+
+    /**
+     * @param phaseStart   phase → yyyy-MM-dd; an empty or missing phase starts at the master schedule's Start
+     * @param maxTasks     group (create, balr, jmr, fix) → 1 or more; empty: no cap
+     * @param underEffortH null: 2 hours
+     */
+    public record AutoAllocSettingsBody(@Nullable Map<String, @Nullable String> phaseStart, @Nullable @PositiveOrZero Double maxEffortBa,
+                                        @Nullable @PositiveOrZero Double maxEffortBal, @Nullable Map<String, @Nullable Integer> maxTasks,
+                                        @Nullable @PositiveOrZero Double underEffortH) {
+    }
+
+    /** Saves the Auto allocate settings of the anken (docs/auto-allocation.md). */
+    @Open(Rule.ADMIN)
+    @PutMapping("/{epic}/detail/auto-settings")
+    public AutoAllocSettings saveAutoAllocSettings(@PathVariable("epic") String epic, @RequestBody @Valid AutoAllocSettingsBody body,
+                                                   Viewer viewer) {
+        epicScope(viewer, epic);
+        return autoSettings.save(epic, body.phaseStart() == null ? Map.of() : body.phaseStart(), body.maxEffortBa(), body.maxEffortBal(),
+                body.maxTasks() == null ? Map.of() : body.maxTasks(), body.underEffortH());
     }
 
     /** Fills the empty BA / BAL / JM slots (docs/auto-allocation.md); returns the plan. */

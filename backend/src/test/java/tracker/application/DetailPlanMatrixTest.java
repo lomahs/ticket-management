@@ -1,5 +1,11 @@
 package tracker.application;
 
+import tracker.application.AppError.Invalid;
+import tracker.application.service.DetailPlanService.DayItem;
+import tracker.application.service.DetailPlanService.DayLoad;
+import tracker.domain.DetailScheduler;
+import tracker.domain.AutoAllocSettings;
+import tracker.application.service.AutoAllocSettingsService;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
@@ -718,8 +724,52 @@ class DetailPlanMatrixTest {
         List<MatrixLine> lines = v.lines().stream().filter(l -> Objects.equals(l.rowId(), login)).toList();
         assertThat(lines).hasSize(5).allMatch(l -> !l.outOfOrder()).allMatch(l -> Math.abs(l.notYetH()) < 0.01)
                 .allMatch(l -> l.cells().stream().allMatch(DayHours::auto));
-        assertThat(line(v, login + ":create").end()).isLessThanOrEqualTo(line(v, login + ":balr").start());
+        // a step starts once the one before it is done: never on its last day
+        List<String> steps = List.of("create", "balr", "fixb", "jmr", "fixj");
+        for (int k = 1; k < steps.size(); k++) {
+            assertThat(line(v, login + ":" + steps.get(k)).start()).as(steps.get(k)).isGreaterThan(line(v, login + ":" + steps.get(k - 1)).end());
+        }
         assertThat(line(v, login + ":create").start()).isGreaterThanOrEqualTo("2026-10-12"); // the phase's master Start
+    }
+
+    @Test
+    void autoAllocateSettingsMoveThePhaseStartAndCapTheTasksOfADay(@Autowired AutoAllocSettingsService autoSettings) {
+        List<EstimationRow> rows = staffed();
+        autoSettings.save(EPIC, Map.of(rows.get(0).phase(), "2026-10-19"), 8.0, null, Map.of("create", 1), 2.0);
+        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        List<MatrixLine> phaseLines = v.lines().stream().filter(l -> l.rowId() != null && l.phase().equals(rows.get(0).phase())).toList();
+        assertThat(phaseLines).isNotEmpty().allMatch(l -> l.start() == null || l.start().compareTo("2026-10-19") >= 0);
+        // one Create (or ticket) of the plan a day at most for each member (the plan Jira had already is not Auto allocate's)
+        for (DayLoad d : v.days()) {
+            assertThat(d.items().stream().filter(i -> !i.other() && i.key() == null && i.hours() > 0 && (i.step() == null || i.step().equals("create")))
+                    .map(DayItem::title).distinct().count()).as(d.memberId() + " " + d.date()).isLessThanOrEqualTo(1);
+        }
+    }
+
+    @Test
+    void aDayLeftShortByATaskCapIsMarkedUnderEffort() {
+        DetailScheduler.Limits one = new DetailScheduler.Limits(Map.of(DetailScheduler.Group.CREATE, 1));
+        List<DayItem> create = List.of(new DayItem(null, "Login – Create", null, null, "create", 5, false));
+        assertThat(DetailPlanService.underEffort(create, one, 5, 8, 2)).isTrue(); // 3h short, its one Create taken
+        assertThat(DetailPlanService.underEffort(create, one, 6.5, 8, 2)).isFalse(); // within the 2h margin
+        assertThat(DetailPlanService.underEffort(create, DetailScheduler.Limits.NONE, 5, 8, 2)).isFalse(); // no cap
+        List<DayItem> review = List.of(new DayItem(null, "Login – BAL Review", null, null, "balr", 2, false));
+        assertThat(DetailPlanService.underEffort(review, one, 2, 8, 2)).isFalse(); // the Create cap is not what left it short
+    }
+
+    @Test
+    void autoAllocateSettingsAreCheckedAndSavedWhole(@Autowired AutoAllocSettingsService autoSettings) {
+        assertThat(autoSettings.get(EPIC)).isEqualTo(AutoAllocSettings.DEFAULT);
+        assertThatThrownBy(() -> autoSettings.save(EPIC, Map.of("ITA", "19/10"), null, null, Map.of(), null)).isInstanceOf(Invalid.class);
+        assertThatThrownBy(() -> autoSettings.save(EPIC, Map.of(), null, null, Map.of("fix", 0), null)).isInstanceOf(Invalid.class);
+        assertThatThrownBy(() -> autoSettings.save(EPIC, Map.of(), null, null, Map.of("other", 1), null)).isInstanceOf(Invalid.class);
+        Map<String, String> starts = new java.util.HashMap<>();
+        starts.put("ITA", "2026-10-19");
+        starts.put("ITB", "");
+        AutoAllocSettings a = autoSettings.save(EPIC, starts, 7.0, 6.0, Map.of("create", 2, "fix", 3), null);
+        assertThat(a.phaseStart()).containsOnly(Map.entry("ITA", "2026-10-19"));
+        assertThat(a.underEffortH()).isEqualTo(2);
+        assertThat(autoSettings.get(EPIC)).isEqualTo(a);
     }
 
     @Test

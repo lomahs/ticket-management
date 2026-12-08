@@ -996,6 +996,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/planning/{epic}/detail/auto-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["autoAllocSettings"];
+        put: operations["saveAutoAllocSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/planning/{epic}/detail/cells": {
         parameters: {
             query?: never;
@@ -1878,6 +1894,34 @@ export interface components {
             demo_users: string[];
             mode: string;
         };
+        AutoAllocSettings: {
+            /** Format: double */
+            max_effort_ba: number | null;
+            /** Format: double */
+            max_effort_bal: number | null;
+            max_tasks: {
+                [key: string]: number;
+            };
+            phase_start: {
+                [key: string]: string;
+            };
+            /** Format: double */
+            under_effort_h: number;
+        };
+        AutoAllocSettingsBody: {
+            /** Format: double */
+            max_effort_ba?: number | null;
+            /** Format: double */
+            max_effort_bal?: number | null;
+            max_tasks?: {
+                [key: string]: number | null;
+            } | null;
+            phase_start?: {
+                [key: string]: string | null;
+            } | null;
+            /** Format: double */
+            under_effort_h?: number | null;
+        };
         BacklogGroup: {
             current: boolean;
             items: components["schemas"]["TaskCard"][];
@@ -2245,6 +2289,7 @@ export interface components {
             other_h: number;
             /** Format: double */
             planned_h: number;
+            under_effort: boolean;
         };
         DayOverrun: {
             /** Format: double */
@@ -5333,6 +5378,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DetailPlanView"];
+                };
+            };
+        };
+    };
+    autoAllocSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoAllocSettings"];
+                };
+            };
+        };
+    };
+    saveAutoAllocSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoAllocSettingsBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoAllocSettings"];
                 };
             };
         };

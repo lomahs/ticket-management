@@ -2285,6 +2285,66 @@
         "tags" : [ "detail-planning-api" ]
       }
     },
+    "/api/v1/planning/{epic}/detail/auto-settings" : {
+      "get" : {
+        "operationId" : "autoAllocSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AutoAllocSettings"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "detail-planning-api" ]
+      },
+      "put" : {
+        "operationId" : "saveAutoAllocSettings",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AutoAllocSettingsBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AutoAllocSettings"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "detail-planning-api" ]
+      }
+    },
     "/api/v1/planning/{epic}/detail/cells" : {
       "put" : {
         "operationId" : "saveDetailCells",
@@ -4543,6 +4603,67 @@
         },
         "required" : [ "demo_password", "demo_users", "mode" ]
       },
+      "AutoAllocSettings" : {
+        "type" : "object",
+        "properties" : {
+          "max_effort_ba" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "max_effort_bal" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "max_tasks" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          },
+          "phase_start" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          },
+          "under_effort_h" : {
+            "type" : "number",
+            "format" : "double"
+          }
+        },
+        "required" : [ "max_effort_ba", "max_effort_bal", "max_tasks", "phase_start", "under_effort_h" ]
+      },
+      "AutoAllocSettingsBody" : {
+        "type" : "object",
+        "properties" : {
+          "max_effort_ba" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "max_effort_bal" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "max_tasks" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : {
+              "type" : [ "integer", "null" ],
+              "format" : "int32"
+            }
+          },
+          "phase_start" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : {
+              "type" : [ "string", "null" ]
+            }
+          },
+          "under_effort_h" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          }
+        }
+      },
       "BacklogGroup" : {
         "type" : "object",
         "properties" : {
@@ -5659,9 +5780,12 @@
           "planned_h" : {
             "type" : "number",
             "format" : "double"
+          },
+          "under_effort" : {
+            "type" : "boolean"
           }
         },
-        "required" : [ "allocated_h", "date", "items", "member_id", "off", "other_h", "planned_h" ]
+        "required" : [ "allocated_h", "date", "items", "member_id", "off", "other_h", "planned_h", "under_effort" ]
       },
       "DayOverrun" : {
         "type" : "object",

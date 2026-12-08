@@ -225,3 +225,24 @@ export function useApplyImport(epic: string) {
     },
   });
 }
+
+export type AutoAllocSettings = Schemas['AutoAllocSettings'];
+export type AutoAllocSettingsIn = Schemas['AutoAllocSettingsBody'];
+
+/** How Auto allocate fills this anken: each phase's start, the max effort and tasks of a day, the under-effort margin. */
+export const autoSettingsQuery = (epic: string) => ({
+  queryKey: ['planning', 'detail', epic, 'auto-settings'] as const,
+  queryFn: () => unwrap(http.GET('/api/v1/planning/{epic}/detail/auto-settings', { params: { path: { epic } } })),
+});
+
+/** Saves the Auto allocate settings whole; the plan's day marks follow them, so it is read again. */
+export function useSaveAutoSettings(epic: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: AutoAllocSettingsIn) => unwrap(http.PUT('/api/v1/planning/{epic}/detail/auto-settings', { params: { path: { epic } }, body })),
+    onSuccess: (v) => {
+      qc.setQueryData(autoSettingsQuery(epic).queryKey, v);
+      void qc.invalidateQueries({ queryKey: detailPlanQuery(epic).queryKey, exact: true });
+    },
+  });
+}

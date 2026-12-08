@@ -372,6 +372,8 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .pm-sw.over { background: var(--hl-amber); box-shadow: inset 0 0 0 1px var(--hl-amber-fg); }
 .pm-sw.full { background: var(--hl-ok); box-shadow: inset 0 0 0 1px var(--hl-ok-fg); }
 .pm-sw.off { background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.pm-sw.under { outline: 1.5px dashed var(--hl-amber-fg); outline-offset: -2px; }
+.pm-table td.pm-cell.pm-under { outline: 1.5px dashed var(--hl-amber-fg); outline-offset: -3px; color: var(--hl-amber-fg); }
 .pm-legend svg { color: var(--hl-amber-fg); }
 /* the warning icon sits in the corner, so the hours keep the whole cell (10.00 fits) */
 .pm-eff .pm-cell > svg { position: absolute; top: 1px; right: 1px; }

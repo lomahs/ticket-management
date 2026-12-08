@@ -13,7 +13,6 @@ import org.jspecify.annotations.Nullable;
 
 import tracker.application.service.DetailPlanService.DayHours;
 import tracker.application.service.DetailPlanService.MatrixLine;
-import tracker.domain.Allocations;
 import tracker.domain.Dates;
 import tracker.domain.DetailScheduler;
 import tracker.domain.DetailScheduler.Placed;
@@ -44,12 +43,17 @@ final class MatrixFill {
      * Ref → day → hours Auto allocate adds; nothing for a line with Not yet <= 0, a removed line or a Closed sub-task.
      * <ul>
      * <li>The unpushed rows first, in row order, then their steps in step order: each step not removed with Not yet is placed
-     * on its own, for its Not yet, from the latest of its phase's master Start, {@code today} and the last day (its cells and
-     * what was placed) of every earlier step of its row.</li>
+     * on its own, for its Not yet, from the latest of its phase's start ({@code phaseStart}, else the master Start),
+     * {@code today} and the day after the last day (its cells and what was placed) of every earlier step of its row: a step
+     * starts once the one before it is done.</li>
      * <li>Then each sub-task in Jira, function by function in step order, for its Not yet by {@code jiraShares}: from the
-     * latest of {@code today}, its last cell and the last day from today on (cells and what was placed) of every earlier
-     * step of its function. A sub-task its people cannot take ({@link RuleError}) is left out and keeps its Not yet.</li>
+     * latest of {@code today}, its last cell and the day after the last day from today on (cells and what was placed) of every
+     * earlier step of its function. A sub-task its people cannot take ({@link RuleError}) is left out and keeps its Not yet.</li>
      * </ul>
+     *
+     * @param hours      the hours a member may be given on a day (Auto allocate's max effort, else the allocation)
+     * @param limits     the most tasks a member takes a day per group
+     * @param phaseStart phase → the day Auto allocate starts it, in place of the master schedule's Start
      *
      * @param jiraShares issue key → who carries a sub-task's hours from today on (a pending PIC included)
      * @param jiraChains issue key → the function it is a step of ("fn:&lt;id&gt;"), else its own key
@@ -60,13 +64,21 @@ final class MatrixFill {
     static Map<String, Map<String, Double>> fill(String epic, List<MatrixLine> lines, List<EstimationRow> rows,
                                                  Map<Long, List<PlanRows.RowStep>> stepsOf, Map<String, PhaseRow> phases,
                                                  Map<String, List<Effort.PlanShare>> jiraShares, Map<String, String> jiraChains,
-                                                 Map<String, Set<String>> typed, List<DetailScheduler.Part> parts, Allocations a, WorkCalendar cal, String today,
+                                                 Map<String, Set<String>> typed, List<DetailScheduler.Part> parts, DetailScheduler.Hours hours,
+                                                 DetailScheduler.Limits limits, Map<String, String> phaseStart, WorkCalendar cal, String today,
                                                  double jmHoursPerDay, StepWeights w) {
         Map<String, MatrixLine> lineOf = new HashMap<>();
         lines.forEach(l -> lineOf.put(l.ref(), l));
         Map<String, Map<String, Double>> ledger = new HashMap<>();
-        parts.forEach(p -> ledger.computeIfAbsent(p.memberId(), k -> new TreeMap<>()).merge(p.date(), p.hours(), Numbers::sum));
-        Run run = new Run(epic, ledger, a, cal, jmHoursPerDay, w.daySplit());
+        DetailScheduler.Tasks tasks = new DetailScheduler.Tasks();
+        parts.forEach(p -> {
+            ledger.computeIfAbsent(p.memberId(), k -> new TreeMap<>()).merge(p.date(), p.hours(), Numbers::sum);
+            MatrixLine l = lineOf.get(p.ref());
+            if (p.hours() > 0) {
+                tasks.add(p.memberId(), p.date(), DetailScheduler.Group.of(l == null || l.step() == null ? null : StepKind.of(l.step())), p.ref());
+            }
+        });
+        Run run = new Run(epic, ledger, tasks, hours, limits, cal, jmHoursPerDay, w.daySplit());
 
         for (EstimationRow r : rows) {
             PhaseRow phase = phases.get(r.phase());
@@ -78,7 +90,8 @@ final class MatrixFill {
                 }
                 String end = l.end();
                 if (l.planNotYetH() > EPS) {
-                    String earliest = from(today, phase == null ? null : phase.start(), before);
+                    String start = phaseStart.getOrDefault(r.phase(), phase == null ? null : phase.start());
+                    String earliest = from(today, start, after(before));
                     DetailScheduler.Chain c = PlanRows.chain(r.phase(), List.of(new PlanRows.RowStep(st.kind(), st.ref(), l.planNotYetH(), null)),
                             r.baId(), r.balId(), r.jmId(), w, earliest);
                     if (c != null) {
@@ -121,7 +134,7 @@ final class MatrixFill {
                 }
                 DetailScheduler.Step step = left > EPS ? jiraStep(l, left, jiraShares) : null;
                 if (step != null) {
-                    String earliest = from(today, l.end(), before);
+                    String earliest = from(today, l.end(), after(before));
                     try {
                         end = latest(end, run.place(new DetailScheduler.Chain(earliest, List.of(step))));
                     } catch (RuleError e) { // its people have no hours for it: it keeps its Not yet
@@ -200,20 +213,25 @@ final class MatrixFill {
         return l.step() == null ? 0 : StepKind.of(l.step()).ordinal();
     }
 
-    /** One step placed at a time, each in the hours the ones before it left. */
+    /** One step placed at a time, each in the hours and the task room the ones before it left. */
     private static final class Run {
         final String epic;
         Map<String, Map<String, Double>> ledger;
-        final Allocations a;
+        DetailScheduler.Tasks tasks;
+        final DetailScheduler.Hours hours;
+        final DetailScheduler.Limits limits;
         final WorkCalendar cal;
         final double jmHoursPerDay;
         final StepWeights.DaySplit split;
         final Map<String, Map<String, Double>> out = new TreeMap<>();
 
-        Run(String epic, Map<String, Map<String, Double>> ledger, Allocations a, WorkCalendar cal, double jmHoursPerDay, StepWeights.DaySplit split) {
+        Run(String epic, Map<String, Map<String, Double>> ledger, DetailScheduler.Tasks tasks, DetailScheduler.Hours hours,
+            DetailScheduler.Limits limits, WorkCalendar cal, double jmHoursPerDay, StepWeights.DaySplit split) {
             this.epic = epic;
             this.ledger = ledger;
-            this.a = a;
+            this.tasks = tasks;
+            this.hours = hours;
+            this.limits = limits;
             this.cal = cal;
             this.jmHoursPerDay = jmHoursPerDay;
             this.split = split;
@@ -224,8 +242,9 @@ final class MatrixFill {
          * (null when nothing was placed). On {@link RuleError} nothing changes.
          */
         @Nullable String place(DetailScheduler.Chain c) {
-            DetailScheduler.Result res = DetailScheduler.schedule(epic, List.of(c), ledger, a, cal, jmHoursPerDay, split);
+            DetailScheduler.Result res = DetailScheduler.schedule(epic, List.of(c), ledger, tasks, hours, cal, jmHoursPerDay, split, limits);
             ledger = res.ledger();
+            tasks = res.tasks();
             res.parts().forEach(p -> out.computeIfAbsent(p.ref(), k -> new TreeMap<>()).merge(p.date(), p.hours(), Numbers::sum));
             String end = null;
             for (Placed p : res.placed()) {
@@ -276,6 +295,11 @@ final class MatrixFill {
     /** The latest of {@code today} and the days given. */
     private static String from(String today, @Nullable String a, @Nullable String b) {
         return Dates.max(today, Dates.max(a == null ? today : a, b == null ? today : b));
+    }
+
+    /** The day after {@code day}: the next step starts once the one before it is done. */
+    private static @Nullable String after(@Nullable String day) {
+        return day == null ? null : Dates.addDays(day, 1);
     }
 
     private static @Nullable String latest(@Nullable String a, @Nullable String b) {

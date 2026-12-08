@@ -3,6 +3,7 @@ package tracker.application.service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -41,6 +42,7 @@ import tracker.domain.Allocations;
 import tracker.domain.AutoAllocator;
 import tracker.domain.Anken;
 import tracker.domain.AnkenScope;
+import tracker.domain.AutoAllocSettings;
 import tracker.domain.Baseline;
 import tracker.domain.AutoPicks;
 import tracker.domain.Capacity;
@@ -212,9 +214,11 @@ public class DetailPlanService {
      * @param off        why the member does not work that day (weekend, holiday, leave); null on a working day
      * @param otherH     hours planned on the other anken the member works on
      * @param items      what makes up {@code plannedH} and {@code otherH}
+     * @param underEffort a group of the member's tasks that day is at its Auto allocate cap, and {@code plannedH} is at least the
+     *                    under-effort margin below the hours the member may be given that day (Auto allocate settings)
      */
     public record DayLoad(String memberId, String date, double plannedH, double allocatedH, @Nullable String off, double otherH,
-                          List<DayItem> items) {
+                          List<DayItem> items, boolean underEffort) {
     }
 
     /**
@@ -519,11 +523,11 @@ public class DetailPlanService {
         if (saved.isEmpty()) {
             throw new Invalid("Save a master schedule first", "plan");
         }
+        AutoAllocSettings auto = ctx.settings.autoAllocationOf(epic);
         Map<String, AutoAllocator.Phase> phases = new LinkedHashMap<>();
-        phases(saved.getLast()).forEach((name, p) -> phases.put(name,
-                new AutoAllocator.Phase(p.start(), p.end(), p.memberIds().stream().filter(id -> ctx.isMember(epic, id)).toList())));
-        Map<String, Role> roles = new HashMap<>();
-        ctx.members.values().stream().filter(m -> m.role() != null).forEach(m -> roles.put(m.id(), m.role()));
+        phases(saved.getLast()).forEach((name, p) -> phases.put(name, new AutoAllocator.Phase(auto.phaseStart().getOrDefault(name, p.start()),
+                p.end(), p.memberIds().stream().filter(id -> ctx.isMember(epic, id)).toList())));
+        Map<String, Role> roles = roles(ctx);
         Allocations a = allocations.counted(scope).allocations();
         StepWeights w = ctx.settings.stepWeightsOf(epic);
         List<StepEdit> edits = estimation.stepEdits(epic);
@@ -534,7 +538,8 @@ public class DetailPlanService {
                 open.stream().map(r -> new AutoAllocator.Row(r.id(), r.phase(), r.steps(), r.effortH(), r.baId(), r.balId(), r.jmId(),
                         links.open(PlanRows.steps(r.id(), r.steps(), r.effortH(), edits, w)))).toList(),
                 phases, roles, loads(ctx, epic, Set.of()), givenBefore(ctx, epic, Set.of()),
-                AutoAllocator.cached(DetailScheduler.hours(epic, a, ctx.cal)), ctx.cal, w, ctx.settings.workingHours.hoursPerDay());
+                AutoAllocator.cached(auto.hours(DetailScheduler.hours(epic, a, ctx.cal), roles, ctx.cal)), ctx.cal, w,
+                ctx.settings.workingHours.hoursPerDay());
         List<RowAssign> assigns;
         try {
             assigns = AutoAllocator.allocate(in).stream().map(p -> new RowAssign(p.rowId(), p.baId(), p.balId(), p.jmId())).toList();
@@ -606,12 +611,21 @@ public class DetailPlanService {
         cells.jiraCells(epic).forEach((key, cs) -> cs.stream().filter(x -> !x.auto()).forEach(x -> typed.computeIfAbsent(key, k -> new HashSet<>()).add(x.day())));
         Map<String, Map<String, Double>> added;
         try {
-            added = MatrixFill.fill(epic, lines, c.rows(), c.stepsOf(), phases(c.schedule()), jiraShares, jiraChains, typed, c.parts(), a,
+            AutoAllocSettings auto = ctx.settings.autoAllocationOf(epic);
+            added = MatrixFill.fill(epic, lines, c.rows(), c.stepsOf(), phases(c.schedule()), jiraShares, jiraChains, typed, c.parts(),
+                    auto.hours(DetailScheduler.hours(epic, a, ctx.cal), roles(ctx), ctx.cal), auto.limits(), auto.phaseStart(),
                     ctx.cal, ctx.today, ctx.settings.workingHours.hoursPerDay(), c.weights());
         } catch (RuleError e) {
             throw new Invalid(e.getMessage(), "plan");
         }
         save(epic, ctx.today, lineOf, added);
+    }
+
+    /** Member → role, for the members that have one. */
+    private static Map<String, Role> roles(TrackerContext ctx) {
+        Map<String, Role> roles = new HashMap<>();
+        ctx.members.values().stream().filter(m -> m.role() != null).forEach(m -> roles.put(m.id(), m.role()));
+        return roles;
     }
 
     /** Writes what Auto allocate adds: on a day with a cell, the sum, which keeps whether it was typed; else a filled cell. */
@@ -893,6 +907,9 @@ public class DetailPlanService {
             }
         }
         Capacity.Plan other = Capacity.dailyPlan(elsewhere, all.cal);
+        AutoAllocSettings auto = ctx.settings.autoAllocationOf(epic);
+        DetailScheduler.Limits limits = auto.limits();
+        DetailScheduler.Hours may = auto.hours(DetailScheduler.hours(epic, a, ctx.cal), roles(ctx), ctx.cal);
         List<DayLoad> out = new ArrayList<>();
         for (String m : new TreeSet<>(ledger.keySet())) {
             Map<String, Double> day = ledger.get(m);
@@ -910,11 +927,28 @@ public class DetailPlanService {
                 byEpic.forEach((e, h) -> items.add(new DayItem(ctx.anken(e).isPresent() ? e : null, all.anken(e).map(Anken::title).orElse(e),
                         null, null, null, Numbers.round(h, 2), true)));
                 String off = ctx.cal.off(d, m);
-                out.add(new DayLoad(m, d, Numbers.round(day.getOrDefault(d, 0.0), 2), Objects.requireNonNullElse(a.hoursOn(m, epic, d), 0.0),
-                        Text.hasText(off) ? off : null, Numbers.round(byEpic.values().stream().mapToDouble(Double::doubleValue).sum(), 2), items));
+                double planned = Numbers.round(day.getOrDefault(d, 0.0), 2);
+                out.add(new DayLoad(m, d, planned, Objects.requireNonNullElse(a.hoursOn(m, epic, d), 0.0),
+                        Text.hasText(off) ? off : null, Numbers.round(byEpic.values().stream().mapToDouble(Double::doubleValue).sum(), 2), items,
+                        underEffort(items, limits, planned, may.on(m, d), auto.underEffortH())));
             }
         }
         return out;
+    }
+
+    /** A day left short by a task cap: some group of its tasks is at its cap, and the plan is the margin or more below what it may hold. */
+    public static boolean underEffort(List<DayItem> items, DetailScheduler.Limits limits, double plannedH, double mayH, double marginH) {
+        if (limits.maxTasks().isEmpty() || mayH <= 0 || plannedH > mayH - marginH + 1e-9) {
+            return false;
+        }
+        Map<DetailScheduler.Group, Set<String>> tasks = new EnumMap<>(DetailScheduler.Group.class);
+        for (DayItem i : items) {
+            if (!i.other() && i.hours() > 0) {
+                tasks.computeIfAbsent(DetailScheduler.Group.of(i.step() == null ? null : StepKind.of(i.step())), k -> new HashSet<>())
+                        .add(i.key() != null ? i.key() : i.title());
+            }
+        }
+        return limits.maxTasks().entrySet().stream().anyMatch(e -> tasks.getOrDefault(e.getKey(), Set.of()).size() >= e.getValue());
     }
 
     /** Ref → the sub-task's Summary by Settings › Name rules, under the row's Task. */

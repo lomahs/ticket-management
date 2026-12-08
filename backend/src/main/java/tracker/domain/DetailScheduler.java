@@ -2,6 +2,7 @@ package tracker.domain;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -105,8 +106,78 @@ public final class DetailScheduler {
      * @param ledger  member → day → hours planned, the loads included
      * @param overDay the days this run placed hours on that end up above the allocation (loads alone are not the run's)
      * @param parts   where this run placed each step's hours, day by day
+     * @param tasks   member → day → group → the refs with hours that day, the given ones included
      */
-    public record Result(List<Placed> placed, Map<String, Map<String, Double>> ledger, List<DayOverrun> overDay, List<Part> parts) {
+    public record Result(List<Placed> placed, Map<String, Map<String, Double>> ledger, List<DayOverrun> overDay, List<Part> parts,
+                         Tasks tasks) {
+    }
+
+    /** What a task counts as for the most tasks a member takes a day (Auto allocate settings). */
+    public enum Group {
+        CREATE, BAL_REVIEW, JM_REVIEW, FIX;
+
+        /** A ticket counts as Create; both Fix comments as Fix comment. */
+        public static Group of(@Nullable StepKind kind) {
+            if (kind == null) {
+                return CREATE;
+            }
+            return switch (kind) {
+                case CREATE -> CREATE;
+                case BAL_REVIEW -> BAL_REVIEW;
+                case JM_REVIEW -> JM_REVIEW;
+                case FIX_BAL, FIX_JM -> FIX;
+            };
+        }
+    }
+
+    /** The most tasks a member takes a day, per group; a group missing has no cap. */
+    public record Limits(Map<Group, Integer> maxTasks) {
+        public static final Limits NONE = new Limits(Map.of());
+
+        public Limits {
+            maxTasks = Map.copyOf(maxTasks);
+        }
+
+        @Nullable Integer of(Group g) {
+            return maxTasks.get(g);
+        }
+
+        boolean any() {
+            return !maxTasks.isEmpty();
+        }
+    }
+
+    /** Member → day → group → the refs of the tasks with hours that day; a run works on a copy. */
+    public static final class Tasks {
+        private final Map<String, Map<String, Map<Group, Set<String>>>> byMember = new HashMap<>();
+
+        public Tasks() {
+        }
+
+        public Tasks copy() {
+            Tasks t = new Tasks();
+            byMember.forEach((m, days) -> days.forEach((d, groups) -> groups.forEach((g, refs) -> refs.forEach(ref -> t.add(m, d, g, ref)))));
+            return t;
+        }
+
+        public void add(String memberId, String day, Group g, String ref) {
+            byMember.computeIfAbsent(memberId, k -> new HashMap<>()).computeIfAbsent(day, k -> new EnumMap<>(Group.class))
+                    .computeIfAbsent(g, k -> new HashSet<>()).add(ref);
+        }
+
+        public Set<String> on(String memberId, String day, Group g) {
+            return byMember.getOrDefault(memberId, Map.of()).getOrDefault(day, Map.of()).getOrDefault(g, Set.of());
+        }
+
+        /** Whether {@code ref} may take hours of the member's day: it is there already, or its group is below its cap. */
+        boolean fits(String memberId, String day, Group g, String ref, Limits limits) {
+            Integer cap = limits.of(g);
+            if (cap == null) {
+                return true;
+            }
+            Set<String> refs = on(memberId, day, g);
+            return refs.contains(ref) || refs.size() < cap;
+        }
     }
 
     private static final double EPS = 1e-9;
@@ -145,6 +216,17 @@ public final class DetailScheduler {
 
     public static Result schedule(String epic, List<Chain> chains, Map<String, Map<String, Double>> loads, Hours hours, WorkCalendar cal,
                                   double jmHoursPerDay, StepWeights.DaySplit split) {
+        return schedule(epic, chains, loads, new Tasks(), hours, cal, jmHoursPerDay, split, Limits.NONE);
+    }
+
+    /**
+     * @param tasks  the tasks already on each member's days (the loads'), which count toward {@code limits}; never changed
+     * @param limits the most tasks a member takes a day per group: a task that would go over waits for a day with room, and the
+     *               member's day is left short rather than given another task
+     */
+    public static Result schedule(String epic, List<Chain> chains, Map<String, Map<String, Double>> loads, Tasks tasks, Hours hours,
+                                  WorkCalendar cal, double jmHoursPerDay, StepWeights.DaySplit split, Limits limits) {
+        Tasks ts = tasks.copy();
         // a member's days are copied the first time this run plans hours for them: the loads are never changed
         Map<String, Map<String, Double>> ledger = new HashMap<>(loads);
         Set<String> own = new HashSet<>();
@@ -163,12 +245,14 @@ public final class DetailScheduler {
                     placed.add(new Placed(st.ref(), st.phase(), st.kind(), st.who(), st.hours(), s, last, false));
                 }
                 for (Share sh : st.shares()) {
+                    int from = parts.size();
                     spread(st.ref(), sh, s, last, ledger, own, touched, parts, cal, hours);
+                    parts.subList(from, parts.size()).forEach(p -> ts.add(p.memberId(), p.date(), Group.of(st.kind()), st.ref()));
                     placed.add(new Placed(st.ref(), st.phase(), st.kind(), sh.memberId(), sh.hours(), s, last, true));
                 }
             }
         }
-        new Sim(epic, ledger, own, touched, placed, parts, hours, cal, jmHoursPerDay, split.fixShare()).run(chains);
+        new Sim(epic, ledger, own, touched, placed, parts, hours, cal, jmHoursPerDay, split.fixShare(), ts, limits).run(chains);
         List<DayOverrun> over = new ArrayList<>();
         touched.forEach((m, days) -> days.forEach(d -> {
             double h = ledger.get(m).get(d);
@@ -178,7 +262,7 @@ public final class DetailScheduler {
             }
         }));
         over.sort(Comparator.comparing(DayOverrun::memberId).thenComparing(DayOverrun::date));
-        return new Result(placed, ledger, over, parts);
+        return new Result(placed, ledger, over, parts, ts);
     }
 
     /** Which part of a member's day a share takes. */
@@ -243,6 +327,8 @@ public final class DetailScheduler {
         final double jmHoursPerDay;
         /** the Fix comments' share of a BA's day */
         final double fixShare;
+        final Tasks tasks;
+        final Limits limits;
         /** the chains with a step waiting for hours, in row order */
         final List<Run> runs = new ArrayList<>();
         /** member → the first of the days in a row they had work ready but no free hours */
@@ -250,7 +336,7 @@ public final class DetailScheduler {
         final Map<String, Integer> idle = new HashMap<>();
 
         Sim(String epic, Map<String, Map<String, Double>> ledger, Set<String> own, Map<String, Set<String>> touched, List<Placed> placed,
-            List<Part> parts, Hours hours, WorkCalendar cal, double jmHoursPerDay, double fixShare) {
+            List<Part> parts, Hours hours, WorkCalendar cal, double jmHoursPerDay, double fixShare, Tasks tasks, Limits limits) {
             this.epic = epic;
             this.ledger = ledger;
             this.own = own;
@@ -261,6 +347,8 @@ public final class DetailScheduler {
             this.cal = cal;
             this.jmHoursPerDay = jmHoursPerDay;
             this.fixShare = fixShare;
+            this.tasks = tasks;
+            this.limits = limits;
         }
 
         void run(List<Chain> chains) {
@@ -300,7 +388,7 @@ public final class DetailScheduler {
                 }
                 if (st.shares().isEmpty()) {
                     int days = Math.max(1, (int) Math.ceil(st.hours() / jmHoursPerDay - EPS));
-                    String[] span = cal.span(r.cursor, days, st.who());
+                    String[] span = jmSpan(r.cursor, days, st);
                     String start = st.fixedStart() != null ? st.fixedStart() : span[0];
                     String last = Dates.max(span[1], start);
                     placed.add(new Placed(st.ref(), st.phase(), st.kind(), st.who(), st.hours(), start, last, false));
@@ -319,6 +407,31 @@ public final class DetailScheduler {
                     return;
                 }
                 finish(r);
+            }
+        }
+
+        /**
+         * {@code days} working days of the step's person from {@code from} on, every one of them with room for one more task of the
+         * step's group; the step is a task on each of them.
+         */
+        private String[] jmSpan(String from, int days, Step st) {
+            Group g = Group.of(st.kind());
+            String start = cal.nextWork(from, st.who());
+            while (true) {
+                List<String> run = new ArrayList<>();
+                String d = start;
+                while (run.size() < days && tasks.fits(st.who(), d, g, st.ref(), limits)) {
+                    run.add(d);
+                    d = cal.nextWork(Dates.addDays(d, 1), st.who());
+                }
+                if (run.size() == days) {
+                    run.forEach(x -> tasks.add(st.who(), x, g, st.ref()));
+                    return new String[]{run.getFirst(), run.getLast()};
+                }
+                if (Dates.dayDiff(from, start) > 366) { // a cap of 0 tasks: no room ever
+                    throw new RuleError(st.who() + " has no room for " + st.ref() + " from " + from);
+                }
+                start = cal.nextWork(Dates.addDays(d, 1), st.who());
             }
         }
 
@@ -414,11 +527,17 @@ public final class DetailScheduler {
         private double give(List<Open> shares, double cap, String day) {
             double given = 0;
             for (Open o : shares) {
+                String m = o.share.memberId();
+                Step st = o.run.current();
+                Group g = Group.of(st.kind());
+                if (!tasks.fits(m, day, g, st.ref(), limits)) { // its group is full today: it waits, the day stays short
+                    continue;
+                }
                 double take = Math.min(o.left, Numbers.floorHours(cap - given));
                 if (take <= EPS) {
                     continue;
                 }
-                String m = o.share.memberId();
+                tasks.add(m, day, g, st.ref());
                 mine(m, ledger, own).merge(day, take, Numbers::sum);
                 touched.computeIfAbsent(m, k -> new TreeSet<>()).add(day);
                 parts.add(new Part(o.run.current().ref(), m, day, take));

@@ -67,6 +67,7 @@ export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, o
           <span><i className="pm-sw over" /><Icon name="triangle-alert" size={11} />Above the allocation</span>
           <span><i className="pm-sw full" />Allocation used</span>
           <span><i className="pm-sw off" />Day off</span>
+          <span><i className="pm-sw under" /><Icon name="arrow-down" size={11} />Under effort: task limit reached</span>
         </span>
       </div>
       <div className="pm-scroll pm-eff-scroll" ref={scroller} onScroll={onScroll} style={gutter ? { paddingRight: gutter } : undefined}>
@@ -100,15 +101,19 @@ export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, o
                     const empty = x.items.length === 0;
                     // above the allocation: an icon besides the red, and in words for a screen reader
                     const over = x.planned_h > (off ? 0 : x.allocated_h) + 1e-9;
+                    // left short by Auto allocate's most tasks a day: an outline and an icon, and in words
+                    const under = x.under_effort && !over;
                     const said = [`${name(m)} ${d}`, x.planned_h > 0 && `${f2(x.planned_h)}h planned`, over && 'above the allocation',
+                      under && 'under effort: task limit reached',
                       x.other_h > 0 && `${f2(x.other_h)}h on other anken`, x.off].filter(Boolean).join(', ');
                     return (
-                      <td key={d} tabIndex={empty ? undefined : 0} aria-label={said} className={`pm-cell${now}`}
+                      <td key={d} tabIndex={empty ? undefined : 0} aria-label={said} className={`pm-cell${now}${under ? ' pm-under' : ''}`}
                         onMouseEnter={(e) => setHover({ id, rect: e.currentTarget.getBoundingClientRect() })} onMouseLeave={() => setHover(null)}
                         onFocus={(e) => setHover({ id, rect: e.currentTarget.getBoundingClientRect() })} onBlur={() => setHover(null)}
-                        title={off ? x.off ?? undefined : undefined}
+                        title={off ? x.off ?? undefined : under ? 'Under effort: the most tasks of a day are reached (Auto allocate settings)' : undefined}
                         style={{ ...tone(x.planned_h, off ? 0 : x.allocated_h, off), cursor: empty ? undefined : 'default' }}>
                         {over && <Icon name="triangle-alert" size={10} />}
+                        {under && <Icon name="arrow-down" size={10} />}
                         {off && x.planned_h <= 0 && x.other_h <= 0 ? '' : x.planned_h > 0 ? f2(x.planned_h) : '–'}
                         {x.other_h > 0 && <span className="pm-eff-other" title={`${f2(x.other_h)}h on other anken`}>{`+${f2(x.other_h)}`}</span>}
                         {hover?.id === id && !empty && <DayTasks d={x} at={hover.rect} title={`${name(m)} · ${dm(d)}${x.off ? ` · ${x.off}` : ''}`} />}
