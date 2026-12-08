@@ -40,7 +40,7 @@ class SchedulingTest {
     void stepsFollowEachOtherWithWeightedEstimates() {
         List<Scheduling.PlannedStep> p = plan("an", 8, null);
         assertThat(p).extracting(Scheduling.PlannedStep::step).containsExactly(StepKind.values());
-        assertThat(p).extracting(Scheduling.PlannedStep::estimateH).containsExactly(8.0, 2.0, 2.5, 2.0, 1.5);
+        assertThat(p).extracting(Scheduling.PlannedStep::estimateH).containsExactly(8.0, 2.0, 2.4, 2.0, 1.6);
         assertThat(p).extracting(s -> s.start() + "/" + s.end()).containsExactly("2026-10-08/2026-10-09", "2026-10-10/2026-10-10",
                 "2026-10-12/2026-10-12", "2026-10-13/2026-10-13", "2026-10-14/2026-10-14");
         assertThat(p).allMatch(s -> s.note().equals("auto"));

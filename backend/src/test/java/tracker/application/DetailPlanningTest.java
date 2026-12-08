@@ -165,10 +165,10 @@ class DetailPlanningTest {
         assertThat(v.rows()).hasSize(3);
         assertThat(v.rows()).extracting(r -> r.phase() + "/" + r.subphase())
                 .containsExactly("ITA/ITA Create test case", "ITA/ITA Execute", "ITB/ITB Create test case");
-        // Login: Create 8 + 70 % of Fix BAL 2.5 and Fix JM 1.5, Run 16; Pay: Create 8 + 70 % of Fix BAL 2.5 (the reviews aside)
+        // Login: Create 8 + 70 % of Fix BAL 2.4 and Fix JM 1.6, Run 16; Pay: Create 8 + 70 % of Fix BAL 2.4 (the reviews aside)
         assertThat(v.phases()).extracting(PhaseEffort::phase).containsExactly("ITA", "ITB");
         assertThat(v.phases().get(0).totalEffortH()).isCloseTo(26.8, within(1e-9));
-        assertThat(v.phases().get(1).totalEffortH()).isCloseTo(9.75, within(1e-9));
+        assertThat(v.phases().get(1).totalEffortH()).isCloseTo(9.68, within(1e-9));
         assertThat(v.tasks()).extracting(t -> t.name()).contains("ITA Create test case", "ITA Execute");
     }
 
@@ -292,9 +292,9 @@ class DetailPlanningTest {
     void planLogin(long login) {
         plan(login + ":create", "2026-10-14", 8);
         plan(login + ":balr", "2026-10-15", 2);
-        plan(login + ":fixb", "2026-10-15", 2.5);
+        plan(login + ":fixb", "2026-10-15", 2.4);
         plan(login + ":jmr", "2026-10-16", 2);
-        plan(login + ":fixj", "2026-10-16", 1.5);
+        plan(login + ":fixj", "2026-10-16", 1.6);
     }
 
     @Test
@@ -308,7 +308,7 @@ class DetailPlanningTest {
         List<MatrixLine> login = lines(v, rows.get(0).id());
         assertThat(login).extracting(MatrixLine::step).containsExactly("create", "balr", "fixb", "jmr", "fixj");
         assertThat(login).extracting(MatrixLine::picId).containsExactly("an", "an", "minh", "minh", "minh");
-        assertThat(login).extracting(MatrixLine::totalH).containsExactly(8.0, 2.0, 2.5, 2.0, 1.5);
+        assertThat(login).extracting(MatrixLine::totalH).containsExactly(8.0, 2.0, 2.4, 2.0, 1.6);
         assertThat(login).allMatch(l -> l.cells().isEmpty() && l.start() == null && l.notYetH() == l.totalH()); // nothing planned yet
         assertThat(v.tasks()).extracting(t -> t.key()).contains(task("ITA Execute"));
     }
@@ -538,7 +538,7 @@ class DetailPlanningTest {
         List<EstimationRow> rows = pushable();
         long login = rows.get(0).id();
         plan(login + ":create", "2026-10-14", 8);
-        plan(login + ":fixb", "2026-10-15", 2.5);
+        plan(login + ":fixb", "2026-10-15", 2.4);
         plan(login + ":jmr", "2026-10-16", 2);
         DetailPlanView v = detail.view(ALL, EPIC);
         assertThat(lines(v, login)).extracting(MatrixLine::step).containsExactly("create", "balr", "fixb", "jmr", "fixj");
@@ -677,7 +677,7 @@ class DetailPlanningTest {
         List<EstimationRow> rows = pushable();
         long login = rows.get(0).id();
         plan(login + ":create", "2026-10-14", 4, "2026-10-15", 4);
-        plan(login + ":fixb", "2026-10-27", 1, "2026-10-28", 1.5);
+        plan(login + ":fixb", "2026-10-27", 1, "2026-10-28", 1.4);
         DetailPlanView v = detail.addRow(ALL, EPIC, new NewRowIn(task("ITA Execute"), "Export", null, 6));
         long export = v.rows().getLast().id();
         detail.saveDraft(ALL, EPIC, new DraftIn(v.rows().stream().filter(r -> !r.pushed()).map(EstimationRow::id).toList(),
@@ -687,7 +687,7 @@ class DetailPlanningTest {
         TrackerContext ctx = loader.load(ALL);
         Issue fixb = ctx.issue(r.created().get(login + ":fixb")).orElseThrow();
         assertThat(List.of(fixb.plannedStart(), fixb.plannedEnd())).containsExactly("2026-10-27", "2026-10-28");
-        assertThat(planDays.find(List.of(fixb.key())).get(fixb.key())).containsExactly(Map.entry("2026-10-27", 1.0), Map.entry("2026-10-28", 1.5));
+        assertThat(planDays.find(List.of(fixb.key())).get(fixb.key())).containsExactly(Map.entry("2026-10-27", 1.0), Map.entry("2026-10-28", 1.4));
         Issue create = ctx.issue(r.created().get(login + ":create")).orElseThrow();
         assertThat(List.of(create.plannedStart(), create.plannedEnd())).containsExactly("2026-10-14", "2026-10-15");
         Issue ex = ctx.issue(r.created().get(String.valueOf(export))).orElseThrow();

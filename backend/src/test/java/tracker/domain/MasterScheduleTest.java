@@ -44,12 +44,12 @@ class MasterScheduleTest {
     }
 
     @Test
-    void workIsWhatTheBasDo() { // Create 8 + 70 % of Fix BAL 2.5 and Fix JM 1.5 (the reviews aside); a 2h JM Review spans one 8h day
+    void workIsWhatTheBasDo() { // Create 8 + 70 % of Fix BAL 2.4 and Fix JM 1.6 (the reviews aside); a 2h JM Review spans one 8h day
         List<EstimationRow> rows = List.of(row("P", 5, 8), row("P", null, 6), row("Q", 3, 8));
         Map<String, MasterSchedule.PhaseWork> w = MasterSchedule.work(rows, StepWeights.defaults(), 8);
         assertThat(w.get("P").effortH()).isCloseTo(10.8 + 6, within(1e-9));
         assertThat(w.get("P")).extracting(MasterSchedule.PhaseWork::beforeReviewH, MasterSchedule.PhaseWork::tailDays).containsExactly(14.0, 4);
-        assertThat(w.get("Q").effortH()).isCloseTo(9.75, within(1e-9));
+        assertThat(w.get("Q").effortH()).isCloseTo(9.68, within(1e-9));
         assertThat(w.get("Q").tailDays()).isEqualTo(2);
     }
 

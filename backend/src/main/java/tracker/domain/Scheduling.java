@@ -22,9 +22,9 @@ public final class Scheduling {
                               List<DateReason> reasons) {
     }
 
-    /** Create × weight, rounded to the nearest half hour. */
+    /** Create × weight, rounded half-up to hundredths ({@link Numbers#hours}): 3h × 0.25 → 0.75, 7h × 0.3 → 2.1. */
     public static double stepEstimate(double createHours, double weight) {
-        return Dates.roundHalfUp(createHours * weight * 2) / 2;
+        return Numbers.hours(createHours * weight);
     }
 
     /** The days off among {@code days} (deduplicated, in order) for the member. */

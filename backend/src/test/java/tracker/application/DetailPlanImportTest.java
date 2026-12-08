@@ -165,7 +165,7 @@ class DetailPlanImportTest {
         List<ImportLine> lines = preview(c);
         assertThat(lines.get(0).changes()).containsExactly(new ImportChange("ba", "an", "binh"));
         assertThat(lines.get(1).changes()).isEmpty(); // reported once, on the first line naming it
-        assertThat(lines.get(2).changes()).containsExactly(new ImportChange("effort_h", "2.5", "4"));
+        assertThat(lines.get(2).changes()).containsExactly(new ImportChange("effort_h", "2.4", "4"));
         assertThat(lines.get(3).changes()).extracting(ImportChange::field).containsExactly("cells");
         assertThat(lines.get(3).cells()).containsEntry(imports.sheet(ALL, EPIC).days().getFirst(), 8.0);
         assertThat(lines.get(4).errors()).containsExactly("BA differs from line 2 of Login");

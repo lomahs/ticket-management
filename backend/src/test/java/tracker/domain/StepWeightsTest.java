@@ -23,11 +23,20 @@ class StepWeightsTest {
     }
 
     @Test
-    void baTotalIsTheBaShareOfEachStep() { // Create 8 + 70 % of Fix BAL 2.5 and Fix JM 1.5; the reviews are not the BA's
+    void baTotalIsTheBaShareOfEachStep() { // Create 8 + 70 % of Fix BAL 2.4 and Fix JM 1.6; the reviews are not the BA's
         StepWeights w = StepWeights.defaults();
         assertThat(w.baTotal(8, 5)).isCloseTo(10.8, within(1e-9));
-        assertThat(w.baTotal(8, 3)).isCloseTo(9.75, within(1e-9));
+        assertThat(w.baTotal(8, 3)).isCloseTo(9.68, within(1e-9));
         assertThat(w.stepHours(8, StepKind.JM_REVIEW)).isEqualTo(2.0);
+    }
+
+    @Test
+    void stepHoursAreCreateTimesWeightInHundredths() { // not rounded to the half hour
+        StepWeights w = StepWeights.defaults();
+        assertThat(w.stepHours(3, StepKind.BAL_REVIEW)).isEqualTo(0.75); // 3 × 0.25
+        assertThat(w.stepHours(7, StepKind.FIX_BAL)).isEqualTo(2.1); // 7 × 0.3
+        assertThat(w.stepHours(1, StepKind.FIX_BAL)).isEqualTo(0.3);
+        assertThat(new StepWeights(Map.of(StepKind.FIX_BAL, 1.0 / 3)).stepHours(1, StepKind.FIX_BAL)).isEqualTo(0.33); // 1/3 → 0.33
     }
 
     @Test
