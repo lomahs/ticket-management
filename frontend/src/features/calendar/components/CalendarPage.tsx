@@ -89,6 +89,12 @@ function Grid({ v }: { v: Schemas['CalendarView'] }) {
   const myId = useMe().data?.member_id;
   const ti = v.days.findIndex((d) => d.is_today);
   const n = v.days.length;
+  // The anken's JMs are kept apart from the project members: they only review, and their holidays are usually another country's.
+  const isJm = (id: string) => members[id]?.role === 'JM';
+  const sections = [
+    { key: 'team', label: 'Project members', rows: v.rows.filter((r) => !isJm(r.member_id)), empty: 'No project member in this anken' },
+    { key: 'jm', label: 'JM', rows: v.rows.filter((r) => isJm(r.member_id)), empty: 'No JM in this anken yet' },
+  ];
   return (
     <div style={{ overflowX: 'auto' }}>
       <div style={{ width: '100%', minWidth: n * 28 + 230, position: 'relative' }}>
@@ -105,7 +111,14 @@ function Grid({ v }: { v: Schemas['CalendarView'] }) {
           ))}
           <div style={{ width: 60, flex: 'none', boxSizing: 'border-box', padding: '8px 10px', borderLeft: '1px solid var(--border-subtle)', fontSize: 11, color: 'var(--text-muted)', textAlign: 'right' }}>Days off</div>
         </div>
-        {v.rows.map((r) => {
+        {sections.map((sec) => (
+          <section key={sec.key} aria-label={sec.label}>
+            <div className="cal-section" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 14px', background: 'var(--surface-page)', borderBottom: '1px solid var(--border-subtle)', fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+              <span className="sticky-col" style={{ background: 'transparent' }}>{sec.label}</span>
+              <span style={{ fontWeight: 600 }}>· {sec.rows.length}</span>
+            </div>
+            {sec.rows.length === 0 && <div style={{ padding: '10px 14px', fontSize: 12, color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)' }}>{sec.empty}</div>}
+        {sec.rows.map((r) => {
           const m = members[r.member_id];
           return (
             <div key={r.member_id} style={{ display: 'flex', borderBottom: '1px solid var(--border-subtle)' }}>
@@ -113,7 +126,7 @@ function Grid({ v }: { v: Schemas['CalendarView'] }) {
                 <Avatar a={av(m, r.member_id)} size={22} />
                 <div>
                   <div style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{m?.name ?? r.member_id}</div>
-                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{m?.role ?? '—'} · {m?.country}</div>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>{m?.role ?? '—'}</div>
                 </div>
               </div>
               {r.cells.map((c) => {
@@ -136,6 +149,8 @@ function Grid({ v }: { v: Schemas['CalendarView'] }) {
             </div>
           );
         })}
+          </section>
+        ))}
       </div>
     </div>
   );

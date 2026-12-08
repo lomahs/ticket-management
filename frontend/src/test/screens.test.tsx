@@ -1012,6 +1012,21 @@ describe('screens render API data at their URLs', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add JM' })).toBeNull());
   });
 
+  it('keeps the JMs in their own section, apart from the project members', async () => {
+    const sato = { ...fixtures.members[0], id: 'sato', name: 'Sato', role: 'JM', country: 'JP', people: true };
+    const row = (id: string) => ({ member_id: id, days_off: 0, cells: [{ date: '2026-10-07', kind: null, label: null, tentative: false, leave: null }] });
+    server.use(
+      http.get('*/api/v1/members', () => HttpResponse.json([...fixtures.members, sato])),
+      http.get('*/api/v1/calendar', () => HttpResponse.json({ month: '2026-10', days: [{ date: '2026-10-07', extra_note: null, is_today: true }], rows: [row('an'), row('sato')] })),
+    );
+    renderApp('/calendar?anken=PAY-1100&month=2026-10');
+    const team = await screen.findByRole('region', { name: 'Project members' });
+    const jm = screen.getByRole('region', { name: 'JM' });
+    await waitFor(() => expect(within(jm).getByText('Sato')).toBeTruthy());
+    expect(within(team).queryByText('Sato')).toBeNull();
+    expect(within(jm).queryByText('An')).toBeNull();
+  });
+
   describe('member pickers offer only the people of the anken', () => {
     // yuki is named (an earlier assignee of an issue in scope) but is not one of the people: the server rejects her.
     const yuki = { ...fixtures.members[0], id: 'yuki', name: 'Yuki', people: false };
