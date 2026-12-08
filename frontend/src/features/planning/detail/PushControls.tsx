@@ -16,14 +16,14 @@ import { OverDays } from './Warnings';
  * The push of the plan, for the step's action bar: Review push opens what stands before it when something does (the problems as
  * a table, with Force push), else what the push creates and changes in Jira (with the days above an allocation as a warning).
  */
-export function PushControls({ epic, v, name, onCheck }: { epic: string; v: DetailPlanView; name: (id: string) => string; onCheck: () => void }) {
+export function PushControls({ epic, v, name }: { epic: string; v: DetailPlanView; name: (id: string) => string }) {
   const admin = useCan('planning', 'write');
   // the sub-tasks to create, and the sub-tasks in Jira changed here
   const lines = sentLines(v, null).length;
   if (!admin || (!v.rows.some((r) => !r.pushed_at) && lines === 0)) return null;
   return (
     <PushFlow epic={epic} v={v} name={name} body={PUSH_ALL} label="Review push" icon="eye" disabled={lines === 0} check
-      title={lines === 0 ? 'Nothing to push' : 'What the push creates and changes in Jira'} onStart={onCheck} />
+      title={lines === 0 ? 'Nothing to push' : 'What the push creates and changes in Jira'} />
   );
 }
 

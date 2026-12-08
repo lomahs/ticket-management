@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useMembers } from '../../../shared/api/queries';
 import { isDraftKey } from '../../../shared/state/anken';
 import { PageHead } from '../../../shared/ui/bits';
@@ -30,21 +30,20 @@ function Detail({ epic }: { epic: string }) {
   const people = useMemo(() => (all ?? []).filter((m) => m.people).map((m) => ({ id: m.id, name: m.name, role: m.role ?? null })), [all]);
   const name = usePersonName(people);
   const q = useQuery(detailPlanQuery(epic));
-  // what stands before the push opens on its own once the push is tried
-  const [checked, setChecked] = useState(false);
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
   return (
     <>
-      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+      {/* the push sits above the plan; nothing to push leaves it empty, and an empty bar takes no room (no gap above the toolbar) */}
+      <div className="dp-push">
         {isDraftKey(epic) ? (
           <span className="eyebrow" style={{ alignSelf: 'center' }}>
             {'Link the epic first: the plan is pushed to Jira once it is linked. '}
             <Link to="/onboarding/$epic/$step" params={{ epic, step: 'epic' }} style={{ fontWeight: 600 }}>Link epic</Link>
           </span>
-        ) : <PushControls epic={epic} v={q.data} name={name} onCheck={() => setChecked(true)} />}
+        ) : <PushControls epic={epic} v={q.data} name={name} />}
       </div>
-      <DetailPlan epic={epic} v={q.data} people={people} checked={checked} />
+      <DetailPlan epic={epic} v={q.data} people={people} />
     </>
   );
 }

@@ -181,11 +181,12 @@ export const StepLine = memo(function StepLine({ l, row: r, hand, marks = NO_MAR
             ? <input type="checkbox" className="pm-pick" aria-label={`Pick ${l.summary}`}
               title="Pick to shift or push this step" checked={picked} onChange={() => act.togglePick(l.ref)} />
             : <input type="checkbox" className="pm-pick pm-pick-sp" aria-hidden="true" tabIndex={-1} disabled />)}
+          {/* only the name: a line in Jira opens its sub-task from it (the key is in the tooltip) */}
           {inJira
-            ? <button type="button" className="pm-key pm-key-open" aria-label={`Open ${key}`} title={`Sub-task ${key} in Jira: open its details`}
-              onClick={() => act.openTicket(key)}>{key}</button>
-            : <span className="pm-key new" title="Not in Jira yet: the push creates it">New</span>}
-          <span className="pm-stp-name ellipsis" title={l.summary}>{st?.short ?? l.summary}</span>
+            ? <button type="button" className="pm-stp-name pm-name-open ellipsis" aria-label={`Open ${key}`} title={`${l.summary} · ${key}: open its details`}
+              onClick={() => act.openTicket(key)}>{st?.short ?? l.summary}</button>
+            : <span className="pm-stp-name ellipsis" title={l.summary}>{st?.short ?? l.summary}</span>}
+          {!inJira && <span className="status-pill" title="Not in Jira yet: the push creates it">New</span>}
           {l.pending && <span className="status-pill" style={{ background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)' }}
             title="Changed here: sent to Jira with the push">Not pushed</span>}
           {l.closed && <span className="status-pill" title="Resolved or Closed in Jira: it cannot change here">Done</span>}

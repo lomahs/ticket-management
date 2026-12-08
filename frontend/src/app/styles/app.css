@@ -28,6 +28,8 @@ a:hover { color: var(--text-heading); text-decoration: underline; }
 .back-link { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--radius-pill); color: var(--text-heading); }
 .back-link:hover { text-decoration: none; }
 /* Text for screen readers only (a screen's h1 when the tab row already names it) */
+.dp-push { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+.dp-push:empty { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .page-title { margin: 0; font: 700 26px/1.2 var(--font-display); color: var(--text-heading); text-wrap: pretty; }
 /* A screen's own tabs, in the header's sub-tab row (.tt-subnav): soft pills, so they read as a second level under the tab row. */
@@ -422,8 +424,8 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .pm input[type="checkbox"]:disabled, .pp input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
 /* where a line that cannot be picked has no box: its key lines up with the others */
 .pm-pick-sp { visibility: hidden; }
-.pm-key-open { border: 0; padding: 0; background: none; text-align: left; cursor: pointer; }
-.pm-key-open:hover { text-decoration: underline; }
+.pm-name-open { border: 0; padding: 0; background: none; text-align: left; cursor: pointer; }
+.pm-name-open:hover { text-decoration: underline; }
 .pm-cellm { display: inline-flex; align-items: center; gap: 4px; }
 .pm-table td.pm-bad { background: var(--hl-red); color: var(--hl-red-fg); box-shadow: inset 0 0 0 1px var(--hl-red-fg); }
 .pm-table td.pm-warnc { background: var(--hl-amber); color: var(--hl-amber-fg); box-shadow: inset 0 0 0 1px var(--hl-amber-fg); }
@@ -521,8 +523,8 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .pm-phase + .pm-sub > * { border-top: 0; }
 .pm-sub > .pm-c0 { padding-left: 22px; box-shadow: inset 4px 0 0 var(--pm-today); }
 .pm-sb { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.pm-sb-name { font: 700 13px/1.2 var(--font-text); color: var(--text-heading); min-width: 0; }
-.pm-sub .pm-badge { background: var(--surface-hover); border-color: transparent; }
+.pm-sb-name { font: 700 13px/1.25 var(--font-text); color: var(--text-heading); min-width: 0; overflow-wrap: anywhere; } /* the whole name, on more lines when long */
+.pm-sub .pm-badge { flex: none; background: var(--surface-hover); border-color: transparent; }
 /* function: a light band with a line above */
 .pm-fn > * { background: var(--pm-story) !important; border-top: 1px solid var(--pm-phase-line); font: 600 12px/1.2 var(--font-text); color: var(--text-heading); }
 .pm-sub + .pm-fn > *, .pm-phase + .pm-fn > * { border-top: 0; }
@@ -554,8 +556,6 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .pm-step > .pm-c0 { padding-left: 56px; box-shadow: inset 3px 0 0 var(--pm-accent); }
 .pm-stp { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .pm-stp-name { font: 500 13px/1.3 var(--font-text); color: var(--text-heading); min-width: 0; }
-.pm-key { flex: none; width: 74px; overflow: hidden; text-overflow: ellipsis; font: 600 11px/1.3 var(--font-mono); color: var(--text-link); }
-.pm-key.new { font: 600 10px/1.3 var(--font-text); color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; }
 .pm-step[data-removed] { opacity: .5; }
 .pm-step[data-removed] .pm-stp-name { text-decoration: line-through; }
 .pm-step:hover > * { background-color: var(--pm-group); }

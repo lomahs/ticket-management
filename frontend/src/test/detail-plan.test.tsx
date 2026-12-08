@@ -178,7 +178,6 @@ describe('detail plan', () => {
     const ba = await screen.findByLabelText('PIC, [PAY] Login – Create');
     expect(screen.queryByLabelText('BA, Login')).toBeNull(); // picked on the steps' PIC cells, not on the function
     expect(screen.queryByText('Row 1 (Login): pick a BA')).toBeNull(); // not on the first visit, only counted
-    expect(screen.getByRole('button', { name: '1 line to fix before the push' })).toBeTruthy();
     expect([...ba.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['–', 'An', 'Minh']); // anyone but a JM
     expect((screen.getByLabelText('PIC, [PAY] Run') as HTMLSelectElement).value).toBe('an'); // a ticket: its member
     expect(screen.queryByRole('button', { name: 'Check' })).toBeNull();
@@ -199,7 +198,7 @@ describe('detail plan', () => {
     expect(within(runRow).getByLabelText('Planned, [PAY] Run').textContent).toBe('16.00');
     expect(shown(within(runRow).getByLabelText('[PAY] Run 2026-10-14'))).toBe('8');
     expect((within(runRow).getByLabelText('PIC, [PAY] Run') as HTMLSelectElement).value).toBe('an'); // who carries the line
-    expect(screen.getByText('ITA ends 10/14 · master 10/13 · 1 day late')).toBeTruthy();
+    expect(screen.getByText('ends 10/14 · master 10/13 · 1 day late')).toBeTruthy(); // on the phase's row
     const days = screen.getByRole('region', { name: 'Effort per member per day' });
     // the planned hours, red with a warning icon above the 8h allocation, then the hours on other anken; all of it in words too
     const tue = within(days).getByLabelText('An 2026-10-13, 9.00h planned, above the allocation, 3.00h on other anken');
@@ -600,7 +599,8 @@ describe('detail plan', () => {
     expect(screen.getByLabelText('[PAY] Refund – Create 2026-10-07')).toBeTruthy(); // today stays open: a locked day has no box
     expect(shown(screen.getByLabelText('[PAY] Refund – Create 2026-10-08'))).toBe('2');
     expect(within(row).getByText('Not pushed')).toBeTruthy();
-    expect(within(row).getByText('PAY-1201')).toBeTruthy();
+    expect(within(row).queryByText('PAY-1201')).toBeNull(); // only the name shows
+    expect(within(row).getByRole('button', { name: 'Open PAY-1201' })).toBeTruthy(); // the name opens the sub-task
   });
 
   it('names a PIC outside the anken and marks only a real Not yet of an open line', async () => {
@@ -660,7 +660,7 @@ describe('detail plan', () => {
     expect(cell?.classList.contains('red')).toBe(true); // a line the push sends: it stops the push
     expect(cell?.querySelector('.pm-ord')).toBeTruthy(); // an icon besides the tint
     expect(screen.getByRole('row', { name: '[PAY] Run' }).getAttribute('data-out-of-order')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '1 line to fix before the push' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Review push' }));
     const table = await screen.findByRole('dialog', { name: 'Before the push' });
     expect(within(table).getByLabelText('X: starts before the step before it ends')).toBeTruthy();
     fireEvent.click(within(table).getByRole('button', { name: /Login – BAL Review/ })); // goes to the line on the plan
@@ -831,13 +831,47 @@ describe('detail plan', () => {
     expect(screen.getByRole('menuitem', { name: 'Clear all' })).toBeTruthy(); // brings the removed lines back
   });
 
+  it('shows only the days from From to To, opened at the first of them', async () => {
+    onboarding({ step: 5 });
+    members();
+    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView())));
+    const { container } = renderApp('/planning/detail?anken=PAY-1100');
+    await screen.findByRole('button', { name: 'Review push' });
+    const sc = container.querySelector('.pm-scroll') as HTMLDivElement;
+    sc.scrollLeft = 300; // where today put it
+    fireEvent.click(screen.getByRole('button', { name: /More filters/ }));
+    const from = screen.getByLabelText('From');
+    fireEvent.change(from, { target: { value: '2026/10/08' } });
+    fireEvent.blur(from);
+    await waitFor(() => expect([...sc.querySelectorAll('thead th')].some((th) => th.textContent?.includes('10/07'))).toBe(false));
+    expect([...sc.querySelectorAll('thead th')].some((th) => th.textContent?.includes('10/08'))).toBe(true);
+    expect(sc.scrollLeft).toBe(0);
+  });
+
+  it('keeps More filters open while a day is picked on the calendar', async () => {
+    onboarding({ step: 5 });
+    members();
+    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView())));
+    renderApp('/planning/detail?anken=PAY-1100');
+    fireEvent.click(await screen.findByRole('button', { name: /More filters/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open calendar, From' }));
+    const cal = screen.getByRole('dialog', { name: 'Choose date' });
+    const day = within(cal).getByRole('button', { name: /October 8th, 2026/ });
+    fireEvent.mouseDown(day); // the calendar is outside the menu on the page: this is not a click outside the menu
+    fireEvent.click(day);
+    const menu = screen.getByRole('group', { name: 'More filters' });
+    expect((within(menu).getByLabelText('From') as HTMLInputElement).value).toBe('2026/10/08');
+    fireEvent.mouseDown(document.body); // a click outside still closes it
+    expect(screen.queryByRole('group', { name: 'More filters' })).toBeNull();
+  });
+
   it('is ready to push lines not planned yet', async () => {
     onboarding({ step: 5 });
     members();
     server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView())));
     renderApp('/planning/detail?anken=PAY-1100');
-    expect(await screen.findByText('Ready to push')).toBeTruthy(); // nothing stands before the push: created without dates
-    expect((screen.getByRole('button', { name: 'Review push' }) as HTMLButtonElement).disabled).toBe(false);
+    // nothing stands before the push: created without dates
+    expect((await screen.findByRole('button', { name: 'Review push' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('auto allocates the empty slots and shows the plan that follows', async () => {
@@ -953,16 +987,13 @@ describe('detail plan', () => {
       }),
     );
     renderApp('/planning/detail?anken=PAY-1100');
-    expect(await screen.findByRole('button', { name: '1 day above the allocation' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Review push' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Push review' }); // the warnings show again in the review
+    fireEvent.click(await screen.findByRole('button', { name: 'Review push' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Push review' }); // the warning shows in the review
     expect(allowed).toBeNull(); // nothing to confirm
     // grouped by member, each day a chip: planned / allocated, the sentence on hover
     const inReview = within(within(dialog).getByRole('note', { name: 'Days above the allocation' })).getByRole('listitem');
     expect(inReview.textContent).toBe('An10/13 9.00 / 8.00h');
     expect(within(inReview).getByTitle('An: 9.00h on 10/13, above the 8.00h allocation')).toBeTruthy();
-    const warn = screen.getByRole('region', { name: 'Warnings' });
-    expect(within(warn).getByRole('list', { name: 'Days above the allocation' }).textContent).toBe('An10/13 9.00 / 8.00h');
     expect(screen.queryByRole('alert', { name: 'Before the push' })).toBeNull(); // a warning, not a block
   });
 
@@ -975,13 +1006,9 @@ describe('detail plan', () => {
         { epic_key: 'PAY-1100', title: 'Payment', hours_per_day: 3 }, { epic_key: 'CRM-400', title: 'CRM', hours_per_day: 5 }] }],
     }))), http.post('*/api/v1/planning/PAY-1100/detail/push/preview', () => HttpResponse.json({ updates: [], creates: [] })));
     renderApp('/planning/detail?anken=PAY-1100');
-    fireEvent.click(await screen.findByRole('button', { name: 'Review push' })); // the push is tried: shows what stands before
-    expect(await screen.findByText('ITA: 40.00h of 36.00h budget')).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'Warnings' })).getByRole('list', { name: 'Over budget' }).textContent).toBe('AnITA: 40.00h of 36.00h budget');
+    // the phase of the plan says who is over budget
+    expect(await screen.findByRole('img', { name: 'Warning: An is over budget in ITA: 40.00h of 36.00h' })).toBeTruthy();
     expect(screen.queryByRole('alert', { name: 'Before the push' })).toBeNull();
-    const matrix = screen.getByRole('table', { name: 'Allocated per anken' });
-    expect(matrix.textContent).toContain('PAY-1100 (this)');
-    expect(screen.getByRole('row', { name: /An · ITA \(from 10\/12\)/ }).textContent).toBe('An · ITA (from 10/12)3.00h5.00h8.00h');
     expect((screen.getByRole('button', { name: 'Review push' }) as HTMLButtonElement).disabled).toBe(false);
   });
 

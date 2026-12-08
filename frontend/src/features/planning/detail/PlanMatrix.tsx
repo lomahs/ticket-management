@@ -57,8 +57,10 @@ function FilterMenu({ label, icon, picked, options, toggle, clear, wide, childre
   const listed = needle ? options?.filter(([, text]) => text.toLowerCase().includes(needle)) : options;
   useEffect(() => {
     if (!open) return;
-    const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+    // the calendar of a date field in the menu opens outside it (on the page's body): a click or Escape there is the calendar's
+    const inPicker = (t: EventTarget | null) => t instanceof Element && !!t.closest('.dp-pop');
+    const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node) && !inPicker(e.target)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.dp-pop')) setOpen(false); };
     document.addEventListener('mousedown', out);
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', key); };
@@ -308,6 +310,13 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
     synced.current = { el: to, left: to.scrollLeft };
   };
   useLayoutEffect(() => follow(scroller.current, effort.current), [cols]);
+  // a new From / To opens the days at their first one: kept where they were (on today), the range would start off screen
+  const range = useRef(`${from}|${to}`);
+  useLayoutEffect(() => {
+    if (range.current === `${from}|${to}`) return;
+    range.current = `${from}|${to}`;
+    for (const el of [scroller.current, effort.current]) if (el) el.scrollLeft = 0;
+  }, [from, to]);
   // the days open on today: once, when the matrix is first measured and today is known, unless it shows already
   const opened = useRef(false);
   useLayoutEffect(() => {

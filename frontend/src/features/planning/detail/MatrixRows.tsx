@@ -55,7 +55,7 @@ export const LevelRow = memo(function LevelRow({ level, k, name, count, meta, la
         {level === 'phase'
           ? <span className="pm-ph"><FoldButton k={k} closed={closed} what={what} /><span className="pm-ph-name">{name}</span><span className="pm-badge">{count}</span><Mark level="warning" msgs={warnings} /></span>
           : <span className="pm-sb"><FoldButton k={k} closed={closed} what={what} /><Icon name="layers" size={13} color="var(--pm-today)" />
-            <span className="pm-sb-name ellipsis" title={name}>{name}</span><span className="pm-badge">{count}</span></span>}
+            <span className="pm-sb-name" title={name}>{name}</span><span className="pm-badge">{count}</span></span>}
       </th>
       <td colSpan={4} className={`pm-meta${late ? ' late' : ''}`}>{meta}</td>
       <td className="pm-c5" /><td className="pm-c6" /><td className="pm-c7" />

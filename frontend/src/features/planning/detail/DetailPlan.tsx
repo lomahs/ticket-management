@@ -13,7 +13,6 @@ import { AddRowDialog } from './AddRowDialog';
 import { AutoSettingsDialog } from './AutoSettingsDialog';
 import { ImportDialog } from './ImportDialog';
 import { MoreMenu, type MenuItem } from './MoreMenu';
-import { PlanSummary } from './PlanSummary';
 import { PlanMatrix, type Slot } from './PlanMatrix';
 import { jiraCsv, planCsv } from './csv';
 import {
@@ -43,13 +42,8 @@ const at = (iso: string) => {
  * does each function. Hours typed in a day are saved at once and the effort per day follows; Auto allocate fills what is not
  * planned yet around them. Save version keeps a snapshot of the whole plan. The push to Jira sits in the step's action bar
  * (PushControls).
- *
- * @param checked show what stands before the push (problems, budgets, days over the allocation) without being asked: once
- *                the PIM saved, tried to finish or reviewed the push, not on the first visit
  */
-export function DetailPlan({ epic, v, people, checked = true }: {
-  epic: string; v: DetailPlanView; people: Person[]; checked?: boolean;
-}) {
+export function DetailPlan({ epic, v, people }: { epic: string; v: DetailPlanView; people: Person[] }) {
   const admin = useCan('planning', 'write');
   const toast = useToast();
   const name = usePersonName(people);
@@ -125,7 +119,6 @@ export function DetailPlan({ epic, v, people, checked = true }: {
 
   return (
     <>
-      <PlanSummary epic={epic} v={v} name={name} checked={checked} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         {admin && <Button appearance="secondary" size="sm" iconBefore="plus" disabled={v.tasks.length === 0} onClick={() => setAdding('function')}>Add function</Button>}
         {admin && <Button appearance="secondary" size="sm" iconBefore="plus" disabled={v.tasks.length === 0} onClick={() => setAdding('task')}>Add task</Button>}
