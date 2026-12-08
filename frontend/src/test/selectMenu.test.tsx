@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Select } from '../shared/ds';
 import { SelectMenus } from '../shared/ui/SelectMenus';
@@ -93,5 +95,21 @@ describe('select option list', () => {
     render(<div><SelectMenus /><Select aria-label="Off" disabled value="a" onChange={() => {}} options={[{ value: 'a', label: 'A' }]} /></div>);
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Off' }));
     expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('stacks the list above every other layer, dialogs and the date popover included', () => {
+    const src = resolve(__dirname, '..');
+    const css = readFileSync(join(src, 'app/styles/app.css'), 'utf8');
+    const list = Number(/\.sm-list\s*\{[^}]*?z-index:\s*(\d+)/.exec(css)?.[1]);
+    const tsx = (dir: string): string[] => readdirSync(dir).flatMap((f) => {
+      const p = join(dir, f);
+      return statSync(p).isDirectory() ? tsx(p) : /\.tsx$/.test(f) && !/\.test\./.test(f) ? [p] : [];
+    });
+    const others = [
+      ...[...css.replace(/\.sm-list\s*\{[^}]*\}/, '').matchAll(/z-index:\s*(\d+)/g)].map((m) => Number(m[1])),
+      ...tsx(src).flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/zIndex:\s*(\d+)/g)].map((m) => Number(m[1]))),
+    ];
+    expect(others).toContain(70); // the dialogs' .scrim
+    expect(list).toBeGreaterThan(Math.max(...others));
   });
 });
