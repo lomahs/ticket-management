@@ -29,11 +29,19 @@ export function RequestsPage() {
   const mine = (r: BorrowingRow) => !!me && (r.borrowing.requested_by === me.member_id || r.borrowing.requested_by === me.email);
   const of = (status: string) => list.data.filter((r) => r.borrowing.status === status);
   const busy = act.isPending;
+  const who = (id: string) => members.find((m) => m.id === id)?.name ?? id;
+  // the row's device and borrower in the name, so each button says what it acts on
+  const named = (r: BorrowingRow, label: string) => {
+    const w = who(r.borrowing.borrower_id);
+    if (label === 'Return') return `Return ${r.asset_code} from ${w}`;
+    if (label === 'Hand over') return `Hand over ${r.asset_code} to ${w}`;
+    return `${label} ${r.asset_code} for ${w}`;
+  };
   const btn = (r: BorrowingRow, action: BorrowingAction, label: string, primary = false) => (
-    <Button key={action} size="sm" appearance={primary ? 'primary' : 'subtle'} disabled={busy}
+    <Button key={action} size="sm" appearance={primary ? 'primary' : 'subtle'} disabled={busy} aria-label={named(r, label)}
       onClick={() => act.mutate({ id: r.borrowing.id, action }, { onError: (e) => toast(errorMessage(e), true) })}>{label}</Button>
   );
-  const cancel = (r: BorrowingRow) => (write || mine(r)) && btn(r, 'cancel', 'Cancel');
+  const cancel = (r: BorrowingRow) => (write || mine(r)) && btn(r, 'cancel', 'Cancel request');
   const table = (label: string, rows: BorrowingRow[], empty: string, actions: (r: BorrowingRow) => ReactNode, when?: Parameters<typeof BorrowingTable>[0]['when']) => (
     <BorrowingTable label={label} rows={rows} catalog={catalog} members={members} empty={empty} actions={actions} when={when} />
   );

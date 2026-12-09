@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { ApiError, errorMessage } from '../../../shared/api/errors';
 import type { Member, Schemas } from '../../../shared/api/types';
 import { Button, DateField, IconButton, Select, TextField } from '../../../shared/ds';
 import { useEscape } from '../../../shared/ui/useEscape';
 import { useSaveDevice, type Catalog, type DeviceRow } from '../api';
+import { useFieldErrors } from './fieldErrors';
 import { parseProject, projectOptions, projectValue, SOURCE_LABEL } from './labels';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -18,16 +18,19 @@ export function DeviceDialog({ row, catalog, members, close }: { row?: DeviceRow
     imported_on: d?.imported_on ?? today(), expires_on: d?.expires_on ?? '', responsible: projectValue(d?.responsible),
     using_project_id: d ? String(d.using_project_id) : '', using_member_id: d?.using_member_id ?? '', paper: d?.paper_size_ids ?? [],
   });
-  const [error, setError] = useState<ApiError | null>(null);
+  const errors = useFieldErrors();
   useEscape(close);
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const kind = catalog.types.find((t) => String(t.id) === f.type_id)?.kind;
   const title = d ? `Edit ${d.asset_code}` : 'Add device';
-  const fieldError = (name: string) => error?.field(name);
   const responsible = parseProject(f.responsible);
-  const ready = f.asset_code.trim() && f.name.trim() && f.type_id && responsible && f.using_project_id && f.imported_on;
   const submit = () => {
-    if (!ready || !responsible) return;
+    const filled = errors.require([
+      ['asset_code', 'Asset code', !!f.asset_code.trim()], ['name', 'Device name', !!f.name.trim()], ['type_id', 'Type', !!f.type_id],
+      ['imported_on', 'Import date', !!f.imported_on], ['responsible', 'Responsible project', !!responsible],
+      ['using_project_id', 'Using project', !!f.using_project_id],
+    ]);
+    if (!filled || !responsible) return;
     const body: Schemas['DeviceIn'] = {
       asset_code: f.asset_code.trim(), name: f.name.trim(), type_id: Number(f.type_id), brand: f.brand.trim(),
       ios_version: kind === 'ios' && f.ios_version.trim() ? f.ios_version.trim() : null, other_info: f.other_info,
@@ -35,10 +38,11 @@ export function DeviceDialog({ row, catalog, members, close }: { row?: DeviceRow
       using_project_id: Number(f.using_project_id), using_member_id: f.using_member_id || null,
       paper_size_ids: kind === 'printer' ? f.paper : [],
     };
-    save.mutate({ id: d?.id, body }, { onSuccess: close, onError: (e) => setError(e instanceof ApiError ? e : new ApiError(0, 'error', errorMessage(e))) });
+    save.mutate({ id: d?.id, body }, { onSuccess: close, onError: errors.fail });
   };
   const toggle = (id: number) => set({ paper: f.paper.includes(id) ? f.paper.filter((x) => x !== id) : [...f.paper, id].sort((a, b) => a - b) });
-  const err = (name: string) => fieldError(name) && <span role="alert" className="dv-error">{fieldError(name)}</span>;
+  const err = errors.text;
+  const mark = errors.props;
   return (
     <div className="scrim" onClick={close}>
       <div className="dialog dv-dialog" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
@@ -47,17 +51,17 @@ export function DeviceDialog({ row, catalog, members, close }: { row?: DeviceRow
           <IconButton icon="x" label="Close" size="sm" onClick={close} />
         </div>
         <div className="dv-form">
-          <div><TextField label="Asset code" mono value={f.asset_code} onChange={(v) => set({ asset_code: v })} />{err('asset_code')}</div>
-          <div><TextField label="Device name" value={f.name} onChange={(v) => set({ name: v })} />{err('name')}</div>
+          <div><TextField label="Asset code" mono {...mark('asset_code')} value={f.asset_code} onChange={(v) => set({ asset_code: v })} />{err('asset_code')}</div>
+          <div><TextField label="Device name" {...mark('name')} value={f.name} onChange={(v) => set({ name: v })} />{err('name')}</div>
           <div>
-            <Select label="Type" value={f.type_id} onChange={(v) => set({ type_id: v })}
+            <Select label="Type" {...mark('type_id')} value={f.type_id} onChange={(v) => set({ type_id: v })}
               options={[{ value: '', label: 'Pick a type', disabled: true }, ...catalog.types.map((t) => ({ value: String(t.id), label: t.name }))]} />
             {err('type_id')}
           </div>
           <TextField label="Brand" value={f.brand} onChange={(v) => set({ brand: v })} />
-          {kind === 'ios' && <div><TextField label="iOS version" value={f.ios_version} onChange={(v) => set({ ios_version: v })} />{err('ios_version')}</div>}
+          {kind === 'ios' && <div><TextField label="iOS version" {...mark('ios_version')} value={f.ios_version} onChange={(v) => set({ ios_version: v })} />{err('ios_version')}</div>}
           {kind === 'printer' && (
-            <fieldset className="dv-fieldset" aria-label="Paper sizes">
+            <fieldset className="dv-fieldset" aria-label="Paper sizes" {...mark('paper_size_ids')}>
               <legend>Paper sizes</legend>
               {catalog.paper_sizes.map((p) => (
                 <label key={p.id}><input type="checkbox" checked={f.paper.includes(p.id)} onChange={() => toggle(p.id)} aria-label={p.name} />{p.name}</label>
@@ -67,34 +71,34 @@ export function DeviceDialog({ row, catalog, members, close }: { row?: DeviceRow
           )}
           <Select label="Source" value={f.source} onChange={(v) => set({ source: v as typeof f.source })}
             options={(['customer', 'admin'] as const).map((s) => ({ value: s, label: SOURCE_LABEL[s] }))} />
-          <DateField label="Import date" value={f.imported_on} onChange={(v) => set({ imported_on: v })} />
+          <DateField label="Import date" {...mark('imported_on')} value={f.imported_on} onChange={(v) => set({ imported_on: v })} />
           <div>
-            <DateField label="Expiry date (optional)" value={f.expires_on} onChange={(v) => set({ expires_on: v })} />
+            <DateField label="Expiry date (optional)" {...mark('expires_on')} value={f.expires_on} onChange={(v) => set({ expires_on: v })} />
             {f.expires_on && <Button appearance="link" size="sm" onClick={() => set({ expires_on: '' })}>Clear expiry date</Button>}
             {err('expires_on')}
           </div>
           <div>
-            <Select label="Responsible project" value={f.responsible} onChange={(v) => set({ responsible: v })}
+            <Select label="Responsible project" {...mark('responsible')} value={f.responsible} onChange={(v) => set({ responsible: v })}
               options={[{ value: '', label: 'Pick a project', disabled: true }, ...projectOptions(catalog, null, d?.responsible)]} />
             {err('responsible')}
           </div>
           <div>
-            <Select label="Using project" value={f.using_project_id} onChange={(v) => set({ using_project_id: v })}
+            <Select label="Using project" {...mark('using_project_id')} value={f.using_project_id} onChange={(v) => set({ using_project_id: v })}
               options={[{ value: '', label: 'Pick a project', disabled: true }, ...catalog.projects.map((p) => ({ value: String(p.id), label: p.name }))]} />
             {err('using_project_id')}
           </div>
           <div>
-            <Select label="Person using" value={f.using_member_id} onChange={(v) => set({ using_member_id: v })}
+            <Select label="Person using" {...mark('using_member_id')} value={f.using_member_id} onChange={(v) => set({ using_member_id: v })}
               options={[{ value: '', label: 'Nobody' }, ...members.map((m) => ({ value: m.id, label: m.full_name || m.name }))]} />
             {err('using_member_id')}
           </div>
           <TextField label="Other information" value={f.other_info} onChange={(v) => set({ other_info: v })} style={{ gridColumn: '1 / -1' }} />
         </div>
-        {error && !error.errors.some((e) => e.field) && <div role="alert" className="dv-error">{error.message}</div>}
+        {errors.general && <div role="alert" className="dv-error">{errors.general}</div>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span className="spacer" />
           <Button appearance="subtle" onClick={close}>Cancel</Button>
-          <Button disabled={!ready || save.isPending} onClick={submit}>Save</Button>
+          <Button disabled={save.isPending} onClick={submit}>Save</Button>
         </div>
       </div>
     </div>

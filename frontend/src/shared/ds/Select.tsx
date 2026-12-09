@@ -16,12 +16,19 @@ export interface SelectProps {
   disabled?: boolean;
   id?: string;
   'aria-label'?: string;
+  /** marks the select wrong (red border), e.g. with a server error on its field */
+  'aria-invalid'?: boolean;
+  /** the id of the text that explains the error */
+  'aria-describedby'?: string;
   /** a tooltip, e.g. why the select is disabled */
   title?: string;
   style?: CSSProperties;
 }
 
-export function Select({ label, options, value, onChange, disabled = false, id, style, title, 'aria-label': ariaLabel }: SelectProps) {
+export function Select({
+  label, options, value, onChange, disabled = false, id, style, title, 'aria-label': ariaLabel, 'aria-invalid': invalid = false,
+  'aria-describedby': describedBy,
+}: SelectProps) {
   const [f, setF] = useState(false);
   const autoId = useId();
   const fid = id ?? autoId;
@@ -32,6 +39,8 @@ export function Select({ label, options, value, onChange, disabled = false, id, 
         <select
           id={fid}
           aria-label={ariaLabel}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
           title={title}
           value={value}
           onChange={(e) => onChange(e.target.value, e)}
@@ -40,9 +49,9 @@ export function Select({ label, options, value, onChange, disabled = false, id, 
           onBlur={() => setF(false)}
           style={{
             appearance: 'none', WebkitAppearance: 'none', width: '100%', height: 40, boxSizing: 'border-box',
-            padding: `0 36px 0 ${f ? 11 : 12}px`,
+            padding: `0 36px 0 ${f || invalid ? 11 : 12}px`,
             borderRadius: 'var(--radius-md)',
-            border: `${f ? '2px' : '1px'} solid ${f ? 'var(--border-focus)' : 'var(--border-strong)'}`,
+            border: `${f || invalid ? '2px' : '1px'} solid ${invalid ? 'var(--hl-red-fg)' : f ? 'var(--border-focus)' : 'var(--border-strong)'}`,
             outline: 0,
             background: disabled ? 'var(--color-primary-a04)' : 'var(--surface-card)',
             font: 'var(--type-body-sm)',

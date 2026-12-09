@@ -131,6 +131,25 @@ describe('Devices › Devices', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add device' })).toBeNull());
   });
 
+  it('Save on an empty device form says what to fill in', async () => {
+    as(mePim);
+    renderApp('/devices');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add device' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add device' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(within(dialog).getByRole('alert').textContent).toBe('Fill in Asset code, Device name, Type, Responsible project, Using project');
+    expect(within(dialog).getByLabelText('Type').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('Send request on an empty form says what to fill in', async () => {
+    as(meBa);
+    renderApp('/devices');
+    fireEvent.click(await screen.findByRole('button', { name: 'Request IP-001' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Request IP-001' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(within(dialog).getByRole('alert').textContent).toBe('Fill in Project, From, Expected return');
+  });
+
   it('shows a server error on its field', async () => {
     as(mePim);
     server.use(http.post('*/api/v1/devices', () => HttpResponse.json(
@@ -146,6 +165,10 @@ describe('Devices › Devices', () => {
     fireEvent.change(within(dialog).getByLabelText('Using project'), { target: { value: '1' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Asset code PR-001 is already used')).toBeTruthy();
+    const code = within(dialog).getByLabelText('Asset code');
+    expect(code.getAttribute('aria-invalid')).toBe('true');
+    expect(code.getAttribute('aria-describedby')).toBeTruthy();
+    expect(document.getElementById(code.getAttribute('aria-describedby')!)!.textContent).toBe('Asset code PR-001 is already used');
   });
 
   it('editing keeps a responsible anken the editor does not see', async () => {
@@ -205,7 +228,7 @@ describe('Devices › Requests and History', () => {
     );
     renderApp('/devices/requests');
     const waiting = await screen.findByRole('region', { name: 'Waiting' });
-    fireEvent.click(within(within(waiting).getByText('IP-001').closest('tr')!).getByRole('button', { name: 'Accept' }));
+    fireEvent.click(within(within(waiting).getByText('IP-001').closest('tr')!).getByRole('button', { name: 'Accept IP-001 for Bình' }));
     const accepted = screen.getByRole('region', { name: 'Accepted' });
     await waitFor(() => expect(within(accepted).getByText('IP-001')).toBeTruthy());
     expect(within(screen.getByRole('region', { name: 'Waiting' })).queryByText('IP-001')).toBeNull();
@@ -216,7 +239,7 @@ describe('Devices › Requests and History', () => {
     server.use(http.post('*/api/v1/devices/borrowings/1/accept', () => problem(409, 'IP-001 is already lent from 2026-10-08 09:00', 'from')));
     renderApp('/devices/requests');
     const waiting = await screen.findByRole('region', { name: 'Waiting' });
-    fireEvent.click(within(within(waiting).getByText('IP-001').closest('tr')!).getByRole('button', { name: 'Accept' }));
+    fireEvent.click(within(within(waiting).getByText('IP-001').closest('tr')!).getByRole('button', { name: 'Accept IP-001 for Bình' }));
     expect(await screen.findByText('IP-001 is already lent from 2026-10-08 09:00')).toBeTruthy();
     expect(within(waiting).getByText('IP-001')).toBeTruthy();
   });
@@ -228,7 +251,7 @@ describe('Devices › Requests and History', () => {
     renderApp('/devices/requests');
     const row = within(await screen.findByRole('region', { name: 'Borrowed' })).getByText('AN-001').closest('tr')!;
     expect(within(row).getByText('Overdue')).toBeTruthy();
-    fireEvent.click(within(row).getByRole('button', { name: 'Return' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Return AN-001 from Dũng' }));
     await waitFor(() => expect(returned).toBe(true));
   });
 
@@ -236,8 +259,8 @@ describe('Devices › Requests and History', () => {
     as({ ...meBa, member_id: 'binh' });
     renderApp('/devices/requests');
     const row = within(await screen.findByRole('region', { name: 'Waiting' })).getByText('IP-001').closest('tr')!;
-    expect(within(row).getByRole('button', { name: 'Cancel' })).toBeTruthy();
-    expect(within(row).queryByRole('button', { name: 'Accept' })).toBeNull();
+    expect(within(row).getByRole('button', { name: 'Cancel request IP-001 for Bình' })).toBeTruthy();
+    expect(within(row).queryByRole('button', { name: /^Accept/ })).toBeNull();
     const other = within(screen.getByRole('region', { name: 'Accepted' })).getByText('PR-001').closest('tr')!;
     expect(within(other).queryByRole('button')).toBeNull();
   });
@@ -275,6 +298,7 @@ describe('Devices › Requests and History', () => {
     fireEvent.change(within(dialog).getByLabelText('Expected return'), { target: { value: '2027-01-02T09:00' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send request' }));
     expect(await within(dialog).findByText('The borrowing ends after the device expires on 2026-12-31')).toBeTruthy();
+    expect(within(dialog).getByLabelText('Expected return').getAttribute('aria-invalid')).toBe('true');
   });
 
   it('History lists returned, rejected and cancelled borrowings', async () => {
