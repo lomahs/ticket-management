@@ -60,7 +60,7 @@ export function SaveVersionDialog({ epic, close }: { epic: string; close: () => 
   return (
     <Dialog label="Save version" close={close}>
       <span className="eyebrow">Keeps a snapshot of the plan and of the Master schedule. The first one is the anken's Baseline plan; every line must be in Jira, pushed and up to date.</span>
-      <TextField label="Reason" value={reason} onChange={setReason} placeholder="e.g. Kick-off" />
+      <TextField label="Reason" value={reason} onChange={setReason} placeholder="e.g. Kick-off" autoFocus />
       <div style={{ display: 'flex', gap: 8 }}>
         <span className="spacer" />
         <Button appearance="subtle" onClick={close}>Cancel</Button>
