@@ -39,7 +39,6 @@ import tracker.application.ports.PlanDayRepository;
 import tracker.application.ports.PlanVersionRepository;
 import tracker.application.settings.TrackerSettings.FieldMapping;
 import tracker.domain.Allocations;
-import tracker.domain.AutoAllocator;
 import tracker.domain.Anken;
 import tracker.domain.AnkenScope;
 import tracker.domain.AutoAllocSettings;
@@ -522,56 +521,31 @@ public class DetailPlanService {
     }
 
     /**
-     * Fills the empty BA / BAL / JM slots of the unpushed rows ({@link AutoAllocator}, docs/auto-allocation.md): BAs, BALs and
-     * JMs from the phase's team in the master schedule. People already picked stay; the draft is saved. Refused with the first
-     * input problem left, the people staying. Then fills what each line has not planned yet ({@link #fill}): the cells already
-     * there stay.
+     * Fills what the lines of {@code phase} have not planned yet ({@link #fill}), from {@code start} (today when it is past): the
+     * cells already there stay. Nobody is picked: a row of the phase without its people is refused with that problem.
+     *
+     * @throws Invalid when the plan has no line in {@code phase}, the start is not yyyy-MM-dd, or a row of the phase lacks a person
      */
-    public DetailPlanView autoAllocate(AnkenScope scope, String epic) {
-        TrackerContext ctx = EstimationService.load(context, scope, epic);
-        List<EstimationRow> open = estimation.findByEpic(epic).stream().filter(r -> !r.pushed()).toList();
-        List<ScheduleVersion> saved = versions.findByEpic(epic);
-        if (saved.isEmpty()) {
-            throw new Invalid("Save a master schedule first", "plan");
-        }
-        AutoAllocSettings auto = ctx.settings.autoAllocationOf(epic);
-        Map<String, AutoAllocator.Phase> phases = new LinkedHashMap<>();
-        phases(saved.getLast()).forEach((name, p) -> phases.put(name, new AutoAllocator.Phase(auto.phaseStart().getOrDefault(name, p.start()),
-                p.end(), p.memberIds().stream().filter(id -> ctx.isMember(epic, id)).toList())));
-        Map<String, Role> roles = roles(ctx);
-        Allocations a = allocations.counted(scope).allocations();
-        StepWeights w = ctx.settings.stepWeightsOf(epic);
-        List<StepEdit> edits = estimation.stepEdits(epic);
-        RowLinks links = link(ctx, epic, edits, w);
-        // the steps already in Jira keep Jira's plan; a row with all of them there is pushed
-        open = open.stream().filter(r -> !links.whole().contains(r.id())).toList();
-        AutoAllocator.Input in = new AutoAllocator.Input(epic,
-                open.stream().map(r -> new AutoAllocator.Row(r.id(), r.phase(), r.steps(), r.effortH(), r.baId(), r.balId(), r.jmId(),
-                        links.open(PlanRows.steps(r.id(), r.steps(), r.effortH(), edits, w)))).toList(),
-                phases, roles, loads(ctx, epic, Set.of()), givenBefore(ctx, epic, Set.of()),
-                AutoAllocator.cached(auto.hours(DetailScheduler.hours(epic, a, ctx.cal), roles, ctx.cal)), ctx.cal, w,
-                ctx.settings.workingHours.hoursPerDay());
-        List<RowAssign> assigns;
+    public DetailPlanView autoAllocate(AnkenScope scope, String epic, String phase, String start) {
+        EstimationService.load(context, scope, epic);
         try {
-            assigns = AutoAllocator.allocate(in).stream().map(p -> new RowAssign(p.rowId(), p.baId(), p.balId(), p.jmId())).toList();
-        } catch (RuleError e) { // the people of a row cannot take it
-            throw new Invalid(e.getMessage(), "plan");
+            java.time.LocalDate.parse(start);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new Invalid("The start is not a date", "start");
         }
-        saveDraft(scope, epic, new DraftIn(open.stream().map(EstimationRow::id).toList(), assigns), false);
-        Basis basis = basis(scope, epic); // the rows and their people as saved: only cells change from here
-        List<PlanIssue> problems = basis.problems();
-        if (!problems.isEmpty()) {
-            // a row of a phase the master schedule does not have got nobody: that is the cause to name
-            for (PlanIssue p : problems) {
-                EstimationRow r = open.stream().filter(x -> Long.valueOf(x.id()).equals(p.rowId())).findFirst().orElse(null);
-                if (r != null && !phases.containsKey(r.phase()) && p.field().startsWith("pic_") && p.detail().startsWith("pick ")) {
-                    throw new Invalid(r.phase() + " is not in the master schedule: Auto allocate cannot pick the people of " + r.functionName(),
-                            "plan");
-                }
+        Basis basis = basis(scope, epic);
+        Computed c = compute(scope, epic, basis);
+        if (c.view().lines().stream().noneMatch(l -> l.phase().equals(phase))) {
+            throw new Invalid(phase + " has nothing to plan", "phase");
+        }
+        Set<Long> ofPhase = new HashSet<>();
+        basis.rows().stream().filter(r -> r.phase().equals(phase)).forEach(r -> ofPhase.add(r.id()));
+        for (PlanIssue p : basis.problems()) {
+            if (p.rowId() == null || ofPhase.contains(p.rowId())) {
+                throw new Invalid(p.message(), "plan");
             }
-            throw new Invalid(problems.getFirst().message(), "plan");
         }
-        fill(scope, epic, basis, a);
+        fill(scope, epic, basis, allocations.counted(scope).allocations(), phase, start);
         return compute(scope, epic, basis).view();
     }
 
@@ -581,17 +555,18 @@ public class DetailPlanService {
      * which keeps whether it was typed; a sub-task in Jira without pending cells first keeps Jira's plan from today on. Refused
      * (nothing written) when the people of an unpushed row cannot take it; a sub-task in Jira they cannot take keeps its Not yet.
      */
-    private void fill(AnkenScope scope, String epic, Basis basis, Allocations a) {
+    private void fill(AnkenScope scope, String epic, Basis basis, Allocations a, String phase, String start) {
         tx.executeWithoutResult(status -> {
             Computed c = compute(scope, epic, basis);
-            fill(epic, trim(epic, c) ? compute(scope, epic, basis) : c, a); // what was trimmed is free again
+            fill(epic, trim(epic, c, phase) ? compute(scope, epic, basis) : c, a, phase, start); // what was trimmed is free again
         });
     }
 
     /** Writes Auto allocate's trims of the sub-tasks in Jira planned over their total; whether there were any. */
-    private boolean trim(String epic, Computed c) {
+    private boolean trim(String epic, Computed c, String phase) {
         Map<String, List<Cell>> pending = cells.jiraCells(epic);
-        Map<String, Map<String, Double>> cut = MatrixFill.trims(c.view().lines(), pending.keySet(), c.ctx().today);
+        Map<String, Map<String, Double>> cut = MatrixFill.trims(c.view().lines().stream().filter(l -> l.phase().equals(phase)).toList(),
+                pending.keySet(), c.ctx().today);
         cut.forEach((key, days) -> {
             MatrixLine l = line(c, key);
             Map<String, Boolean> auto = new HashMap<>();
@@ -603,7 +578,7 @@ public class DetailPlanService {
         return !cut.isEmpty();
     }
 
-    private void fill(String epic, Computed c, Allocations a) {
+    private void fill(String epic, Computed c, Allocations a, String phase, String start) {
         TrackerContext ctx = c.ctx();
         List<MatrixLine> lines = c.view().lines();
         Map<String, MatrixLine> lineOf = new HashMap<>();
@@ -623,8 +598,8 @@ public class DetailPlanService {
         Map<String, Map<String, Double>> added;
         try {
             AutoAllocSettings auto = ctx.settings.autoAllocationOf(epic);
-            added = MatrixFill.fill(epic, lines, c.rows(), c.stepsOf(), phases(c.schedule()), jiraShares, jiraChains, typed, c.parts(),
-                    auto.hours(DetailScheduler.hours(epic, a, ctx.cal), roles(ctx), ctx.cal), auto.limits(), auto.phaseStart(),
+            added = MatrixFill.fill(epic, lines, c.rows(), c.stepsOf(), phase, start, jiraShares, jiraChains, typed, c.parts(),
+                    auto.hours(DetailScheduler.hours(epic, a, ctx.cal), roles(ctx), ctx.cal), auto.limits(),
                     ctx.cal, ctx.today, ctx.settings.workingHours.hoursPerDay(), c.weights());
         } catch (RuleError e) {
             throw new Invalid(e.getMessage(), "plan");

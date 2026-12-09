@@ -27,23 +27,12 @@ public class AutoAllocSettingsService {
     }
 
     /**
-     * Saves them whole: a phase without a date, an empty max effort or an empty max tasks removes it.
+     * Saves them whole: an empty max effort or an empty max tasks removes it.
      *
-     * @throws Invalid on a date that is not yyyy-MM-dd, a max effort below 0, a max tasks below 1 or an unknown group
+     * @throws Invalid on a max effort below 0, a max tasks below 1 or an unknown group
      */
-    public AutoAllocSettings save(String epic, Map<String, @Nullable String> phaseStart, @Nullable Double maxEffortBa,
-                                  @Nullable Double maxEffortBal, Map<String, @Nullable Integer> maxTasks, @Nullable Double underEffortH) {
-        Map<String, String> starts = new LinkedHashMap<>();
-        phaseStart.forEach((phase, day) -> {
-            if (Text.hasText(day)) {
-                try {
-                    LocalDate.parse(day);
-                } catch (DateTimeParseException e) {
-                    throw new Invalid("The start of " + phase + " is not a date", "phase_start." + phase);
-                }
-                starts.put(phase, day);
-            }
-        });
+    public AutoAllocSettings save(String epic, @Nullable Double maxEffortBa, @Nullable Double maxEffortBal,
+                                  Map<String, @Nullable Integer> maxTasks, @Nullable Double underEffortH) {
         check(maxEffortBa, "max_effort_ba");
         check(maxEffortBal, "max_effort_bal");
         Map<String, Integer> caps = new LinkedHashMap<>();
@@ -62,7 +51,7 @@ public class AutoAllocSettingsService {
         if (!(under >= 0)) {
             throw new Invalid("The under-effort margin is 0 hours or more", "under_effort_h");
         }
-        AutoAllocSettings a = new AutoAllocSettings(starts, maxEffortBa, maxEffortBal, caps, under);
+        AutoAllocSettings a = new AutoAllocSettings(maxEffortBa, maxEffortBal, caps, under);
         settings.update(s -> s.autoAllocation.put(epic, a));
         return a;
     }

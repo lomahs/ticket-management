@@ -43,8 +43,7 @@ final class MatrixFill {
      * Ref → day → hours Auto allocate adds; nothing for a line with Not yet <= 0, a removed line or a Closed sub-task.
      * <ul>
      * <li>The unpushed rows first, in row order, then their steps in step order: each step not removed with Not yet is placed
-     * on its own, for its Not yet, from the latest of its phase's start ({@code phaseStart}, else the master Start),
-     * {@code today} and the day after the last day (its cells and what was placed) of every earlier step of its row: a step
+     * of {@code phase} on its own, for its Not yet, from the latest of {@code start}, {@code today} and the day after the last day (its cells and what was placed) of every earlier step of its row: a step
      * starts once the one before it is done.</li>
      * <li>Then each sub-task in Jira, function by function in step order, for its Not yet by {@code jiraShares}: from the
      * latest of {@code today}, its last cell and the day after the last day from today on (cells and what was placed) of every
@@ -53,7 +52,8 @@ final class MatrixFill {
      *
      * @param hours      the hours a member may be given on a day (Auto allocate's max effort, else the allocation)
      * @param limits     the most tasks a member takes a day per group
-     * @param phaseStart phase → the day Auto allocate starts it, in place of the master schedule's Start
+     * @param phase      the phase planned: the lines of any other phase are left as they are
+     * @param start        the day the user wants the phase to start
      *
      * @param jiraShares issue key → who carries a sub-task's hours from today on (a pending PIC included)
      * @param jiraChains issue key → the function it is a step of ("fn:&lt;id&gt;"), else its own key
@@ -62,10 +62,10 @@ final class MatrixFill {
      * @throws RuleError when the people of an unpushed row's step cannot take it, as {@link DetailScheduler#schedule}
      */
     static Map<String, Map<String, Double>> fill(String epic, List<MatrixLine> lines, List<EstimationRow> rows,
-                                                 Map<Long, List<PlanRows.RowStep>> stepsOf, Map<String, PhaseRow> phases,
+                                                 Map<Long, List<PlanRows.RowStep>> stepsOf, String phase, String start,
                                                  Map<String, List<Effort.PlanShare>> jiraShares, Map<String, String> jiraChains,
                                                  Map<String, Set<String>> typed, List<DetailScheduler.Part> parts, DetailScheduler.Hours hours,
-                                                 DetailScheduler.Limits limits, Map<String, String> phaseStart, WorkCalendar cal, String today,
+                                                 DetailScheduler.Limits limits, WorkCalendar cal, String today,
                                                  double jmHoursPerDay, StepWeights w) {
         Map<String, MatrixLine> lineOf = new HashMap<>();
         lines.forEach(l -> lineOf.put(l.ref(), l));
@@ -81,7 +81,9 @@ final class MatrixFill {
         Run run = new Run(epic, ledger, tasks, hours, limits, cal, jmHoursPerDay, w.daySplit());
 
         for (EstimationRow r : rows) {
-            PhaseRow phase = phases.get(r.phase());
+            if (!phase.equals(r.phase())) {
+                continue;
+            }
             String before = null; // the last day of the row's earlier steps: their cells and what was placed
             for (PlanRows.RowStep st : stepsOf.getOrDefault(r.id(), List.of())) {
                 MatrixLine l = lineOf.get(st.ref());
@@ -90,7 +92,6 @@ final class MatrixFill {
                 }
                 String end = l.end();
                 if (l.planNotYetH() > EPS) {
-                    String start = phaseStart.getOrDefault(r.phase(), phase == null ? null : phase.start());
                     String earliest = from(today, start, after(before));
                     DetailScheduler.Chain c = PlanRows.chain(r.phase(), List.of(new PlanRows.RowStep(st.kind(), st.ref(), l.planNotYetH(), null)),
                             r.baId(), r.balId(), r.jmId(), w, earliest);
@@ -105,7 +106,7 @@ final class MatrixFill {
         // the sub-tasks in Jira, function by function, each function's steps in step order
         Map<String, List<MatrixLine>> chains = new LinkedHashMap<>();
         for (MatrixLine l : lines) {
-            if (l.issueKey() != null && !l.closed() && !l.removed()) {
+            if (l.issueKey() != null && !l.closed() && !l.removed() && phase.equals(l.phase())) {
                 chains.computeIfAbsent(jiraChains.getOrDefault(l.issueKey(), l.issueKey()), k -> new ArrayList<>()).add(l);
             }
         }
@@ -134,7 +135,7 @@ final class MatrixFill {
                 }
                 DetailScheduler.Step step = left > EPS ? jiraStep(l, left, jiraShares) : null;
                 if (step != null) {
-                    String earliest = from(today, l.end(), after(before));
+                    String earliest = from(today, latest(start, l.end()), after(before));
                     try {
                         end = latest(end, run.place(new DetailScheduler.Chain(earliest, List.of(step))));
                     } catch (RuleError e) { // its people have no hours for it: it keeps its Not yet

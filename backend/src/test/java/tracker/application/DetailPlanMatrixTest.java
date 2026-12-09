@@ -61,7 +61,6 @@ import tracker.application.service.AllocationService;
 import tracker.application.service.Baselines;
 import tracker.application.service.EstimationService;
 import tracker.application.service.MasterScheduleService;
-import tracker.application.service.MasterScheduleService.PhaseRowIn;
 import tracker.application.service.TicketService;
 import tracker.application.service.TicketService.NewTicket;
 import tracker.domain.AccessStatus;
@@ -127,12 +126,24 @@ class DetailPlanMatrixTest {
         return scheduled("2026-10-12");
     }
 
+    /** Where Auto allocate starts ITA ({@link #allocate}). */
+    String itaStart = "2026-10-12";
+
+    /** Auto allocate on every phase of the plan: ITA from its start, ITB from Monday 19, any other from today. */
+    DetailPlanView allocate() {
+        DetailPlanView v = detail.view(ALL, EPIC);
+        for (String phase : v.lines().stream().map(MatrixLine::phase).distinct().toList()) {
+            String start = phase.equals("ITA") ? itaStart : phase.equals("ITB") ? "2026-10-19" : Dataset.DEMO_TODAY;
+            v = detail.autoAllocate(ALL, EPIC, phase, start);
+        }
+        return v;
+    }
+
     List<EstimationRow> scheduled(String itaStart) {
+        this.itaStart = itaStart;
         task("ITB Execute");
         estimation.save(ALL, EPIC, List.of(row(0, "Login", 5, 8, task("ITA Create test case")), row(1, "Run", null, 16, task("ITA Execute")),
                 row(2, "Pay", 3, 8, task("ITB Create test case"))));
-        schedule.save(ADMIN, ALL, EPIC, List.of(new PhaseRowIn("ITA", itaStart, List.of("an", "binh", "minh")),
-                new PhaseRowIn("ITB", "2026-10-19", List.of("an", "minh"))), "Kick-off");
         return estimationRows.findByEpic(EPIC);
     }
 
@@ -359,7 +370,7 @@ class DetailPlanMatrixTest {
         inJira("PAY-9151", "ITA Create test case", "Login", StepKind.CREATE);
         inJira("PAY-9152", "ITA Create test case", "Login", StepKind.BAL_REVIEW);
         inJira("PAY-9153", "ITA Execute", "Login", StepKind.FIX_BAL); // another Task: another function
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC); // plans the steps not in Jira only
+        DetailPlanView v = allocate(); // plans the steps not in Jira only
         assertThat(v.lines()).filteredOn(l -> Objects.equals(l.rowId(), login)).extracting(MatrixLine::ref)
                 .containsExactly(login + ":fixb", login + ":jmr", login + ":fixj"); // Jira's plan stands for Create and BAL Review
         assertThat(line(v, "PAY-9151").linkedRowId()).isEqualTo(login);
@@ -480,8 +491,6 @@ class DetailPlanMatrixTest {
         long run = rows.get(1).id();
         assign(rows, new RowAssign(run, "an", null, null));
         // a master schedule ending before today, cells before today, every open sub-task in Jira Closed
-        schedule.save(ADMIN, ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-08-03", List.of("an")), new PhaseRowIn("ITB", "2026-08-10", List.of("an"))),
-                "Earlier");
         closeDemoSubtasks();
         cells.saveRowCells(List.of(new Cell(String.valueOf(run), "2026-08-04", 2, false)));
         DetailPlanView v = detail.view(ALL, EPIC);
@@ -710,7 +719,7 @@ class DetailPlanMatrixTest {
         List<EstimationRow> rows = staffed();
         String run = String.valueOf(rows.get(1).id());
         detail.saveCells(ALL, EPIC, List.of(new CellIn(run, "2026-10-12", 4)));
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        DetailPlanView v = allocate();
         MatrixLine l = line(v, run);
         assertThat(l.cells()).filteredOn(c -> c.day().equals("2026-10-12")).containsExactly(new DayHours("2026-10-12", 4, false));
         assertThat(l.notYetH()).isZero();
@@ -722,7 +731,7 @@ class DetailPlanMatrixTest {
     void autoAllocateKeepsStepOrder() {
         List<EstimationRow> rows = staffed();
         long login = rows.get(0).id();
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        DetailPlanView v = allocate();
         List<MatrixLine> lines = v.lines().stream().filter(l -> Objects.equals(l.rowId(), login)).toList();
         assertThat(lines).hasSize(5).allMatch(l -> !l.outOfOrder()).allMatch(l -> Math.abs(l.notYetH()) < 0.01)
                 .allMatch(l -> l.cells().stream().allMatch(DayHours::auto));
@@ -731,14 +740,15 @@ class DetailPlanMatrixTest {
         for (int k = 1; k < steps.size(); k++) {
             assertThat(line(v, login + ":" + steps.get(k)).start()).as(steps.get(k)).isGreaterThan(line(v, login + ":" + steps.get(k - 1)).end());
         }
-        assertThat(line(v, login + ":create").start()).isGreaterThanOrEqualTo("2026-10-12"); // the phase's master Start
+        assertThat(line(v, login + ":create").start()).isGreaterThanOrEqualTo("2026-10-12"); // the start Auto allocate was given
     }
 
     @Test
-    void autoAllocateSettingsMoveThePhaseStartAndCapTheTasksOfADay(@Autowired AutoAllocSettingsService autoSettings) {
+    void autoAllocateStartsThePhaseOnTheDayGivenAndCapsTheTasksOfADay(@Autowired AutoAllocSettingsService autoSettings) {
         List<EstimationRow> rows = staffed();
-        autoSettings.save(EPIC, Map.of(rows.get(0).phase(), "2026-10-19"), 8.0, null, Map.of("create", 1), 2.0);
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        autoSettings.save(EPIC, 8.0, null, Map.of("create", 1), 2.0);
+        itaStart = "2026-10-19";
+        DetailPlanView v = allocate();
         List<MatrixLine> phaseLines = v.lines().stream().filter(l -> l.rowId() != null && l.phase().equals(rows.get(0).phase())).toList();
         assertThat(phaseLines).isNotEmpty().allMatch(l -> l.start() == null || l.start().compareTo("2026-10-19") >= 0);
         // one Create (or ticket) of the plan a day at most for each member (the plan Jira had already is not Auto allocate's)
@@ -762,14 +772,10 @@ class DetailPlanMatrixTest {
     @Test
     void autoAllocateSettingsAreCheckedAndSavedWhole(@Autowired AutoAllocSettingsService autoSettings) {
         assertThat(autoSettings.get(EPIC)).isEqualTo(AutoAllocSettings.DEFAULT);
-        assertThatThrownBy(() -> autoSettings.save(EPIC, Map.of("ITA", "19/10"), null, null, Map.of(), null)).isInstanceOf(Invalid.class);
-        assertThatThrownBy(() -> autoSettings.save(EPIC, Map.of(), null, null, Map.of("fix", 0), null)).isInstanceOf(Invalid.class);
-        assertThatThrownBy(() -> autoSettings.save(EPIC, Map.of(), null, null, Map.of("other", 1), null)).isInstanceOf(Invalid.class);
-        Map<String, String> starts = new java.util.HashMap<>();
-        starts.put("ITA", "2026-10-19");
-        starts.put("ITB", "");
-        AutoAllocSettings a = autoSettings.save(EPIC, starts, 7.0, 6.0, Map.of("create", 2, "fix", 3), null);
-        assertThat(a.phaseStart()).containsOnly(Map.entry("ITA", "2026-10-19"));
+        assertThatThrownBy(() -> autoSettings.save(EPIC, null, null, Map.of("fix", 0), null)).isInstanceOf(Invalid.class);
+        assertThatThrownBy(() -> autoSettings.save(EPIC, null, null, Map.of("other", 1), null)).isInstanceOf(Invalid.class);
+        AutoAllocSettings a = autoSettings.save(EPIC, 7.0, 6.0, Map.of("create", 2, "fix", 3), null);
+        assertThat(a.maxEffortBa()).isEqualTo(7.0);
         assertThat(a.underEffortH()).isEqualTo(2);
         assertThat(autoSettings.get(EPIC)).isEqualTo(a);
     }
@@ -783,7 +789,7 @@ class DetailPlanMatrixTest {
         MatrixLine before = line(detail.view(ALL, EPIC), key);
         assertThat(before.pending()).isTrue();
         assertThat(before.planNotYetH()).isEqualTo(16 - 12); // its Original Estimate less the hours of every day
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        DetailPlanView v = allocate();
         MatrixLine l = line(v, key);
         assertThat(l.planNotYetH()).isZero();
         assertThat(l.cells()).filteredOn(DayHours::auto).isNotEmpty().allMatch(c -> c.day().compareTo("2026-10-08") >= 0);
@@ -798,7 +804,7 @@ class DetailPlanMatrixTest {
         staffed();
         String key = jiraSubtask();
         planDays.save(key, Map.of("2026-10-06", 4.0, "2026-10-07", 4.0)); // 8h of a 16h sub-task planned, none pending
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        DetailPlanView v = allocate();
         MatrixLine l = line(v, key);
         assertThat(l.pending()).isTrue();
         assertThat(l.planNotYetH()).isZero();
@@ -822,7 +828,7 @@ class DetailPlanMatrixTest {
         MatrixLine an = line(before, "PAY-1180");
         assertThat(an.picId()).isEqualTo("an");
         assertThat(an.planNotYetH()).isPositive();
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        DetailPlanView v = allocate();
         // nothing ahead for Chi, who has no hours on it (the hours already logged go on their days, which needs none)
         assertThat(line(v, "PAY-1176").cells()).noneMatch(c -> c.day().compareTo("2026-10-07") >= 0 && c.hours() > 0);
         assertThat(line(v, "PAY-1176").planNotYetH()).isPositive();
@@ -837,7 +843,7 @@ class DetailPlanMatrixTest {
         rewrite(key, 8, 2, List.of(new Worklog("2026-10-06", "an", 6, ""))); // Original Estimate 8h
         planDays.save(key, Map.of("2026-10-06", 4.0, "2026-10-07", 4.0, "2026-10-08", 2.0)); // 10h on its days
         assertThat(line(detail.view(ALL, EPIC), key).planNotYetH()).isEqualTo(-2);
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        DetailPlanView v = allocate();
         MatrixLine l = line(v, key);
         assertThat(l.planNotYetH()).isZero();
         // the latest day goes first; the past stays
@@ -853,7 +859,7 @@ class DetailPlanMatrixTest {
         String key = jiraSubtask(); // Original Estimate 16h, planned 2026-10-06..08
         rewrite(key, 16, 10, List.of(new Worklog("2026-10-06", "an", 6, ""))); // 6h logged on a day the plan has nothing on
         planDays.save(key, Map.of("2026-10-07", 2.0, "2026-10-08", 2.0));
-        MatrixLine l = line(detail.autoAllocate(ALL, EPIC), key);
+        MatrixLine l = line(allocate(), key);
         assertThat(l.cells()).filteredOn(c -> c.day().equals("2026-10-06")).singleElement().satisfies(c -> assertThat(c.hours()).isEqualTo(6));
         assertThat(l.planNotYetH()).isZero(); // 6h on the past day, the other 6h ahead: not the work done again
         assertThat(l.cells().stream().filter(c -> c.day().compareTo("2026-10-07") >= 0).mapToDouble(DayHours::hours).sum()).isEqualTo(10);
@@ -866,7 +872,7 @@ class DetailPlanMatrixTest {
         rewrite(key, 16, 10, List.of(new Worklog("2026-10-06", "an", 6, "")));
         planDays.save(key, Map.of("2026-10-07", 2.0, "2026-10-08", 2.0));
         cells.saveJiraCells(EPIC, List.of(new Cell(key, "2026-10-06", 0, false))); // nothing planned that day, on purpose
-        MatrixLine l = line(detail.autoAllocate(ALL, EPIC), key);
+        MatrixLine l = line(allocate(), key);
         assertThat(l.cells()).noneMatch(c -> c.day().equals("2026-10-06"));
         assertThat(cells.jiraCells(EPIC).get(key)).contains(new Cell(key, "2026-10-06", 0, false));
     }
@@ -878,7 +884,7 @@ class DetailPlanMatrixTest {
         rewrite(key, 0, 6, List.of()); // no Original Estimate: nothing to trim against
         planDays.save(key, Map.of("2026-10-07", 3.0, "2026-10-08", 3.0));
         List<DayHours> before = line(detail.view(ALL, EPIC), key).cells();
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        DetailPlanView v = allocate();
         assertThat(line(v, key).cells()).isEqualTo(before);
         assertThat(cells.jiraCells(EPIC)).doesNotContainKey(key);
         cells.saveJiraCells(EPIC, List.of(new Cell(key, "2026-10-08", 2, false)));
@@ -892,7 +898,7 @@ class DetailPlanMatrixTest {
         rewrite(key, 8, 2, List.of(new Worklog("2026-10-06", "an", 6, ""))); // Original Estimate 8h
         planDays.save(key, Map.of("2026-10-06", 4.0));
         cells.saveJiraCells(EPIC, List.of(new Cell(key, "2026-10-08", 5, false), new Cell(key, "2026-10-09", 2, true))); // 11h on its days
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        DetailPlanView v = allocate();
         MatrixLine l = line(v, key);
         // Auto allocate's 2h go; the 5h typed stay, over the Original Estimate
         assertThat(l.cells()).filteredOn(c -> c.day().compareTo("2026-10-07") >= 0).containsExactly(new DayHours("2026-10-08", 5, false));
@@ -907,7 +913,7 @@ class DetailPlanMatrixTest {
         issues.save(probe("PAY-9503", StepKind.FIX_BAL, Status.WIP, "2026-10-01", "2026-10-02", 10));
         cells.saveJiraCells(EPIC, List.of(new Cell("PAY-9503", "2026-10-01", 0, false), new Cell("PAY-9503", "2026-10-02", 0, false)));
         assertThat(line(detail.view(ALL, EPIC), "PAY-9503").planNotYetH()).isEqualTo(10);
-        MatrixLine l = line(detail.autoAllocate(ALL, EPIC), "PAY-9503");
+        MatrixLine l = line(allocate(), "PAY-9503");
         assertThat(l.planNotYetH()).isZero();
         assertThat(l.cells()).filteredOn(c -> c.day().compareTo("2026-10-07") >= 0).isNotEmpty();
     }
@@ -917,7 +923,7 @@ class DetailPlanMatrixTest {
         List<EstimationRow> rows = staffed();
         long run = rows.get(1).id();
         assign(rows, new RowAssign(run, "chi", null, null)); // a member of the anken, with no hours on it
-        assertThatThrownBy(() -> detail.autoAllocate(ALL, EPIC)).isInstanceOf(AppError.Invalid.class)
+        assertThatThrownBy(() -> allocate()).isInstanceOf(AppError.Invalid.class)
                 .hasMessageStartingWith("chi has no free hours on PAY-1100").hasFieldOrPropertyWithValue("field", "plan");
         // the people stay; no cell is written
         assertThat(estimationRows.findByEpic(EPIC)).filteredOn(r -> r.id() == run).singleElement()
@@ -931,7 +937,7 @@ class DetailPlanMatrixTest {
         List<EstimationRow> rows = staffed();
         long login = rows.get(0).id();
         detail.saveCells(ALL, EPIC, List.of(new CellIn(login + ":create", "2026-10-14", 4))); // 4h of 8h, on Wednesday
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        DetailPlanView v = allocate();
         List<MatrixLine> lines = v.lines().stream().filter(l -> Objects.equals(l.rowId(), login)).toList();
         assertThat(lines).allMatch(l -> !l.outOfOrder()).allMatch(l -> Math.abs(l.notYetH()) < 0.01);
         assertThat(line(v, login + ":create").cells()).filteredOn(c -> c.day().equals("2026-10-14")).singleElement() // stays typed
@@ -944,7 +950,7 @@ class DetailPlanMatrixTest {
         List<EstimationRow> rows = staffed();
         long login = rows.get(0).id();
         detail.saveCells(ALL, EPIC, List.of(new CellIn(login + ":balr", "2026-10-20", 2))); // BAL Review typed in full
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        DetailPlanView v = allocate();
         List<MatrixLine> lines = v.lines().stream().filter(l -> Objects.equals(l.rowId(), login)).toList();
         assertThat(lines).allMatch(l -> !l.outOfOrder()).allMatch(l -> Math.abs(l.notYetH()) < 0.01);
         assertThat(line(v, login + ":balr").cells()).containsExactly(new DayHours("2026-10-20", 2, false));
@@ -959,7 +965,7 @@ class DetailPlanMatrixTest {
                 null, null, 6, 6, "2026-10-01", Status.WIP.value(), null, null, null, List.of(), List.of(), "an", List.of()));
         cells.saveJiraEdit(EPIC, new JiraEdit("PAY-9201", null, "binh"));
         assertThat(line(detail.view(ALL, EPIC), "PAY-9201").notYetH()).isEqualTo(6);
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        DetailPlanView v = allocate();
         MatrixLine l = line(v, "PAY-9201");
         assertThat(l.notYetH()).isZero();
         assertThat(l.cells()).isNotEmpty().allMatch(c -> c.day().compareTo("2026-10-07") >= 0);
@@ -970,7 +976,7 @@ class DetailPlanMatrixTest {
         List<EstimationRow> rows = staffed();
         long login = rows.get(0).id();
         detail.editStep(ALL, EPIC, new StepIn(login, "jmr", 17.0, false)); // more than two days of the JM's working hours
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
+        DetailPlanView v = allocate();
         MatrixLine jmr = line(v, login + ":jmr");
         assertThat(jmr.notYetH()).isZero();
         List<Double> hours = jmr.cells().stream().map(DayHours::hours).toList();
@@ -979,14 +985,6 @@ class DetailPlanMatrixTest {
         double each = Math.floor(1700.0 / hours.size()) / 100;
         assertThat(hours.subList(0, hours.size() - 1)).allMatch(h -> h == each);
         assertThat(hours.getLast()).isCloseTo(17 - each * (hours.size() - 1), within(1e-9));
-    }
-
-    @Test
-    void autoAllocateNeedsTheMasterSchedule() {
-        task("ITB Execute");
-        estimation.save(ALL, EPIC, List.of(row(0, "Run", null, 16, task("ITA Execute"))));
-        assertThatThrownBy(() -> detail.autoAllocate(ALL, EPIC)).isInstanceOf(AppError.Invalid.class)
-                .hasMessage("Save a master schedule first");
     }
 
     @Test
@@ -1147,7 +1145,7 @@ class DetailPlanMatrixTest {
     void pushingSomeStepsOfAFunctionLeavesItsOtherStepsToPush() {
         List<EstimationRow> rows = staffed();
         closeDemoSubtasks();
-        detail.autoAllocate(ALL, EPIC);
+        allocate();
         String login = String.valueOf(rows.get(0).id());
         assertThat(detail.push(ADMIN, ALL, EPIC, new PushIn(List.of(login + ":create"), false)).created()).containsOnlyKeys(login + ":create");
         assertThat(estimationRows.findByEpic(EPIC).getFirst().pushed()).isFalse();

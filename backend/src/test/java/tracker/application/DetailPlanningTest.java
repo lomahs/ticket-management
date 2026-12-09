@@ -56,7 +56,6 @@ import tracker.application.service.DetailPlanService.DraftIn;
 import tracker.application.service.DetailPlanService.RowAssign;
 import tracker.application.service.MasterScheduleService;
 import tracker.application.service.MasterScheduleService.MasterScheduleView;
-import tracker.application.service.MasterScheduleService.PhaseRowIn;
 import tracker.domain.AccessStatus;
 import tracker.domain.Allocation;
 import tracker.domain.Issue;
@@ -202,8 +201,6 @@ class DetailPlanningTest {
     List<EstimationRow> planned() {
         assertThat(loader.load(ALL).ankenMembers.get(EPIC)).contains("an", "binh", "minh", "tanaka");
         estimate();
-        schedule.save(ADMIN, ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("an", "binh")),
-                new PhaseRowIn("ITB", "2026-10-19", List.of("an"))), "Kick-off");
         List<EstimationRow> rows = estimationRows.findByEpic(EPIC);
         detail.saveDraft(ALL, EPIC, new DraftIn(rows.stream().map(EstimationRow::id).toList(), List.of(
                 new RowAssign(rows.get(0).id(), "an", "minh", "tanaka"), new RowAssign(rows.get(1).id(), "an", null, null),
@@ -223,7 +220,7 @@ class DetailPlanningTest {
 
     /** Makes the plan pushable: Auto allocate fills what is not planned yet, and the demo's own sub-tasks of the anken are Closed. */
     void readyToPush() {
-        detail.autoAllocate(ALL, EPIC);
+        allocate();
         for (Issue i : issues.findAll()) {
             if (i.kind() == tracker.domain.IssueKind.SUBTASK && EPIC.equals(i.epicKey()) && i.status() != tracker.domain.Status.CLOSED) {
                 issues.save(new Issue(i.key(), i.project(), i.epicKey(), i.parentKey(), i.kind(), i.summary(), i.phase(), tracker.domain.Status.CLOSED,
@@ -314,66 +311,56 @@ class DetailPlanningTest {
         assertThat(v.tasks()).extracting(t -> t.key()).contains(task("ITA Execute"));
     }
 
+
+
+
+
+    /** Auto allocate on every phase of the plan: ITA from Monday 12, ITB from Monday 19, any other from today. */
+    DetailPlanView allocate() {
+        DetailPlanView v = detail.view(ALL, EPIC);
+        for (String phase : v.lines().stream().map(MatrixLine::phase).distinct().toList()) {
+            String start = phase.equals("ITA") ? "2026-10-12" : phase.equals("ITB") ? "2026-10-19" : Dataset.DEMO_TODAY;
+            v = detail.autoAllocate(ALL, EPIC, phase, start);
+        }
+        return v;
+    }
+
     @Test
-    void autoAllocateFillsEmptySlotsWithWhoFinishesSoonestAndKeepsPicks() {
+    void autoAllocateFillsOnlyThePhaseFromItsStart() {
+        List<EstimationRow> rows = planned();
+        DetailPlanView v = detail.autoAllocate(ALL, EPIC, "ITA", "2026-10-14");
+        assertThat(lines(v, rows.get(0).id()).getFirst().start()).isEqualTo("2026-10-14");
+        assertThat(lines(v, rows.get(0).id())).allMatch(l -> l.notYetH() < 0.01);
+        assertThat(lines(v, rows.get(2).id())).allMatch(l -> l.cells().isEmpty()); // Pay is ITB's
+    }
+
+    @Test
+    void autoAllocateWithAPastStartStartsToday() {
+        List<EstimationRow> rows = planned();
+        DetailPlanView v = detail.autoAllocate(ALL, EPIC, "ITA", "2026-10-01");
+        assertThat(lines(v, rows.get(0).id()).getFirst().start()).isEqualTo(Dataset.DEMO_TODAY);
+    }
+
+    @Test
+    void autoAllocateRefusesAPhaseWithNothingToPlanOrABadDate() {
+        planned();
+        assertThatThrownBy(() -> detail.autoAllocate(ALL, EPIC, "UAT", "2026-10-12")).isInstanceOf(Invalid.class)
+                .hasMessage("UAT has nothing to plan").extracting("field").isEqualTo("phase");
+        assertThatThrownBy(() -> detail.autoAllocate(ALL, EPIC, "ITA", "12/10")).isInstanceOf(Invalid.class)
+                .extracting("field").isEqualTo("start");
+    }
+
+    @Test
+    void autoAllocateDoesNotPickPeople() {
         estimate();
-        schedule.save(ADMIN, ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("an", "binh", "minh", "tanaka")),
-                new PhaseRowIn("ITB", "2026-10-19", List.of("an", "minh"))), "Kick-off");
         List<EstimationRow> rows = estimationRows.findByEpic(EPIC);
         detail.saveDraft(ALL, EPIC, new DraftIn(rows.stream().map(EstimationRow::id).toList(),
-                List.of(new RowAssign(rows.get(0).id(), "an", null, null))));
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC);
-        assertThat(v.rows()).extracting(r -> r.functionName() + "=" + r.baId() + "/" + r.balId() + "/" + r.jmId())
-                .containsExactly("Login=an/minh/tanaka", // an was picked; the BAL and JM come from the phase team
-                        "Run=binh/null/null", // an is busy with Login, so Bình finishes sooner
-                        "Pay=an/minh/null"); // the only BA of the ITB team; a 3-step function has no JM
-        assertThat(v.problems()).isEmpty();
-    }
-
-    @Test
-    void autoAllocateTakesTheJmFromThePhaseTeamOnly() {
-        estimate();
-        schedule.save(ADMIN, ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("an", "binh", "minh")),
-                new PhaseRowIn("ITB", "2026-10-19", List.of("an", "minh"))), "Kick-off");
-        // tanaka is a JM of the anken but not in the ITA team: Login's JM stays empty; its BA and BAL are filled
-        assertThatThrownBy(() -> detail.autoAllocate(ALL, EPIC)).isInstanceOf(Invalid.class).hasMessage("Row 1 (Login): pick a JM");
-        DetailPlanView v = detail.view(ALL, EPIC);
-        assertThat(v.rows()).filteredOn(r -> r.functionName().equals("Login")).singleElement()
-                .satisfies(r -> assertThat(r.jmId()).isNull()).satisfies(r -> assertThat(r.balId()).isEqualTo("minh"));
-    }
-
-    @Test
-    void autoAllocateRemembersItsPicksSoTheyClearApartFromWhatWasSetByHand() {
-        estimate();
-        schedule.save(ADMIN, ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("an", "binh", "minh", "tanaka")),
-                new PhaseRowIn("ITB", "2026-10-19", List.of("an", "minh"))), "Kick-off");
-        List<EstimationRow> rows = estimationRows.findByEpic(EPIC);
-        List<Long> order = rows.stream().map(EstimationRow::id).toList();
-        detail.saveDraft(ALL, EPIC, new DraftIn(order, List.of(new RowAssign(rows.get(0).id(), "an", null, null))));
-        DetailPlanView v = detail.autoAllocate(ALL, EPIC); // Login=an/minh/tanaka, Run=binh, Pay=an/minh
-        assertThat(v.byHand()).extracting(h -> h.rowId() + " " + h.ba() + h.bal() + h.jm()).containsExactly(rows.get(0).id() + " truefalsefalse");
-        // Run's member picked by hand (the draft sends every row, the unchanged ones stay Auto allocate's)
-        v = detail.saveDraft(ALL, EPIC, new DraftIn(order, v.rows().stream().map(r -> new RowAssign(r.id(),
-                r.id() == rows.get(1).id() ? "an" : r.baId(), r.balId(), r.jmId())).toList()));
-        assertThat(v.byHand()).extracting(h -> h.rowId()).containsExactly(rows.get(0).id(), rows.get(1).id());
-
-        v = detail.clear(ALL, EPIC, true);
-        assertThat(v.rows()).extracting(r -> r.functionName() + "=" + r.baId() + "/" + r.balId() + "/" + r.jmId())
-                .containsExactly("Login=an/null/null", "Run=an/null/null", "Pay=null/null/null");
-        v = detail.autoAllocate(ALL, EPIC); // fills the slots again around what was set by hand
-        assertThat(v.rows()).allMatch(r -> r.baId() != null);
-        assertThat(v.rows().get(1).baId()).isEqualTo("an");
-
-        v = detail.clear(ALL, EPIC, false);
-        assertThat(v.rows()).allMatch(r -> r.baId() == null && r.balId() == null && r.jmId() == null);
-        assertThat(v.byHand()).isEmpty();
-        assertThat(estimationRows.autoPicks(EPIC)).isEmpty();
-    }
-
-    @Test
-    void autoAllocateNeedsAMasterSchedule() {
-        estimate();
-        assertThatThrownBy(() -> detail.autoAllocate(ALL, EPIC)).isInstanceOf(Invalid.class).hasMessage("Save a master schedule first");
+                List.of(new RowAssign(rows.get(0).id(), "an", null, "tanaka"), new RowAssign(rows.get(1).id(), "an", null, null))));
+        assertThatThrownBy(() -> detail.autoAllocate(ALL, EPIC, "ITA", "2026-10-12")).isInstanceOf(Invalid.class)
+                .hasMessage("Row 1 (Login): pick a BAL");
+        assertThat(detail.view(ALL, EPIC).rows().getFirst().balId()).isNull();
+        // ITB's Pay has nobody either, but only ITA's rows are checked: ITB is planned on its own run
+        assertThat(lines(detail.view(ALL, EPIC), rows.get(1).id())).allMatch(l -> l.cells().isEmpty());
     }
 
     @Test
@@ -388,35 +375,14 @@ class DetailPlanningTest {
         assertThat(swapped.lines().getFirst().cells()).containsExactly(new DayHours("2026-10-12", 8, false));
     }
 
-    @Test
-    void autoAllocateNamesAPhaseTheMasterScheduleLacks() {
-        estimate();
-        schedule.save(ADMIN, ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("an"))), "Kick-off");
-        assertThatThrownBy(() -> detail.autoAllocate(ALL, EPIC)).isInstanceOf(Invalid.class)
-                .hasMessageStartingWith("ITB is not in the master schedule: Auto allocate cannot pick the people of");
-    }
 
     @Test
-    void detailPlanListsProblemsWithoutTheMasterSchedule() {
+    void detailPlanListsTheProblemsOfItsRows() {
         estimate();
         DetailPlanView v = detail.view(ALL, EPIC);
         assertThat(v.problems()).contains("Row 1 (Login): pick a BA").noneMatch(x -> x.contains("master schedule"));
         assertThat(v.lines().stream().filter(l -> l.rowId() != null)).allMatch(l -> l.cells().isEmpty());
-        schedule.save(ADMIN, ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("an"))), "Kick-off");
-        List<String> p = detail.view(ALL, EPIC).problems();
-        assertThat(p).contains("Row 1 (Login): pick a BA", "Row 2 (Run): pick a member").noneMatch(x -> x.contains("master schedule"));
-        assertThat(p).noneMatch(x -> x.contains("choose a Task"));
-    }
-
-    @Test
-    void planEndLaterThanMasterEndIsReported() {
-        List<EstimationRow> rows = planned();
-        plan(String.valueOf(rows.get(1).id()), "2026-12-01", 16); // Run, long after ITA's master End
-        DetailPlanView v = detail.view(ALL, EPIC);
-        var ita = v.checks().stream().filter(c -> c.phase().equals("ITA")).findFirst().orElseThrow();
-        assertThat(ita.planEnd()).isEqualTo("2026-12-01");
-        assertThat(ita.daysLate()).isEqualTo(tracker.domain.Dates.dayDiff(ita.masterEnd(), ita.planEnd()));
-        assertThat(ita.daysLate()).isPositive();
+        assertThat(v.problems()).contains("Row 2 (Run): pick a member").noneMatch(x -> x.contains("choose a Task"));
     }
 
     /**
@@ -436,8 +402,6 @@ class DetailPlanningTest {
             allocationRows.save(new Allocation(a[0], EPIC, "2026-10-01", Double.parseDouble(a[1])), "test", "2026-10-07T09:00:00Z");
         }
         estimate();
-        schedule.save(ADMIN, ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("an", "minh")),
-                new PhaseRowIn("ITB", "2026-10-19", List.of("binh"))), "Kick-off");
         List<EstimationRow> rows = estimationRows.findByEpic(EPIC);
         detail.saveDraft(ALL, EPIC, new DraftIn(rows.stream().map(EstimationRow::id).toList(), List.of(
                 new RowAssign(rows.get(0).id(), "an", "minh", "tanaka"), new RowAssign(rows.get(1).id(), "an", null, null),
@@ -630,7 +594,7 @@ class DetailPlanningTest {
         DetailPlanView before = detail.view(ALL, EPIC);
         // the ITA team has no JM: Auto allocate cannot fill Login's again
         detail.saveDraft(ALL, EPIC, new DraftIn(rows.stream().map(EstimationRow::id).toList(), List.of(new RowAssign(rows.get(0).id(), "an", "minh", null))));
-        assertThatThrownBy(() -> detail.autoAllocate(ALL, EPIC)).isInstanceOf(Invalid.class).hasMessage("Row 1 (Login): pick a JM");
+        assertThatThrownBy(() -> allocate()).isInstanceOf(Invalid.class).hasMessage("Row 1 (Login): pick a JM");
         DetailPlanView v = detail.view(ALL, EPIC);
         assertThat(v.rows().get(0).jmId()).isNull();
         assertThat(v.lines()).extracting(MatrixLine::cells).isEqualTo(before.lines().stream().map(MatrixLine::cells).toList());

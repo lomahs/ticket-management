@@ -301,11 +301,10 @@ public class DetailPlanningApi {
     }
 
     /**
-     * @param phaseStart   phase → yyyy-MM-dd; an empty or missing phase starts at the master schedule's Start
      * @param maxTasks     group (create, balr, jmr, fix) → 1 or more; empty: no cap
      * @param underEffortH null: 2 hours
      */
-    public record AutoAllocSettingsBody(@Nullable Map<String, @Nullable String> phaseStart, @Nullable @PositiveOrZero Double maxEffortBa,
+    public record AutoAllocSettingsBody(@Nullable @PositiveOrZero Double maxEffortBa,
                                         @Nullable @PositiveOrZero Double maxEffortBal, @Nullable Map<String, @Nullable Integer> maxTasks,
                                         @Nullable @PositiveOrZero Double underEffortH) {
     }
@@ -316,15 +315,20 @@ public class DetailPlanningApi {
     public AutoAllocSettings saveAutoAllocSettings(@PathVariable("epic") String epic, @RequestBody @Valid AutoAllocSettingsBody body,
                                                    Viewer viewer) {
         epicScope(viewer, epic);
-        return autoSettings.save(epic, body.phaseStart() == null ? Map.of() : body.phaseStart(), body.maxEffortBa(), body.maxEffortBal(),
+        return autoSettings.save(epic, body.maxEffortBa(), body.maxEffortBal(),
                 body.maxTasks() == null ? Map.of() : body.maxTasks(), body.underEffortH());
     }
 
-    /** Fills the empty BA / BAL / JM slots (docs/auto-allocation.md); returns the plan. */
+    /** @param start the day the phase should start */
+    public record AutoAllocateIn(@NotBlank String phase,
+                                 @NotNull @Pattern(regexp = Formats.DATE, message = Formats.DATE_MESSAGE) String start) {
+    }
+
+    /** Fills what the lines of one phase have not planned yet, from the start entered (docs/auto-allocation.md); returns the plan. */
     @Open(Rule.ADMIN)
     @PostMapping("/{epic}/detail/auto-allocate")
-    public DetailPlanView autoAllocate(@PathVariable("epic") String epic, Viewer viewer) {
-        return detail.autoAllocate(epicScope(viewer, epic), epic);
+    public DetailPlanView autoAllocate(@PathVariable("epic") String epic, @RequestBody @Valid AutoAllocateIn body, Viewer viewer) {
+        return detail.autoAllocate(epicScope(viewer, epic), epic, body.phase(), body.start());
     }
 
     /**

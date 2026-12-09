@@ -30,7 +30,6 @@ import tracker.application.service.DetailPlanService.RowAssign;
 import tracker.application.service.DetailPlanService.MatrixLine;
 import tracker.application.service.EstimationService;
 import tracker.application.service.MasterScheduleService;
-import tracker.application.service.MasterScheduleService.PhaseRowIn;
 import tracker.application.service.TicketService;
 import tracker.application.service.TicketService.NewTicket;
 import tracker.domain.AccessStatus;
@@ -80,13 +79,21 @@ class DetailPlanImportTest {
         return new EstimationRow(0, EPIC, pos, "", "", fn, steps, effort, null, null, null, task, null);
     }
 
+    /** Auto allocate on every phase of the plan: ITA from its start, ITB from Monday 19, any other from today. */
+    DetailPlanView allocate() {
+        DetailPlanView v = detail.view(ALL, EPIC);
+        for (String phase : v.lines().stream().map(MatrixLine::phase).distinct().toList()) {
+            String start = phase.equals("ITA") ? "2026-10-12" : phase.equals("ITB") ? "2026-10-19" : Dataset.DEMO_TODAY;
+            v = detail.autoAllocate(ALL, EPIC, phase, start);
+        }
+        return v;
+    }
+
     /** Login (5 steps) and Run (a ticket) in ITA, Pay (3 steps) in ITB; Login is given An, Minh and Tanaka, Run An, Pay Bình and Minh. */
     List<EstimationRow> planned() {
         task("ITB Execute");
         estimation.save(ALL, EPIC, List.of(row(0, "Login", 5, 8, task("ITA Create test case")), row(1, "Run", null, 16, task("ITA Execute")),
                 row(2, "Pay", 3, 8, task("ITB Create test case"))));
-        schedule.save(ADMIN, ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("an", "binh", "minh", "tanaka")),
-                new PhaseRowIn("ITB", "2026-10-19", List.of("an", "minh"))), "Kick-off");
         List<EstimationRow> rows = estimationRows.findByEpic(EPIC);
         detail.saveDraft(ALL, EPIC, new DraftIn(rows.stream().map(EstimationRow::id).toList(), List.of(
                 new RowAssign(rows.get(0).id(), "an", "minh", "tanaka"), new RowAssign(rows.get(1).id(), "an", null, null),
@@ -239,7 +246,7 @@ class DetailPlanImportTest {
     void applyKeepsTheAutoCellsTheFileDoesNotChange() {
         List<EstimationRow> rows = planned();
         String run = String.valueOf(rows.get(1).id());
-        detail.autoAllocate(ALL, EPIC);
+        allocate();
         MatrixLine before = step(detail.view(ALL, EPIC), run);
         assertThat(before.cells().size()).isGreaterThanOrEqualTo(2);
         String changed = before.cells().get(0).day();

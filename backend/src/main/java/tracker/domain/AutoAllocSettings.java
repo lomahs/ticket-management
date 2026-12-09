@@ -9,22 +9,20 @@ import org.jspecify.annotations.Nullable;
 /**
  * How Auto allocate fills an anken's detail plan (Detail plan › Auto allocate settings).
  *
- * @param phaseStart   phase → the day Auto allocate starts it, in place of the master schedule's Start
  * @param maxEffortBa  the hours a BA is given a day, in place of the allocation (× the share of the day they work); null: the allocation
  * @param maxEffortBal the same for a BAL
  * @param maxTasks     group ("create", "balr", "jmr", "fix") → the most tasks a member takes a day; a group missing has no cap
  * @param underEffortH a day left short by a task cap is marked when its plan is this many hours or more below the max effort
  */
-public record AutoAllocSettings(Map<String, String> phaseStart, @Nullable Double maxEffortBa, @Nullable Double maxEffortBal,
+public record AutoAllocSettings(@Nullable Double maxEffortBa, @Nullable Double maxEffortBal,
                                 Map<String, Integer> maxTasks, double underEffortH) {
     public static final double DEFAULT_UNDER_EFFORT_H = 2;
-    public static final AutoAllocSettings DEFAULT = new AutoAllocSettings(Map.of(), null, null, Map.of(), DEFAULT_UNDER_EFFORT_H);
+    public static final AutoAllocSettings DEFAULT = new AutoAllocSettings(null, null, Map.of(), DEFAULT_UNDER_EFFORT_H);
 
     /** The group keys, in the order the settings show them. */
     public static final Map<String, DetailScheduler.Group> GROUPS = groups();
 
     public AutoAllocSettings {
-        phaseStart = phaseStart == null ? Map.of() : new LinkedHashMap<>(phaseStart);
         maxTasks = maxTasks == null ? Map.of() : new LinkedHashMap<>(maxTasks);
     }
 

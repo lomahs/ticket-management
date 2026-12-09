@@ -117,11 +117,11 @@ class ApiWritesTest extends ApiTestSupport {
     void detailPlanTemplateImportsBackUnchangedAndAppliesWhatChanged() throws Exception {
         Map<String, Object> row = new java.util.HashMap<>(Map.of("id", 0, "function_name", "Run", "effort_h", 16, "task_key", "PAY-1102"));
         long id = call(json(put("/api/v1/planning/PAY-1100/estimation"), Map.of("rows", List.of(row)))).json().get("rows").get(0).get("id").asLong();
-        call(json(post("/api/v1/planning/PAY-1100/master-schedule"), Map.of("phases",
-                List.of(Map.of("phase", "Implement_Coding", "start", "2026-10-12", "member_ids", List.of("an"))), "reason", "Kick-off")));
         call(json(put("/api/v1/planning/PAY-1100/detail"), Map.of("order", List.of(id),
                 "assigns", List.of(Map.of("row_id", id, "ba_id", "an")))));
-        call(post("/api/v1/planning/PAY-1100/detail/auto-allocate"));
+        call(json(post("/api/v1/planning/PAY-1100/detail/auto-allocate"), Map.of("phase", "Implement_Coding", "start", "2026-10-12")));
+        problem(call(json(post("/api/v1/planning/PAY-1100/detail/auto-allocate"), Map.of("phase", "Implement_Coding", "start", "12/10"))),
+                400, "invalid");
         Res t = call(get("/api/v1/planning/PAY-1100/detail/template"));
         assertThat(t.contentType()).isEqualTo(DetailPlanFiles.XLSX);
         List<List<String>> rows = LeaveFiles.readRows("t.xlsx", t.bytes());
