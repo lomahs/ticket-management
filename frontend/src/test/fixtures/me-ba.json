@@ -13,7 +13,8 @@
     "effort": "read",
     "qa": "read",
     "calendar": "read",
-    "members": "none"
+    "members": "none",
+    "devices": "read"
   },
   "role": "BA",
   "all_anken": false,

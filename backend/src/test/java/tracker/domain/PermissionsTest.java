@@ -37,6 +37,14 @@ class PermissionsTest {
             Arrays.stream(Feature.values()).filter(f -> f != Feature.MEMBERS).forEach(f -> assertThat(d.get(f)).isEqualTo(Level.READ));
         }
     }
+    @Test void devicesDefaults() {
+        assertThat(Permissions.defaults(Role.PM).get(Feature.DEVICES)).isEqualTo(Level.WRITE);
+        assertThat(Permissions.defaults(Role.PIM).get(Feature.DEVICES)).isEqualTo(Level.WRITE);
+        assertThat(Permissions.defaults(Role.JM).get(Feature.DEVICES)).isEqualTo(Level.NONE);
+        assertThat(Permissions.defaults(Role.BA).get(Feature.DEVICES)).isEqualTo(Level.READ);
+        assertThat(Permissions.defaults(Role.BAL).get(Feature.DEVICES)).isEqualTo(Level.READ);
+        assertThat(Permissions.defaults(null).get(Feature.DEVICES)).isEqualTo(Level.READ);
+    }
     @Test void jmHasNothing() { assertThat(Permissions.defaults(Role.JM)).allSatisfy((f, l) -> assertThat(l).isEqualTo(Level.NONE)); }
     @Test void overridesWinOverTheRoleDefault() {
         Map<Feature, Level> e = Permissions.effective(Role.BA, Map.of(Feature.PLANNING, Level.WRITE, Feature.EFFORT, Level.NONE));

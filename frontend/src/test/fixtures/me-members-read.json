@@ -13,7 +13,8 @@
     "effort": "write",
     "qa": "write",
     "calendar": "write",
-    "members": "read"
+    "members": "read",
+    "devices": "write"
   },
   "role": "PIM",
   "all_anken": false,

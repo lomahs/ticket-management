@@ -13,7 +13,8 @@
     "effort": "none",
     "qa": "none",
     "calendar": "none",
-    "members": "none"
+    "members": "none",
+    "devices": "none"
   },
   "role": null,
   "all_anken": false,
