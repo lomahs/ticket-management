@@ -342,6 +342,7 @@ class AnkenScopeApiTest extends ApiTestSupport {
                     || api == AnkenMembersApi.class // needs the members feature: see ApiAnkenMembersTest
                     || api == AllocationApi.class // needs the members feature: see ApiAllocationTest
                     || api == OnboardingApi.class // admins only: see ApiWritesTest.onboardingIsForAdmins
+                    || api == DevicesApi.class // the Devices area is team-wide; its anken options: ApiDevicesTest
                     || !e.getKey().getMethodsCondition().getMethods().contains(RequestMethod.GET)) {
                 continue;
             }

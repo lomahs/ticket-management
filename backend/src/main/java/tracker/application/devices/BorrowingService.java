@@ -99,7 +99,7 @@ public class BorrowingService {
             throw new NotFound("Member " + borrower + " was not found", "borrower_id");
         }
         Device d = devices.findById(in.deviceId()).orElseThrow(() -> new NotFound("Device " + in.deviceId() + " was not found", "device_id"));
-        deviceService.requireProject(in.project(), "project");
+        deviceService.requireProject(v, in.project(), "project");
         LocalDateTime from = in.from().truncatedTo(ChronoUnit.MINUTES);
         LocalDateTime to = in.to().truncatedTo(ChronoUnit.MINUTES);
         try {

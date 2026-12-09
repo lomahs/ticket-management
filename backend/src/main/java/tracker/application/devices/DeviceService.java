@@ -19,6 +19,7 @@ import tracker.application.AppError.Invalid;
 import tracker.application.AppError.NotFound;
 import tracker.application.ports.AnkenRepository;
 import tracker.application.ports.MemberRepository;
+import tracker.application.service.ScopeService;
 import tracker.domain.Feature;
 import tracker.domain.Level;
 import tracker.domain.Viewer;
@@ -43,15 +44,17 @@ public class DeviceService {
     private final BorrowingRepository borrowings;
     private final AnkenRepository anken;
     private final MemberRepository members;
+    private final ScopeService scopes;
     private final Clock clock;
 
     public DeviceService(DeviceCatalogRepository catalog, DeviceRepository devices, BorrowingRepository borrowings, AnkenRepository anken,
-                         MemberRepository members, Clock clock) {
+                         MemberRepository members, ScopeService scopes, Clock clock) {
         this.catalog = catalog;
         this.devices = devices;
         this.borrowings = borrowings;
         this.anken = anken;
         this.members = members;
+        this.scopes = scopes;
         this.clock = clock;
     }
 
@@ -96,9 +99,11 @@ public class DeviceService {
 
     // --- the catalogue ----------------------------------------------------------------------------------------------
 
+    /** The anken offered as projects are those the viewer sees. */
     public Catalog catalog(Viewer v) {
         requireRead(v);
-        List<AnkenOption> ankens = anken.findAll().stream().map(a -> new AnkenOption(a.key(), a.title()))
+        Set<String> visible = scopes.visible(v);
+        List<AnkenOption> ankens = anken.findAll().stream().filter(a -> visible.contains(a.key())).map(a -> new AnkenOption(a.key(), a.title()))
                 .sorted(Comparator.comparing(AnkenOption::key)).toList();
         return new Catalog(catalog.types(), catalog.paperSizes(), catalog.projects(), ankens);
     }
@@ -185,9 +190,9 @@ public class DeviceService {
         return devices.findAll(false).stream().map(d -> row(d, byDevice.getOrDefault(d.id(), List.of()))).toList();
     }
 
-    /** A project reference must name an anken or a project of the list. */
-    void requireProject(ProjectRef p, String field) {
-        if (p.epic() != null && anken.findAll().stream().noneMatch(a -> a.key().equals(p.epic()))) {
+    /** A project reference must name an anken the viewer sees or a project of the list. */
+    void requireProject(Viewer v, ProjectRef p, String field) {
+        if (p.epic() != null && !scopes.visible(v).contains(p.epic())) {
             throw new NotFound("Anken " + p.epic() + " is not tracked", field);
         }
         if (p.projectId() != null && catalog.projects().stream().noneMatch(x -> x.id() == p.projectId())) {
@@ -195,7 +200,7 @@ public class DeviceService {
         }
     }
 
-    private Device check(long id, DeviceIn in) {
+    private Device check(Viewer v, long id, DeviceIn in) {
         if (in.assetCode() == null || in.assetCode().isBlank()) {
             throw new Invalid("Enter the asset code", "asset_code");
         }
@@ -204,8 +209,8 @@ public class DeviceService {
         }
         DeviceType type = catalog.types().stream().filter(t -> t.id() == in.typeId()).findFirst()
                 .orElseThrow(() -> new NotFound("Type " + in.typeId() + " was not found", "type_id"));
-        requireProject(in.responsible(), "responsible");
-        requireProject(ProjectRef.own(in.usingProjectId()), "using_project_id");
+        requireProject(v, in.responsible(), "responsible");
+        requireProject(v, ProjectRef.own(in.usingProjectId()), "using_project_id");
         if (in.usingMemberId() != null && members.findById(in.usingMemberId()).isEmpty()) {
             throw new NotFound("Member " + in.usingMemberId() + " was not found", "using_member_id");
         }
@@ -237,7 +242,7 @@ public class DeviceService {
     @Transactional
     public DeviceRow create(Viewer v, DeviceIn in) {
         requireWrite(v);
-        return store(v, check(0, in));
+        return store(v, check(v, 0, in));
     }
 
     @Transactional
@@ -247,7 +252,7 @@ public class DeviceService {
         if (old.hidden()) {
             throw new NotFound("Device " + id + " was not found", "id");
         }
-        return store(v, check(id, in));
+        return store(v, check(v, id, in));
     }
 
     /** Deleting a device hides it; its borrowings stay. */

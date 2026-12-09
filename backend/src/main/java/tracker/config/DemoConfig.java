@@ -6,6 +6,8 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -28,6 +30,9 @@ import tracker.adapters.fake.Dataset;
 import tracker.adapters.fake.FakeJira;
 import tracker.adapters.web.auth.DemoLogins;
 import tracker.application.SyncService;
+import tracker.application.devices.BorrowingRepository;
+import tracker.application.devices.DeviceCatalogRepository;
+import tracker.application.devices.DeviceRepository;
 import tracker.application.ports.AccessRepository;
 import tracker.application.ports.AllocationRepository;
 import tracker.application.ports.AnkenMemberRepository;
@@ -61,6 +66,12 @@ import tracker.domain.Role;
 import tracker.domain.Status;
 import tracker.domain.TaskTemplate;
 import tracker.domain.WorkStructure;
+import tracker.domain.devices.Borrowing;
+import tracker.domain.devices.BorrowingStatus;
+import tracker.domain.devices.Device;
+import tracker.domain.devices.DeviceSource;
+import tracker.domain.devices.ProjectRef;
+import tracker.domain.devices.TypeKind;
 
 /**
  * The {@code demo} profile: a simulated Jira site (writes enabled) and demo data. A new database is seeded with the team (an,
@@ -246,6 +257,53 @@ public class DemoConfig {
                 seedAllocations(ankenMembers, members, issues, allocations, now);
                 seeds.markDone("demo_allocations", now);
             }
+        });
+    }
+
+    /**
+     * The Devices area: its lists, five devices (one expired) and four borrowings (waiting, accepted, handed over and Overdue,
+     * returned). Demo data, so it goes straight to the repositories. Runs once, after the members are seeded.
+     */
+    @Bean
+    @Order(Ordered.LOWEST_PRECEDENCE)
+    public ApplicationRunner demoDevices(SeedRepository seeds, DeviceCatalogRepository catalog, DeviceRepository devices,
+                                         BorrowingRepository borrowings, Clock clock, TransactionTemplate tx) {
+        return args -> tx.executeWithoutResult(status -> {
+            if (seeds.done("demo_devices")) {
+                return;
+            }
+            String now = Instant.now(clock).toString();
+            long iphone = catalog.saveType(null, "iPhone", TypeKind.IOS);
+            long ipad = catalog.saveType(null, "iPad", TypeKind.IOS);
+            long printer = catalog.saveType(null, "Printer", TypeKind.PRINTER);
+            long android = catalog.saveType(null, "Android", TypeKind.OTHER);
+            long a4 = catalog.savePaperSize(null, "A4");
+            long a3 = catalog.savePaperSize(null, "A3");
+            catalog.savePaperSize(null, "Letter");
+            long bookUi = catalog.saveProject(null, "BookUI");
+            long payment = catalog.saveProject(null, "Payment");
+            LocalDate d = LocalDate.parse("2026-09-01");
+            long ip1 = devices.save(new Device(0, "IP-001", "iPhone 15", iphone, "Apple", "18.1", "Black, 128 GB", DeviceSource.CUSTOMER, d,
+                    LocalDate.parse("2026-12-31"), ProjectRef.anken("PAY-1100"), bookUi, "an", List.of(), false), "minh", now);
+            long ip2 = devices.save(new Device(0, "IP-002", "iPhone 13 mini", iphone, "Apple", "17.6", "", DeviceSource.ADMIN,
+                    LocalDate.parse("2026-08-15"), null, ProjectRef.own(bookUi), bookUi, null, List.of(), false), "minh", now);
+            devices.save(new Device(0, "IPD-001", "iPad Air", ipad, "Apple", "18.0", "", DeviceSource.CUSTOMER, LocalDate.parse("2026-07-01"),
+                    LocalDate.parse("2026-10-01"), ProjectRef.anken("PAY-1300"), payment, "binh", List.of(), false), "minh", now);
+            long pr1 = devices.save(new Device(0, "PR-001", "LaserJet Pro", printer, "HP", null, "3rd floor", DeviceSource.ADMIN,
+                    LocalDate.parse("2026-06-01"), null, ProjectRef.own(payment), payment, null, List.of(a3, a4), false), "minh", now);
+            long an1 = devices.save(new Device(0, "AN-001", "Pixel 8", android, "Google", null, "", DeviceSource.CUSTOMER,
+                    LocalDate.parse("2026-09-10"), null, ProjectRef.anken("PAY-1100"), bookUi, null, List.of(), false), "minh", now);
+            LocalDateTime t = LocalDateTime.parse("2026-10-03T09:00");
+            borrowings.save(new Borrowing(0, ip1, "binh", ProjectRef.anken("PAY-1300"), LocalDateTime.parse("2026-10-08T09:00"),
+                    LocalDateTime.parse("2026-10-09T18:00"), BorrowingStatus.PENDING, "binh", now, null, null, null, null, "Payment app test"));
+            borrowings.save(new Borrowing(0, ip2, "chi", ProjectRef.own(payment), LocalDateTime.parse("2026-10-10T09:00"),
+                    LocalDateTime.parse("2026-10-12T18:00"), BorrowingStatus.ACCEPTED, "chi", now, "minh", now, null, null, ""));
+            borrowings.save(new Borrowing(0, an1, "dung", ProjectRef.anken("PAY-1300"), t, LocalDateTime.parse("2026-10-06T18:00"),
+                    BorrowingStatus.HANDED_OVER, "dung", now, "minh", now, t.plusMinutes(10), null, ""));
+            borrowings.save(new Borrowing(0, pr1, "an", ProjectRef.own(bookUi), LocalDateTime.parse("2026-09-20T09:00"),
+                    LocalDateTime.parse("2026-09-22T18:00"), BorrowingStatus.RETURNED, "an", now, "minh", now,
+                    LocalDateTime.parse("2026-09-20T09:15"), LocalDateTime.parse("2026-09-22T17:30"), ""));
+            seeds.markDone("demo_devices", now);
         });
     }
 

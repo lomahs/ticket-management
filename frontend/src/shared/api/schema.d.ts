@@ -356,6 +356,182 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["devices"];
+        put?: never;
+        post: operations["create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/borrowings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["borrowings"];
+        put?: never;
+        post: operations["request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/borrowings/{id}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["act"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/catalog/paper-sizes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addPaperSize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/catalog/paper-sizes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["savePaperSize"];
+        post?: never;
+        delete: operations["deletePaperSize"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/catalog/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/catalog/projects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["saveProject"];
+        post?: never;
+        delete: operations["deleteProject"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/catalog/types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["addType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/catalog/types/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["saveType"];
+        post?: never;
+        delete: operations["deleteType"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["update"];
+        post?: never;
+        delete: operations["hide"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/effort/analysis": {
         parameters: {
             query?: never;
@@ -2125,6 +2301,10 @@ export interface components {
             members: components["schemas"]["AnkenMemberRow"][];
             not_members: components["schemas"]["NotMember"][];
         };
+        AnkenOption: {
+            key: string;
+            title: string;
+        };
         AnkenPrefixIn: {
             anken_prefix: string;
         };
@@ -2249,6 +2429,46 @@ export interface components {
             phase: string;
             workflow: boolean;
         };
+        Borrowing: {
+            borrower_id: string;
+            decided_at: string | null;
+            decided_by: string | null;
+            /** Format: int64 */
+            device_id: number;
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            handed_over_at: string | null;
+            /** Format: int64 */
+            id: number;
+            note: string;
+            project: components["schemas"]["ProjectRef"];
+            requested_at: string;
+            requested_by: string;
+            /** Format: date-time */
+            returned_at: string | null;
+            /** @enum {string} */
+            status: "pending" | "accepted" | "rejected" | "cancelled" | "handed_over" | "returned";
+            /** Format: date-time */
+            to: string;
+        };
+        BorrowingIn: {
+            borrower_id?: string | null;
+            /** Format: int64 */
+            device_id?: number;
+            /** Format: date-time */
+            from?: string;
+            note?: string;
+            project?: components["schemas"]["ProjectRef"];
+            /** Format: date-time */
+            to?: string;
+        };
+        BorrowingRow: {
+            asset_code: string;
+            borrowing: components["schemas"]["Borrowing"];
+            device_name: string;
+            overdue: boolean;
+        };
         Burndown: {
             days: components["schemas"]["Point"][];
             /** Format: int32 */
@@ -2364,6 +2584,12 @@ export interface components {
             status: string;
             test_date: string | null;
             ticket_id: string;
+        };
+        Catalog: {
+            anken: components["schemas"]["AnkenOption"][];
+            paper_sizes: components["schemas"]["PaperSize"][];
+            projects: components["schemas"]["DeviceProject"][];
+            types: components["schemas"]["DeviceType"][];
         };
         CellBody: {
             day?: string;
@@ -2661,6 +2887,67 @@ export interface components {
             rows: components["schemas"]["EstimationRow"][];
             tasks: components["schemas"]["TaskOption"][];
             window: string[];
+        };
+        Device: {
+            asset_code: string;
+            brand: string;
+            /** Format: date */
+            expires_on: string | null;
+            hidden: boolean;
+            /** Format: int64 */
+            id: number;
+            /** Format: date */
+            imported_on: string;
+            ios_version: string | null;
+            name: string;
+            other_info: string;
+            paper_size_ids: number[];
+            responsible: components["schemas"]["ProjectRef"];
+            /** @enum {string} */
+            source: "admin" | "customer";
+            /** Format: int64 */
+            type_id: number;
+            using_member_id: string | null;
+            /** Format: int64 */
+            using_project_id: number;
+        };
+        DeviceIn: {
+            asset_code?: string;
+            brand?: string;
+            /** Format: date */
+            expires_on?: string | null;
+            /** Format: date */
+            imported_on?: string;
+            ios_version?: string | null;
+            name?: string;
+            other_info?: string;
+            paper_size_ids?: number[];
+            responsible?: components["schemas"]["ProjectRef"];
+            /** @enum {string} */
+            source?: "admin" | "customer";
+            /** Format: int64 */
+            type_id?: number;
+            using_member_id?: string | null;
+            /** Format: int64 */
+            using_project_id?: number;
+        };
+        DeviceProject: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        DeviceRow: {
+            device: components["schemas"]["Device"];
+            expired: boolean;
+            open: components["schemas"]["Borrowing"] | null;
+            overdue: boolean;
+        };
+        DeviceType: {
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "ios" | "printer" | "other";
+            name: string;
         };
         DraftBody: {
             assigns: components["schemas"]["RowAssign"][];
@@ -3285,6 +3572,9 @@ export interface components {
             remaining_h: number;
             today: string;
         };
+        NameIn: {
+            name: string;
+        };
         NameRulePreview: {
             error: string | null;
             /** Format: int32 */
@@ -3411,6 +3701,11 @@ export interface components {
             /** Format: int32 */
             step: number;
             title: string;
+        };
+        PaperSize: {
+            /** Format: int64 */
+            id: number;
+            name: string;
         };
         ParentOption: {
             end: string | null;
@@ -3552,6 +3847,11 @@ export interface components {
             labels?: string[] | null;
             /** Format: int32 */
             step?: number;
+        };
+        ProjectRef: {
+            epic?: string | null;
+            /** Format: int64 */
+            project_id?: number | null;
         };
         PushBody: {
             force?: boolean;
@@ -4014,6 +4314,11 @@ export interface components {
             diff: components["schemas"]["BlockDiff"][];
             error: string | null;
             file: string;
+        };
+        TypeIn: {
+            /** @enum {string} */
+            kind: "ios" | "printer" | "other";
+            name: string;
         };
         UpdateIn: {
             assignee_id?: string | null;
@@ -4640,6 +4945,401 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DailyView"];
                 };
+            };
+        };
+    };
+    devices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceRow"][];
+                };
+            };
+        };
+    };
+    create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceRow"];
+                };
+            };
+        };
+    };
+    borrowings: {
+        parameters: {
+            query?: {
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BorrowingRow"][];
+                };
+            };
+        };
+    };
+    request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BorrowingIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BorrowingRow"];
+                };
+            };
+        };
+    };
+    act: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                action: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BorrowingRow"];
+                };
+            };
+        };
+    };
+    catalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
+                };
+            };
+        };
+    };
+    addPaperSize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
+                };
+            };
+        };
+    };
+    savePaperSize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
+                };
+            };
+        };
+    };
+    deletePaperSize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
+                };
+            };
+        };
+    };
+    addProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
+                };
+            };
+        };
+    };
+    saveProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NameIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
+                };
+            };
+        };
+    };
+    deleteProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
+                };
+            };
+        };
+    };
+    addType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TypeIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
+                };
+            };
+        };
+    };
+    saveType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TypeIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
+                };
+            };
+        };
+    };
+    deleteType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
+                };
+            };
+        };
+    };
+    update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceRow"];
+                };
+            };
+        };
+    };
+    hide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
