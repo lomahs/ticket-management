@@ -40,7 +40,7 @@ export const rows = [
 
 export const borrowings = [
   { borrowing: borrowing(1, 1, 'pending'), asset_code: 'IP-001', device_name: 'iPhone 15', overdue: false },
-  { borrowing: borrowing(2, 3, 'accepted', { borrower_id: 'chi' }), asset_code: 'PR-001', device_name: 'LaserJet', overdue: false },
+  { borrowing: borrowing(2, 3, 'accepted', { borrower_id: 'chi', requested_by: 'chi' }), asset_code: 'PR-001', device_name: 'LaserJet', overdue: false },
   { borrowing: borrowing(9, 4, 'handed_over', { borrower_id: 'dung', to: '2026-10-06T18:00:00' }), asset_code: 'AN-001', device_name: 'Pixel 8', overdue: true },
   { borrowing: borrowing(4, 3, 'returned', { returned_at: '2026-09-22T17:30:00' }), asset_code: 'PR-001', device_name: 'LaserJet', overdue: false },
   { borrowing: borrowing(5, 1, 'rejected'), asset_code: 'IP-001', device_name: 'iPhone 15', overdue: false },
@@ -170,5 +170,104 @@ describe('Devices › Devices', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete PR-001' }));
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Delete PR-001' })).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(deleted).toBe(true));
+  });
+});
+
+const problem = (status: number, detail: string, field: string | null = null) => HttpResponse.json(
+  { status, title: 'Problem', detail, code: status === 409 ? 'conflict' : 'invalid', errors: field ? [{ field, message: detail }] : [] },
+  { status, headers: { 'Content-Type': 'application/problem+json' } });
+
+describe('Devices › Requests and History', () => {
+  it('a PM accepts a waiting request and it moves to Accepted', async () => {
+    as(mePim);
+    let list = borrowings;
+    server.use(
+      http.get('*/api/v1/devices/borrowings', () => HttpResponse.json(list)),
+      http.post('*/api/v1/devices/borrowings/1/accept', () => {
+        list = borrowings.map((r) => (r.borrowing.id === 1 ? { ...r, borrowing: { ...r.borrowing, status: 'accepted' } } : r));
+        return HttpResponse.json(list[0]);
+      }),
+    );
+    renderApp('/devices/requests');
+    const waiting = await screen.findByRole('region', { name: 'Waiting' });
+    fireEvent.click(within(within(waiting).getByText('IP-001').closest('tr')!).getByRole('button', { name: 'Accept' }));
+    const accepted = screen.getByRole('region', { name: 'Accepted' });
+    await waitFor(() => expect(within(accepted).getByText('IP-001')).toBeTruthy());
+    expect(within(screen.getByRole('region', { name: 'Waiting' })).queryByText('IP-001')).toBeNull();
+  });
+
+  it('an overlap conflict shows the server message', async () => {
+    as(mePim);
+    server.use(http.post('*/api/v1/devices/borrowings/1/accept', () => problem(409, 'IP-001 is already lent from 2026-10-08 09:00', 'from')));
+    renderApp('/devices/requests');
+    const waiting = await screen.findByRole('region', { name: 'Waiting' });
+    fireEvent.click(within(within(waiting).getByText('IP-001').closest('tr')!).getByRole('button', { name: 'Accept' }));
+    expect(await screen.findByText('IP-001 is already lent from 2026-10-08 09:00')).toBeTruthy();
+    expect(within(waiting).getByText('IP-001')).toBeTruthy();
+  });
+
+  it('a borrowed device past its return time shows Overdue and can be returned', async () => {
+    as(mePim);
+    let returned = false;
+    server.use(http.post('*/api/v1/devices/borrowings/9/return', () => { returned = true; return HttpResponse.json(borrowings[2]); }));
+    renderApp('/devices/requests');
+    const row = within(await screen.findByRole('region', { name: 'Borrowed' })).getByText('AN-001').closest('tr')!;
+    expect(within(row).getByText('Overdue')).toBeTruthy();
+    fireEvent.click(within(row).getByRole('button', { name: 'Return' }));
+    await waitFor(() => expect(returned).toBe(true));
+  });
+
+  it('a BA cancels only their own request and cannot accept', async () => {
+    as({ ...meBa, member_id: 'binh' });
+    renderApp('/devices/requests');
+    const row = within(await screen.findByRole('region', { name: 'Waiting' })).getByText('IP-001').closest('tr')!;
+    expect(within(row).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+    expect(within(row).queryByRole('button', { name: 'Accept' })).toBeNull();
+    const other = within(screen.getByRole('region', { name: 'Accepted' })).getByText('PR-001').closest('tr')!;
+    expect(within(other).queryByRole('button')).toBeNull();
+  });
+
+  it('a BA requests a device for another project; the responsible project is not offered', async () => {
+    as(meBa);
+    let posted: Record<string, unknown> | null = null;
+    server.use(http.post('*/api/v1/devices/borrowings', async ({ request }) => {
+      posted = await request.json() as Record<string, unknown>;
+      return HttpResponse.json(borrowings[0], { status: 201 });
+    }));
+    renderApp('/devices');
+    fireEvent.click(await screen.findByRole('button', { name: 'Request IP-001' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Request IP-001' });
+    const project = within(dialog).getByLabelText('Project') as HTMLSelectElement;
+    expect([...project.options].map((o) => o.value)).not.toContain('epic:PAY-1100');
+    expect(within(dialog).queryByLabelText('Borrower')).toBeNull();
+    fireEvent.change(project, { target: { value: 'epic:PAY-1300' } });
+    fireEvent.change(within(dialog).getByLabelText('From'), { target: { value: '2026-10-08T09:00' } });
+    fireEvent.change(within(dialog).getByLabelText('Expected return'), { target: { value: '2026-10-09T18:00' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    await waitFor(() => expect(posted).not.toBeNull());
+    expect(posted).toMatchObject({ device_id: 1, borrower_id: null, project: { epic: 'PAY-1300', project_id: null }, from: '2026-10-08T09:00', to: '2026-10-09T18:00' });
+  });
+
+  it('shows a request error on its field', async () => {
+    as(mePim);
+    server.use(http.post('*/api/v1/devices/borrowings', () => problem(400, 'The borrowing ends after the device expires on 2026-12-31', 'to')));
+    renderApp('/devices');
+    fireEvent.click(await screen.findByRole('button', { name: 'Request IP-001' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Request IP-001' });
+    expect(within(dialog).getByLabelText('Borrower')).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText('Project'), { target: { value: 'project:2' } });
+    fireEvent.change(within(dialog).getByLabelText('From'), { target: { value: '2027-01-01T09:00' } });
+    fireEvent.change(within(dialog).getByLabelText('Expected return'), { target: { value: '2027-01-02T09:00' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(await within(dialog).findByText('The borrowing ends after the device expires on 2026-12-31')).toBeTruthy();
+  });
+
+  it('History lists returned, rejected and cancelled borrowings', async () => {
+    as(meBa);
+    renderApp('/devices/history');
+    const table = await screen.findByRole('table', { name: 'History' });
+    expect(within(table).getByText('Returned')).toBeTruthy();
+    expect(within(table).getByText('Rejected')).toBeTruthy();
+    expect(within(table).queryByText('AN-001')).toBeNull();
   });
 });

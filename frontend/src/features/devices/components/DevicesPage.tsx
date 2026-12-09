@@ -11,6 +11,7 @@ import { catalogQuery, devicesQuery, useHideDevice, type DeviceRow } from '../ap
 import { ExpiredChip, OverdueChip } from './Chips';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DeviceDialog } from './DeviceDialog';
+import { RequestDialog } from './RequestDialog';
 import { dateTime, projectLabel, SOURCE_LABEL } from './labels';
 
 const route = getRouteApi('/app/devices');
@@ -28,6 +29,7 @@ export function DevicesPage() {
   const toast = useToast();
   const [editing, setEditing] = useState<DeviceRow | 'new' | null>(null);
   const [deleting, setDeleting] = useState<DeviceRow | null>(null);
+  const [asking, setAsking] = useState<DeviceRow | null>(null);
   if (list.isPending || catalog.isPending) return <Loading />;
   if (list.isError) return <QueryError error={list.error} />;
   if (catalog.isError) return <QueryError error={catalog.error} />;
@@ -88,12 +90,13 @@ export function DevicesPage() {
                     )}
                   </td>
                   <td>
-                    {write && (
-                      <div style={{ display: 'flex', gap: 4 }}>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <IconButton icon="send" size="sm" label={`Request ${d.asset_code}`} onClick={() => setAsking(r)} />
+                      {write && (<>
                         <IconButton icon="pencil" size="sm" label={`Edit ${d.asset_code}`} onClick={() => setEditing(r)} />
                         <IconButton icon="trash-2" size="sm" label={`Delete ${d.asset_code}`} onClick={() => setDeleting(r)} />
-                      </div>
-                    )}
+                      </>)}
+                    </div>
                   </td>
                 </tr>
               );
@@ -103,6 +106,7 @@ export function DevicesPage() {
         </table>
       </div>
       {editing && <DeviceDialog row={editing === 'new' ? undefined : editing} catalog={c} members={members} close={() => setEditing(null)} />}
+      {asking && <RequestDialog row={asking} devices={list.data} catalog={c} members={members} write={write} close={() => setAsking(null)} />}
       {deleting && (
         <ConfirmDialog title={`Delete ${deleting.device.asset_code}`} action="Delete" busy={hide.isPending} close={() => setDeleting(null)}
           onConfirm={() => hide.mutate(deleting.device.id, { onSuccess: () => setDeleting(null), onError: (e) => toast(errorMessage(e), true) })}>

@@ -29,3 +29,7 @@ export function projectOptions(c: Catalog | undefined, exclude?: ProjectRef | nu
 }
 
 export const SOURCE_LABEL = { admin: 'Admin', customer: 'Customer' } as const;
+
+export const STATUS_LABEL = {
+  pending: 'Waiting', accepted: 'Accepted', rejected: 'Rejected', cancelled: 'Cancelled', handed_over: 'Borrowed', returned: 'Returned',
+} as const;
