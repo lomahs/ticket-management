@@ -271,3 +271,47 @@ describe('Devices › Requests and History', () => {
     expect(within(table).queryByText('AN-001')).toBeNull();
   });
 });
+
+describe('Devices › Settings', () => {
+  it('a PM adds a type of kind Printer', async () => {
+    as(mePim);
+    let posted: unknown = null;
+    server.use(http.post('*/api/v1/devices/catalog/types', async ({ request }) => { posted = await request.json(); return HttpResponse.json(catalog); }));
+    renderApp('/devices/settings');
+    const types = await screen.findByRole('region', { name: 'Types' });
+    fireEvent.change(within(types).getByLabelText('New type'), { target: { value: 'Label printer' } });
+    fireEvent.change(within(types).getByLabelText('Kind of the new type'), { target: { value: 'printer' } });
+    fireEvent.click(within(types).getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(posted).toEqual({ name: 'Label printer', kind: 'printer' }));
+  });
+
+  it('a PM renames a project of the list', async () => {
+    as(mePim);
+    let put: unknown = null;
+    server.use(http.put('*/api/v1/devices/catalog/projects/2', async ({ request }) => { put = await request.json(); return HttpResponse.json(catalog); }));
+    renderApp('/devices/settings');
+    const projects = await screen.findByRole('region', { name: 'Projects' });
+    fireEvent.click(within(projects).getByRole('button', { name: 'Rename Payment' }));
+    fireEvent.change(within(projects).getByLabelText('Name of Payment'), { target: { value: 'Payment 2' } });
+    fireEvent.click(within(projects).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(put).toEqual({ name: 'Payment 2' }));
+  });
+
+  it('deleting a type in use shows why it cannot be deleted', async () => {
+    as(mePim);
+    server.use(http.delete('*/api/v1/devices/catalog/types/1', () => problem(409, 'iPhone is used by 2 devices', 'id')));
+    renderApp('/devices/settings');
+    const types = await screen.findByRole('region', { name: 'Types' });
+    fireEvent.click(within(types).getByRole('button', { name: 'Delete iPhone' }));
+    expect(await within(types).findByText('iPhone is used by 2 devices')).toBeTruthy();
+  });
+
+  it('a BA sees the lists without controls', async () => {
+    as(meBa);
+    renderApp('/devices/settings');
+    const sizes = await screen.findByRole('region', { name: 'Paper sizes' });
+    expect(within(sizes).getByText('A3')).toBeTruthy();
+    expect(within(sizes).queryByRole('button')).toBeNull();
+    expect(within(sizes).queryByRole('textbox')).toBeNull();
+  });
+});

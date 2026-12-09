@@ -949,3 +949,4 @@ a.tc-kpi:hover { text-decoration: none; }
 .dv-error { display: block; margin-top: 4px; font-size: 12px; color: var(--hl-red-fg); }
 .dv-list { display: flex; flex-direction: column; }
 .dv-list > li { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--border-subtle); }
+.dv-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; align-items: start; }
