@@ -75,7 +75,7 @@ export function DeviceDialog({ row, catalog, members, close }: { row?: DeviceRow
           </div>
           <div>
             <Select label="Responsible project" value={f.responsible} onChange={(v) => set({ responsible: v })}
-              options={[{ value: '', label: 'Pick a project', disabled: true }, ...projectOptions(catalog)]} />
+              options={[{ value: '', label: 'Pick a project', disabled: true }, ...projectOptions(catalog, null, d?.responsible)]} />
             {err('responsible')}
           </div>
           <div>

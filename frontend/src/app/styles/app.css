@@ -937,6 +937,7 @@ a.tc-kpi:hover { text-decoration: none; }
 .dv-table th, .dv-table td { padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); text-align: left; vertical-align: top; }
 .dv-table thead th { font: 600 12px/1.3 var(--font-text); color: var(--text-muted); white-space: nowrap; background: var(--surface-card); }
 .dv-table tbody tr:last-child > * { border-bottom: 0; }
+.dv-table .mono { white-space: nowrap; }
 .dv-table tbody tr:hover > td { background: var(--surface-hover); }
 .dv-chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border-radius: var(--radius-pill); font: 600 11px/20px var(--font-text); white-space: nowrap; }
 .dv-overdue { background: var(--hl-red); color: var(--hl-red-fg); }

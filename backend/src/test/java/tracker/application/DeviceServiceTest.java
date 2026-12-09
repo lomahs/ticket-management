@@ -136,6 +136,23 @@ class DeviceServiceTest {
     }
 
     @Test
+    void anUpdateKeepsAResponsibleAnkenTheEditorDoesNotSee() {
+        long t = type(TypeKind.OTHER);
+        long p = project();
+        DeviceIn of1300 = new DeviceIn(unique("K"), "Kiosk", t, "", null, "", DeviceSource.CUSTOMER, LocalDate.parse("2026-09-01"), null,
+                ProjectRef.anken("PAY-1300"), p, null, List.of());
+        DeviceRow row = service.create(pm, of1300);
+        Viewer narrow = new Viewer("pmn@acme.vn", "pmn", "pmn", Role.PM, false, AccessStatus.ACTIVE, Permissions.defaults(Role.PM), false,
+                Set.of("PAY-1100"));
+        DeviceIn renamed = new DeviceIn(of1300.assetCode(), "Kiosk 2", t, "", null, "", DeviceSource.CUSTOMER, LocalDate.parse("2026-09-01"),
+                null, ProjectRef.anken("PAY-1300"), p, null, List.of());
+        assertThat(service.update(narrow, row.device().id(), renamed).device().name()).isEqualTo("Kiosk 2");
+        DeviceIn other = new DeviceIn(unique("K"), "Kiosk", t, "", null, "", DeviceSource.CUSTOMER, LocalDate.parse("2026-09-01"), null,
+                ProjectRef.anken("PAY-1300"), p, null, List.of());
+        assertThatThrownBy(() -> service.create(narrow, other)).isInstanceOf(NotFound.class);
+    }
+
+    @Test
     void hiddenDeviceLeavesTheList() {
         DeviceRow row = service.create(pm, in(unique("H"), type(TypeKind.OTHER), null, List.of(), null, project(), null));
         service.hide(pm, row.device().id());

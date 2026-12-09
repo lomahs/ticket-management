@@ -19,11 +19,15 @@ export function parseProject(v: string): ProjectRef | null {
   return null;
 }
 
-/** The anken and the projects of the list, as select options, grouped. */
-export function projectOptions(c: Catalog | undefined, exclude?: ProjectRef | null) {
+/**
+ * The anken and the projects of the list, as select options, grouped. `keep` is the current value: an anken the viewer does not
+ * see is still offered, so an edit can keep it.
+ */
+export function projectOptions(c: Catalog | undefined, exclude?: ProjectRef | null, keep?: ProjectRef | null) {
   const skip = projectValue(exclude);
+  const kept = keep?.epic && !(c?.anken ?? []).some((a) => a.key === keep.epic) ? [{ key: keep.epic, title: '' }] : [];
   return [
-    ...(c?.anken ?? []).map((a) => ({ value: `epic:${a.key}`, label: a.title ? `${a.key} · ${a.title}` : a.key, group: 'Anken' })),
+    ...[...(c?.anken ?? []), ...kept].map((a) => ({ value: `epic:${a.key}`, label: a.title ? `${a.key} · ${a.title}` : a.key, group: 'Anken' })),
     ...(c?.projects ?? []).map((p) => ({ value: `project:${p.id}`, label: p.name, group: 'Projects' })),
   ].filter((o) => o.value !== skip);
 }

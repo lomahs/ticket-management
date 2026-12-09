@@ -200,7 +200,8 @@ public class DeviceService {
         }
     }
 
-    private Device check(Viewer v, long id, DeviceIn in) {
+    /** {@code kept}: the responsible project the device has now, which an edit may keep even when the editor does not see its anken. */
+    private Device check(Viewer v, long id, DeviceIn in, @Nullable ProjectRef kept) {
         if (in.assetCode() == null || in.assetCode().isBlank()) {
             throw new Invalid("Enter the asset code", "asset_code");
         }
@@ -209,7 +210,9 @@ public class DeviceService {
         }
         DeviceType type = catalog.types().stream().filter(t -> t.id() == in.typeId()).findFirst()
                 .orElseThrow(() -> new NotFound("Type " + in.typeId() + " was not found", "type_id"));
-        requireProject(v, in.responsible(), "responsible");
+        if (!in.responsible().equals(kept)) {
+            requireProject(v, in.responsible(), "responsible");
+        }
         requireProject(v, ProjectRef.own(in.usingProjectId()), "using_project_id");
         if (in.usingMemberId() != null && members.findById(in.usingMemberId()).isEmpty()) {
             throw new NotFound("Member " + in.usingMemberId() + " was not found", "using_member_id");
@@ -242,7 +245,7 @@ public class DeviceService {
     @Transactional
     public DeviceRow create(Viewer v, DeviceIn in) {
         requireWrite(v);
-        return store(v, check(v, 0, in));
+        return store(v, check(v, 0, in, null));
     }
 
     @Transactional
@@ -252,7 +255,7 @@ public class DeviceService {
         if (old.hidden()) {
             throw new NotFound("Device " + id + " was not found", "id");
         }
-        return store(v, check(v, id, in));
+        return store(v, check(v, id, in, old.responsible()));
     }
 
     /** Deleting a device hides it; its borrowings stay. */

@@ -148,6 +148,21 @@ describe('Devices › Devices', () => {
     expect(await within(dialog).findByText('Asset code PR-001 is already used')).toBeTruthy();
   });
 
+  it('editing keeps a responsible anken the editor does not see', async () => {
+    as(mePim);
+    let put: Record<string, unknown> | null = null;
+    server.use(
+      http.get('*/api/v1/devices/catalog', () => HttpResponse.json({ ...catalog, anken: [] })),
+      http.put('*/api/v1/devices/1', async ({ request }) => { put = await request.json() as Record<string, unknown>; return HttpResponse.json(rows[0]); }),
+    );
+    renderApp('/devices');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit IP-001' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit IP-001' });
+    expect((within(dialog).getByLabelText('Responsible project') as HTMLSelectElement).value).toBe('epic:PAY-1100');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(put).toMatchObject({ responsible: { epic: 'PAY-1100' } }));
+  });
+
   it('a BA sees no Add, Edit or Delete', async () => {
     as(meBa);
     renderApp('/devices');
