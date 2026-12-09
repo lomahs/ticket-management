@@ -182,6 +182,8 @@ const onboardingNew = createRoute({ getParentRoute: () => app, path: 'onboarding
 const onboardingStep = createRoute({ getParentRoute: () => app, path: 'onboarding/$epic/$step', beforeLoad: async ({ context, params }) => {
   await adminOnly(context.queryClient);
   if (params.step === 'detail') throw redirect({ to: '/planning/detail', search: { anken: params.epic } });
+  // the Master schedule step is gone (it is made from the Detail plan): Add member is the last step
+  if (params.step === 'schedule') throw redirect({ to: '/onboarding/$epic/$step', params: { epic: params.epic, step: 'members' } });
 }, component: lazyRouteComponent(onboardingPages, 'OnboardingStepPage') });
 
 const effort = createRoute({ getParentRoute: () => app, path: 'effort', ...needs('effort'), beforeLoad: () => { throw redirect({ to: '/effort/timesheet' }); } });

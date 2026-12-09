@@ -1,13 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { useState, type FocusEvent, type MouseEvent } from 'react';
+import { errorMessage } from '../../../shared/api/errors';
 import { hrs } from '../../../shared/format/dates';
 import { Button } from '../../../shared/ds';
+import { useToast } from '../../../shared/state/toast';
 import { Loading, QueryError } from '../../../shared/ui/states';
-import { onboardingMembersQuery, useSaveMembers, type MemberHours } from '../api';
+import { onboardingMembersQuery, onboardingQuery, useFinishOnboarding, useSaveMembers, type MemberHours } from '../api';
 import { NewMemberDialog } from '../components/NewMemberDialog';
 import { StepShell } from '../components/StepShell';
 
-/** Step 4: who works on the anken, and how many hours a day each one gives it (their allocation, from today). */
+/** Step 4, the last: who works on the anken, and how many hours a day each one gives it (their allocation, from today). */
 export function MembersStep({ epic }: { epic: string }) {
   const q = useQuery(onboardingMembersQuery(epic));
   if (q.isPending) return <Loading />;
@@ -23,6 +26,11 @@ const elsewhere = (m: MemberHours) => m.elsewhere.reduce((a, e) => a + e.hours, 
 
 function Members({ epic, saved }: { epic: string; saved: MemberHours[] }) {
   const save = useSaveMembers(epic);
+  const finish = useFinishOnboarding(epic);
+  const toast = useToast();
+  const navigate = useNavigate();
+  const draft = !!useQuery(onboardingQuery(epic)).data?.draft;
+  const [finishing, setFinishing] = useState(false);
   const [find, setFind] = useState('');
   // only what the user changed: a new person added meanwhile (a refetch) keeps the other rows' edits
   const [edits, setEdits] = useState<Record<string, Partial<Draft>>>({});
@@ -48,24 +56,46 @@ function Members({ epic, saved }: { epic: string; saved: MemberHours[] }) {
     setPop({ id, top: Math.max(8, Math.min(r.bottom + 6, innerHeight - 260)), left: Math.max(8, Math.min(r.left + r.width / 2 - 150, innerWidth - 316)) });
   };
   const popped = pop && saved.find((m) => m.member_id === pop.id);
+  const saveMembers = async () => {
+    if (!changed.length) return;
+    const over = changed.filter(isOver);
+    if (over.length) {
+      setWarned(true);
+      const ok = await new Promise<boolean>((answer) => setAsk({ over, answer }));
+      setAsk(null);
+      if (!ok) return false;
+    }
+    await save.mutateAsync({
+      members: changed.map((m) => ({ member_id: m.member_id, in_anken: d[m.member_id].in, hours_per_day: d[m.member_id].h === '' ? null : Number(d[m.member_id].h) })),
+      allow_over_the_day: over.length > 0,
+    });
+    setEdits({});
+  };
+  const finishOnboarding = async () => {
+    setFinishing(true);
+    try {
+      if ((await saveMembers()) === false) return;
+      await finish.mutateAsync();
+      toast(`${epic} is onboarded`);
+      void navigate({ to: '/planning/detail', search: { anken: epic } });
+    } catch (e) {
+      toast(errorMessage(e), true);
+    } finally {
+      setFinishing(false);
+    }
+  };
   return (
     <StepShell epic={epic} step="members" title="Add member"
-      sub="Who works on this anken, and how many hours a day each one gives it. The master schedule plans with these hours."
-      onSave={async () => {
-        if (!changed.length) return;
-        const over = changed.filter(isOver);
-        if (over.length) {
-          setWarned(true);
-          const ok = await new Promise<boolean>((answer) => setAsk({ over, answer }));
-          setAsk(null);
-          if (!ok) return false;
-        }
-        await save.mutateAsync({
-          members: changed.map((m) => ({ member_id: m.member_id, in_anken: d[m.member_id].in, hours_per_day: d[m.member_id].h === '' ? null : Number(d[m.member_id].h) })),
-          allow_over_the_day: over.length > 0,
-        });
-        setEdits({});
-      }}>
+      sub="Who works on this anken, and how many hours a day each one gives it. The Detail plan plans with these hours."
+      onSave={saveMembers}
+      footer={draft ? (
+        <>
+          <span className="eyebrow">The onboarding finishes once the epic is linked.</span>
+          <Link to="/onboarding/$epic/$step" params={{ epic, step: 'epic' }} style={{ fontSize: 13, fontWeight: 600 }}>Link epic</Link>
+        </>
+      ) : (
+        <Button disabled={finishing} onClick={() => void finishOnboarding()}>Finish onboarding</Button>
+      )}>
       <section aria-label="Team totals" className="card" style={{ padding: '12px 18px', display: 'flex', flexWrap: 'wrap', gap: 28 }}>
         {([['Members on the anken', String(on.length)], ['Team hours / day (not JM)', hrs(sum(false))], ['JM hours / day', hrs(sum(true))]] as const).map(([l, v]) => (
           <div key={l} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}><span className="eyebrow">{l}</span><b className="heading" style={{ fontSize: 18 }}>{v}</b></div>

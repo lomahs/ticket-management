@@ -26,14 +26,15 @@ export function useSaveDraft(epic: string) {
 }
 
 /**
- * Fills the empty slots with who finishes each row soonest, then fills what is not planned yet of each line around the cells
- * typed by hand; the plan that follows comes back. When it cannot plan, the people it filled are saved and the error comes back.
+ * Fills what is not planned yet of the lines of one phase from {@code start} (today when earlier), around the cells typed by hand;
+ * the plan that follows comes back. Nobody is picked for an empty slot.
  */
 export function useAutoAllocate(epic: string) {
   const qc = useQueryClient();
   return useMutation({
     scope: planScope(epic),
-    mutationFn: () => unwrap(http.POST('/api/v1/planning/{epic}/detail/auto-allocate', { params: { path: { epic } } })),
+    mutationFn: (body: { phase: string; start: string }) =>
+      unwrap(http.POST('/api/v1/planning/{epic}/detail/auto-allocate', { params: { path: { epic } }, body })),
     onSuccess: (v) => qc.setQueryData(detailPlanQuery(epic).queryKey, v),
     onError: () => qc.invalidateQueries({ queryKey: detailPlanQuery(epic).queryKey }),
   });
@@ -52,7 +53,7 @@ export function useClearPlan(epic: string) {
   });
 }
 
-/** What to push: the lines picked (`refs`, all when null), and `force` past Not yet plan, steps out of order and the master schedule. */
+/** What to push: the lines picked (`refs`, all when null), and `force` past Not yet plan and steps out of order. */
 export type PushBody = Schemas['PushBody'];
 export const PUSH_ALL: PushBody = { refs: null, force: false };
 
@@ -149,15 +150,19 @@ export function useRenameFunction(epic: string) {
 }
 
 /**
- * Stores a snapshot of the whole plan; the plan comes back with the time of that version. Refused until the plan is in Jira and
+ * Stores a snapshot of the whole plan and of the Master schedule, with why; the plan comes back with the time of that version. Refused until the plan is in Jira and
  * up to date with it; the first version is the anken's Baseline plan.
  */
 export function useSaveVersion(epic: string) {
   const qc = useQueryClient();
   return useMutation({
     scope: planScope(epic),
-    mutationFn: () => unwrap(http.POST('/api/v1/planning/{epic}/detail/versions', { params: { path: { epic }, query: { baseline: true } } })),
-    onSuccess: (v) => qc.setQueryData(detailPlanQuery(epic).queryKey, v),
+    mutationFn: (body: { reason: string }) =>
+      unwrap(http.POST('/api/v1/planning/{epic}/detail/versions', { params: { path: { epic }, query: { baseline: true } }, body })),
+    onSuccess: (v) => {
+      qc.setQueryData(detailPlanQuery(epic).queryKey, v);
+      void qc.invalidateQueries({ queryKey: ['planning', 'master-schedule', epic] });
+    },
   });
 }
 

@@ -77,8 +77,7 @@ function DraftNotice({ draft }: { draft: string }) {
     <div className="card" role="status" style={{ padding: 24 }}>
       <div className="title">{`${title} has no epic yet`}</div>
       <p className="eyebrow">
-        {'This screen shows what is in Jira. Plan the anken in '}
-        <Link to="/planning/schedule" search={{ anken: draft }}>Master schedule</Link>{' or '}
+        {'This screen shows what is in Jira. Plan the anken in the '}
         <Link to="/planning/detail" search={{ anken: draft }}>Detail plan</Link>{', and link its epic in Onboarding.'}
       </p>
     </div>

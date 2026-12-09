@@ -11,6 +11,7 @@ import { useEscape } from '../../../shared/ui/useEscape';
 import { onboardingQuery } from '../../onboarding';
 import { AddRowDialog } from './AddRowDialog';
 import { AutoSettingsDialog } from './AutoSettingsDialog';
+import { AutoAllocateDialog, SaveVersionDialog } from './PlanDialogs';
 import { ImportDialog } from './ImportDialog';
 import { MoreMenu, type MenuItem } from './MoreMenu';
 import { PlanMatrix, type Slot } from './PlanMatrix';
@@ -50,6 +51,8 @@ export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailP
   const [adding, setAdding] = useState<'function' | 'task' | null>(null);
   const [clearing, setClearing] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [allocating, setAllocating] = useState(false);
+  const [versioning, setVersioning] = useState(false);
   const [imported, setImported] = useState<{ file: string; lines: ImportLine[] } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const preview = useImportPreview(epic);
@@ -62,10 +65,11 @@ export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailP
   const members = useQuery(membersQuery(epic)).data ?? [];
   const open = v.rows.filter((r) => !r.pushed_at);
   const shown = v.lines.filter((l) => !l.removed);
+  const phases = [...new Set(shown.map((l) => l.phase))];
   // Clear empties the rows not in Jira yet (and brings their removed lines back) and drops the Jira changes not pushed
   const clearable = open.length > 0 || v.lines.some((l) => l.issue_key != null && l.pending);
-  // a slot Auto allocate would fill: Auto allocate is the next thing to do while one is left
-  const empty = open.some((r) => !r.ba_id || (r.steps && (!r.bal_id || (r.steps > 3 && !r.jm_id))));
+  // hours Auto allocate would plan: Auto allocate is the next thing to do while some are left
+  const empty = shown.some((l) => l.row_id != null && l.plan_not_yet_h > 0);
 
   useEscape(() => setClearing(false), clearing);
   const clearPlan = (keepInput: boolean) => clear.mutate(keepInput, {
@@ -128,14 +132,14 @@ export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailP
         {admin && (
           <Button appearance="secondary" size="sm" iconBefore="save" disabled={busy}
             title="Keeps a snapshot of the plan. The first one is the anken's Baseline plan; every line must be in Jira, pushed and up to date"
-            onClick={() => version.mutate(undefined, { onSuccess: () => toast('Version saved'), onError: (e) => toast(errorMessage(e), true) })}>
+            onClick={() => setVersioning(true)}>
             {version.isPending ? 'Saving…' : 'Save version'}
           </Button>
         )}
         {admin && shown.length > 0 && (
           <Button appearance={empty ? 'primary' : 'secondary'} size="sm" iconBefore="users" disabled={busy}
-            title="Fills the empty BA / BAL / JM of each function from the phase's team in the master schedule, then fills what is not planned yet of each line, keeping members within their hours and steps in order. Hours you typed and people you picked stay."
-            onClick={() => auto.mutate(undefined, { onSuccess: () => toast('Allocated and planned'), onError: (e) => toast(errorMessage(e), true) })}>
+            title="Fills what is not planned yet of the lines of one phase from the start date you enter, keeping members within their hours and steps in order. Hours you typed and people you picked stay."
+            onClick={() => setAllocating(true)}>
             {auto.isPending ? 'Allocating…' : 'Auto allocate'}
           </Button>
         )}
@@ -144,7 +148,9 @@ export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailP
       </div>
       {!v.days.length && <div className="card" style={{ padding: 16, color: 'var(--text-muted)' }}>Nothing is planned yet: type hours in a day, or Auto allocate.</div>}
       <PlanMatrix key={epic} epic={epic} v={v} people={people} admin={admin} assign={assign} swap={swap} />
- {settings && <AutoSettingsDialog epic={epic} close={() => setSettings(false)} />}
+      {settings && <AutoSettingsDialog epic={epic} close={() => setSettings(false)} />}
+      {allocating && <AutoAllocateDialog epic={epic} phases={phases} close={() => setAllocating(false)} />}
+      {versioning && <SaveVersionDialog epic={epic} close={() => setVersioning(false)} />}
       <input ref={fileInput} type="file" accept=".xlsx,.csv" aria-label="Import file" hidden onChange={onFile} />
       {imported && <ImportDialog epic={epic} file={imported.file} lines={imported.lines} name={label} close={() => setImported(null)} />}
       {adding && <AddRowDialog epic={epic} kind={adding} tasks={v.tasks} close={() => setAdding(null)} />}

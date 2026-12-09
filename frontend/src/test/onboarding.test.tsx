@@ -22,6 +22,9 @@ const EXECUTE = { key: 'PAY-1103', summary: '[PAY][LocalTask] ITA Execute', name
 const LOGIN = { id: 1, epic_key: 'PAY-1100', position: 0, phase: 'ITA', subphase: 'Create test case', function_name: 'Login', steps: 5, effort_h: 8,
   ba_id: null, bal_id: null, jm_id: null, task_key: 'PAY-1102', pushed_at: null };
 
+const EMPTY_PLAN = { rows: [], tasks: [], window: [], lines: [], over_day: [], problems: [], push_blockers: [], days: [], by_hand: [],
+  last_version_at: null, issues: [] };
+
 /** The onboarding record and its members, plus whatever the test adds; progress saves are recorded. */
 function onboarding(over: Partial<typeof ONB> = {}) {
   const progress: unknown[] = [];
@@ -43,7 +46,7 @@ describe('onboarding', () => {
     renderApp('/onboarding/PAY-1100/members');
     const band = await screen.findByRole('region', { name: 'Onboarding progress' });
     await within(band).findByText('Payment flow revision');
-    expect(within(band).getAllByRole('listitem').map((s) => s.textContent?.startsWith('✓'))).toEqual([true, false, false, false, false]);
+    expect(within(band).getAllByRole('listitem').map((s) => s.textContent?.startsWith('✓'))).toEqual([true, false, false, false]);
   });
 
   it('lists the ankens in progress and resumes one at its step', async () => {
@@ -270,19 +273,27 @@ describe('onboarding', () => {
     expect(puts).toBe(0);
   });
 
-  it('saves the members that changed and continues', async () => {
+  it('saves the members that changed and finishes, then opens the detail plan', async () => {
     let saved: { members: unknown[] } | null = null;
-    const progress = onboarding({ step: 4 });
-    server.use(http.put('*/api/v1/onboarding/PAY-1100/members', async ({ request }) => { saved = await request.json() as typeof saved; return HttpResponse.json(PEOPLE); }));
+    let finished = false;
+    onboarding({ step: 4 });
+    server.use(
+      http.put('*/api/v1/onboarding/PAY-1100/members', async ({ request }) => { saved = await request.json() as typeof saved; return HttpResponse.json(PEOPLE); }),
+      http.post('*/api/v1/onboarding/PAY-1100/finish', () => { finished = saved != null; return HttpResponse.json({ ...ONB, step: 4, finished_at: '2026-10-07T10:00:00Z' }); }),
+      http.get('*/api/v1/onboarding', () => HttpResponse.json([])),
+      http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(EMPTY_PLAN)),
+    );
     const { router } = renderApp('/onboarding/PAY-1100/members');
     fireEvent.click(await screen.findByLabelText('Include Tanaka'));
     fireEvent.change(screen.getByLabelText('Hours per day, Tanaka'), { target: { value: '1' } });
     expect(within(screen.getByRole('region', { name: 'Team totals' })).getByText('1.00h')).toBeTruthy(); // JM hours
-    server.use(http.get('*/api/v1/planning/PAY-1100/master-schedule', () => HttpResponse.json({ estimation_phases: [], current: null, versions: [], shifts: [] })));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue to Master schedule' }));
+    expect(screen.queryByRole('button', { name: /Continue to/ })).toBeNull(); // Add member is the last step
+    fireEvent.click(screen.getByRole('button', { name: 'Finish onboarding' }));
     await waitFor(() => expect(saved).toEqual({ members: [{ member_id: 'tanaka', in_anken: true, hours_per_day: 1 }], allow_over_the_day: false }));
-    await waitFor(() => expect(progress).toContainEqual({ step: 5 }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/PAY-1100/schedule'));
+    await waitFor(() => expect(finished).toBe(true));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/planning/detail'));
+    expect(router.state.location.search).toEqual({ anken: 'PAY-1100' });
+    expect(await screen.findByText('PAY-1100 is onboarded')).toBeTruthy();
   });
 
   it('adds a new member by name and role, keeping the other edits', async () => {
@@ -338,76 +349,25 @@ describe('onboarding', () => {
     await waitFor(() => expect(saved).toEqual({ members: [{ member_id: 'minh', in_anken: true, hours_per_day: 6 }], allow_over_the_day: true }));
   });
 
-  it('chains the phases from one start date and saves the baseline', async () => {
-    const previews: unknown[] = [];
-    let saved: unknown = null;
-    let finished = false;
-    onboarding({ step: 5 });
-    const rows = [
-      { phase: 'ITA', total_effort_h: 30, member_ids: ['an'], start: '2026-10-12', end: '2026-10-15', plan_md: 4 },
-      { phase: 'ITB', total_effort_h: 8, member_ids: ['an'], start: '2026-10-16', end: '2026-10-16', plan_md: 1 },
-    ];
-    server.use(
-      http.get('*/api/v1/planning/PAY-1100/master-schedule', () => HttpResponse.json({ estimation_phases: ['ITA', 'ITB'], current: null, versions: [], shifts: [] })),
-      http.post('*/api/v1/planning/PAY-1100/master-schedule/preview', async ({ request }) => { previews.push(await request.json()); return HttpResponse.json(rows); }),
-      http.post('*/api/v1/planning/PAY-1100/master-schedule', async ({ request }) => { saved = await request.json(); return HttpResponse.json({ estimation_phases: ['ITA', 'ITB'], current: null, versions: [], shifts: [] }); }),
-      http.post('*/api/v1/onboarding/PAY-1100/finish', () => { finished = saved != null; return HttpResponse.json({ ...ONB, step: 5, finished_at: '2026-10-07T10:00:00Z' }); }),
-      http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json({ rows: [], tasks: [], window: [], lines: [], over_budget: [], allocated: [], over_day: [], checks: [], problems: [], push_blockers: [], days: [], stale_phases: [], by_hand: [], last_version_at: null, issues: [] })),
-    );
-    renderApp('/onboarding/PAY-1100/schedule');
-    fireEvent.change(await screen.findByLabelText('Start date'), { target: { value: '2026-10-12' } });
-    const body = { phases: [{ phase: 'ITA', start: '2026-10-12', member_ids: ['an'] }, { phase: 'ITB', start: null, member_ids: ['an'] }] };
-    await waitFor(() => expect(previews).toContainEqual(body));
-    const gantt = await screen.findByRole('region', { name: 'Gantt by phase' });
-    expect(within(gantt).getByText('10/16 – 10/16')).toBeTruthy();
-    // one column per day, Monday 12 to the Sunday after the last end, the weekend shaded
-    const days = within(gantt).getByRole('row', { name: 'Days' });
-    expect([...days.querySelectorAll('[title]')].map((d) => d.getAttribute('title'))).toEqual(
-      ['Mon 10/12', 'Tue 10/13', 'Wed 10/14', 'Thu 10/15', 'Fri 10/16', 'Sat 10/17', 'Sun 10/18']);
-    expect([...days.querySelectorAll('[data-weekend]')].map((d) => d.getAttribute('title'))).toEqual(['Sat 10/17', 'Sun 10/18']);
-    fireEvent.click(screen.getByRole('button', { name: 'Finish onboarding' }));
-    await waitFor(() => expect(saved).toEqual({ ...body, reason: 'Kick-off' }));
-    await waitFor(() => expect(finished).toBe(true));
-    expect(screen.queryByRole('button', { name: /Continue to/ })).toBeNull(); // the Master schedule is the last step
-  });
-
-  it('finishes without a new version when the schedule is unchanged, then opens the detail plan', async () => {
-    let saves = 0;
-    onboarding({ step: 5 });
-    const phase = { phase: 'ITA', total_effort_h: 30, member_ids: ['an'], start: '2026-10-12', end: '2026-10-15', plan_md: 4 };
-    const current = { id: 1, epic_key: 'PAY-1100', saved_at: '2026-10-07T09:00:00Z', saved_by: 'minh.hoang@acme.vn', reason: 'Kick-off', phases: [phase] };
-    server.use(
-      http.get('*/api/v1/planning/PAY-1100/master-schedule', () => HttpResponse.json({ estimation_phases: ['ITA'], current, versions: [current], shifts: [] })),
-      http.post('*/api/v1/planning/PAY-1100/master-schedule/preview', async () => { await new Promise((r) => setTimeout(r, 500)); return HttpResponse.json([phase]); }),
-      http.post('*/api/v1/planning/PAY-1100/master-schedule', () => { saves++; return HttpResponse.json({}); }),
-      http.post('*/api/v1/onboarding/PAY-1100/finish', () => HttpResponse.json({ ...ONB, step: 5, finished_at: '2026-10-07T10:00:00Z' })),
-      http.get('*/api/v1/onboarding', () => HttpResponse.json([])),
-      http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json({ rows: [], tasks: [], window: [], lines: [], over_budget: [], allocated: [], over_day: [], checks: [], problems: [], push_blockers: [], days: [], stale_phases: [], by_hand: [], last_version_at: null, issues: [] })),
-    );
-    const { router } = renderApp('/onboarding/PAY-1100/schedule');
-    fireEvent.click(await screen.findByRole('button', { name: 'Finish onboarding' })); // before the preview is back
-    await waitFor(() => expect(router.state.location.pathname).toBe('/planning/detail'));
-    expect(router.state.location.search).toEqual({ anken: 'PAY-1100' });
-    expect(await screen.findByText('PAY-1100 is onboarded')).toBeTruthy();
-    expect(saves).toBe(0);
-  });
-
   it('waits for the epic before an anken without it can finish', async () => {
-    const schedule = { estimation_phases: ['ITA'], current: null, versions: [], shifts: [] };
     server.use(
-      http.get('*/api/v1/onboarding/draft-1', () => HttpResponse.json({ ...DRAFT, step: 5 })),
+      http.get('*/api/v1/onboarding/draft-1', () => HttpResponse.json({ ...DRAFT, step: 4 })),
       http.get('*/api/v1/onboarding/draft-1/members', () => HttpResponse.json(PEOPLE)),
-      http.get('*/api/v1/planning/draft-1/master-schedule', () => HttpResponse.json(schedule)),
     );
-    renderApp('/onboarding/draft-1/schedule');
+    renderApp('/onboarding/draft-1/members');
     expect(await screen.findByText('The onboarding finishes once the epic is linked.')).toBeTruthy();
     expect(screen.getAllByRole('link', { name: 'Link epic' }).map((l) => l.getAttribute('href'))).toContain('/onboarding/draft-1/epic');
     expect(screen.queryByRole('button', { name: 'Finish onboarding' })).toBeNull();
   });
 
+  it('sends the old Master schedule step to Add member', async () => {
+    onboarding({ step: 4 });
+    const { router } = renderApp('/onboarding/PAY-1100/schedule');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/PAY-1100/members'));
+  });
+
   it('sends the old Detail plan step to Planning', async () => {
-    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json({ rows: [], tasks: [], window: [], lines: [], over_budget: [],
-      allocated: [], over_day: [], checks: [], problems: [], push_blockers: [], days: [], stale_phases: [], by_hand: [], last_version_at: null, issues: [] })));
+    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(EMPTY_PLAN)));
     const { router } = renderApp('/onboarding/PAY-1100/detail');
     await waitFor(() => expect(router.state.location.pathname).toBe('/planning/detail'));
     expect(router.state.location.search).toEqual({ anken: 'PAY-1100' });

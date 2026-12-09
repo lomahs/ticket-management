@@ -5,7 +5,7 @@ import { errorMessage } from '../../../shared/api/errors';
 import { useMeta } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, DateField, Icon, type IconName } from '../../../shared/ds';
-import { dm, f2, hrs, WDN } from '../../../shared/format/dates';
+import { dm, f2, WDN } from '../../../shared/format/dates';
 import { STEPS } from '../../../shared/format/labels';
 import { useOpenTicket } from '../../../shared/state/ticket';
 import { useToast } from '../../../shared/state/toast';
@@ -13,7 +13,6 @@ import { detailPlanQuery, useCellWriter, useEditJiraLine, useEditStep, useDelete
 import { EffortDays } from './EffortDays';
 import { lineMarks, withTyped } from './matrixModel';
 import { usePersonName, type Person } from './DetailPlan';
-import { checkText } from './PlanSummary';
 import { PushFlow } from './PushControls';
 import { GO_TO_LINE, pushTable } from './pushTable';
 import { InfoTip } from './InfoTip';
@@ -161,8 +160,8 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
     return () => document.removeEventListener('keydown', key);
   }, []);
 
-  // phases in the master schedule's order, then any other; in each, its Tasks; in each, the rows not in Jira yet, then the functions in Jira
-  const phases = [...new Set([...v.checks.map((c) => c.phase), ...open.map((r) => r.phase), ...v.lines.map((l) => l.phase)])]
+  // phases in the rows' order, then any other; in each, its Tasks; in each, the rows not in Jira yet, then the functions in Jira
+  const phases = [...new Set([...open.map((r) => r.phase), ...v.lines.map((l) => l.phase)])]
     .filter((p) => open.some((r) => r.phase === p) || v.lines.some((l) => l.phase === p));
   const subsOf = (p: string): Sub[] => {
     // a row's steps already in Jira (linked_row_id) show in its function, in step order with the steps still to create
@@ -193,13 +192,8 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
   const rowOf = (l: MatrixLine) => open.find((r) => r.id === l.row_id);
   const picOf = (l: MatrixLine) => { const s = slotOf(l); const r = rowOf(l); return (s && r ? r[s] : l.pic_id) ?? ''; };
 
-  // what is wrong where: the problems on their row (the lines' own come with each line), the warnings on the phase
+  // what is wrong where: the problems on their row (the lines' own come with each line)
   const rowIssues = (r: Row) => [...new Set(v.issues.filter((i) => i.row_id === r.id && i.field === 'task').map((i) => i.message))];
-  // a phase missing from the saved master schedule has no team: Auto allocate picks nobody for its rows
-  const rowWarnings = (r: Row) => (v.checks.length && !v.checks.some((c) => c.phase === r.phase)
-    ? [`${r.phase} is not in the master schedule: Auto allocate cannot pick its people`] : []);
-  const phaseWarnings = (p: string) => v.over_budget.filter((o) => o.phase === p)
-    .map((o) => `${name(o.member_id)} is over budget in ${o.phase}: ${hrs(o.planned_h)} of ${hrs(o.budget_h)}`);
 
   // the filters
   // the filters that hide lines, then the days shown, which hide none
@@ -398,7 +392,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
     return (
       <GroupRow key={g.key} k={g.key} name={g.name} row={g.row} lines={linesOf([g])} closed={folded.has(g.key)} pick={pickOf(g)} admin={admin}
         renamable={!!g.row || g.lines.some((l) => l.issue_key != null && !l.closed)}
-        issues={g.row ? rowIssues(g.row) : []} warnings={g.row ? rowWarnings(g.row) : []} prev={rows[i - 1]?.row?.id} next={rows[i + 1]?.row?.id}
+        issues={g.row ? rowIssues(g.row) : []} warnings={[]} prev={rows[i - 1]?.row?.id} next={rows[i + 1]?.row?.id}
         days={days} today={today} />
     );
   };
@@ -410,7 +404,6 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
 
   const body: ReactNode[] = [];
   for (const { phase: p, subs } of tree) {
-    const c = v.checks.find((x) => x.phase === p);
     // a function, a Task or a phase with no line shown (filtered, or all Done) is left out; one with no line at all shows unless
     // a filter is on. The counts are of what shows.
     const vis = subs.map((s) => ({ s, gs: s.groups.map((g) => ({ g, ls: shownLines(g) })).filter((x) => x.ls.length || (!filtering && !x.g.lines.length)) }))
@@ -420,8 +413,8 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
     const fns = vis.reduce((a, x) => a + x.gs.length, 0);
     body.push(
       <LevelRow key={`phase:${p}`} level="phase" k={`phase:${p}`} name={p} count={plural(fns, 'function')}
-        meta={c ? checkText(c).replace(`${p} `, '').replace(`${p}: `, '') : ''} late={!!c && !!c.plan_end && c.days_late > 0}
-        warnings={phaseWarnings(p)} lines={linesOf(subs.flatMap((s) => s.groups))} closed={pClosed} days={days} today={today} />,
+        meta="" late={false}
+        warnings={[]} lines={linesOf(subs.flatMap((s) => s.groups))} closed={pClosed} days={days} today={today} />,
     );
     if (pClosed) continue;
     for (const { s, gs } of vis) {

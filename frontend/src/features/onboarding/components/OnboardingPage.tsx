@@ -18,7 +18,7 @@ export function OnboardingPage() {
   const done = (q.data ?? []).filter((o) => o.finished_at);
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
-      <PageHead eyebrow="Set up a new anken from its epic (or before it exists) to its master schedule" title="Onboarding new anken">
+      <PageHead eyebrow="Set up a new anken from its epic (or before it exists) to its members" title="Onboarding new anken">
         <Button iconBefore="plus" onClick={() => void navigate({ to: '/onboarding/new' })}>Start new anken</Button>
       </PageHead>
       <section aria-label="Steps" className="card" style={{ padding: '14px 18px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 12 }}>
@@ -80,7 +80,7 @@ function Card({ o }: { o: OnboardingView }) {
       <Button appearance="secondary" size="sm" iconAfter="arrow-right" aria-label={`Resume ${name}`}
         onClick={() => void navigate({ to: '/onboarding/$epic/$step', params: { epic: o.epic_key, step: at.key } })}>Resume</Button>
       <IconButton icon="trash-2" label={`Discard ${name}`} appearance="subtle" disabled={discard.isPending} onClick={() => {
-        if (window.confirm(o.draft ? `Discard ${name}? The anken has no epic yet: its estimation, members, master schedule and plan are deleted.`
+        if (window.confirm(o.draft ? `Discard ${name}? The anken has no epic yet: its estimation, members and plan are deleted.`
           : `Discard the onboarding of ${o.epic_key}? Its estimation rows not in Jira are deleted; the epic stays tracked and what is in Jira stays.`)) {
           discard.mutate(o.epic_key, { onSuccess: () => toast(`${name} discarded`), onError: (e) => toast(errorMessage(e), true) });
         }

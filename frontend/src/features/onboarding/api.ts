@@ -142,7 +142,7 @@ export function useSaveMembers(epic: string) {
     mutationFn: (body: Schemas['MembersIn']) => unwrap(http.PUT('/api/v1/onboarding/{epic}/members', { params: { path: { epic } }, body })),
     onSuccess: (v) => {
       qc.setQueryData(onboardingMembersQuery(epic).queryKey, v);
-      // members and allocations feed the master schedule and the plan
+      // members and allocations feed the plan
       void qc.invalidateQueries({ queryKey: ['planning'] });
       void qc.invalidateQueries({ queryKey: ['members'] });
     },

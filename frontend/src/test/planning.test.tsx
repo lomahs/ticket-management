@@ -43,43 +43,33 @@ describe('detail planning', () => {
       shares: { ...SHARES, fixb: { ba: 80, bal: 20 } }, day_split: { create: 1, fix: 1 } } }));
   });
 
-  it('previews a master schedule and saves a version with a reason', async () => {
-    let previewed: unknown = null;
-    let saved: unknown = null;
-    const row = { phase: 'ITA', total_effort_h: 30, member_ids: ['an'], start: '2026-10-12', end: '2026-10-16', plan_md: 5 };
+  it('shows the master schedule made from the plan and saves the members of a phase', async () => {
+    let picked: unknown = null;
+    const ita = { phase: 'ITA', start: '2026-10-12', end: '2026-10-16', ba_effort_h: 30, bal_effort_h: 6, member_ids: [] as string[] };
+    const itb = { phase: 'ITB', start: null, end: null, ba_effort_h: 0, bal_effort_h: 0, member_ids: [] as string[] };
+    const version = { id: 1, epic_key: 'PAY-1100', saved_at: '2026-10-07T09:00:00Z', saved_by: 'minh.hoang@acme.vn', reason: 'Kick-off', phases: [ita] };
     server.use(
-      http.get('*/api/v1/planning/PAY-1100/master-schedule', () => HttpResponse.json({ estimation_phases: ['ITA'], current: null, versions: [], shifts: [] })),
-      http.post('*/api/v1/planning/PAY-1100/master-schedule/preview', async ({ request }) => { previewed = await request.json(); return HttpResponse.json([row]); }),
-      http.post('*/api/v1/planning/PAY-1100/master-schedule', async ({ request }) => {
-        saved = await request.json();
-        return HttpResponse.json({ estimation_phases: ['ITA'], current: { id: 1, epic_key: 'PAY-1100', saved_at: '2026-10-07T09:00:00Z', saved_by: 'minh.hoang@acme.vn', reason: 'Kick-off', phases: [row] }, versions: [], shifts: [] });
+      http.get('*/api/v1/planning/PAY-1100/master-schedule', () => HttpResponse.json({ phases: [ita, itb], versions: [version] })),
+      http.put('*/api/v1/planning/PAY-1100/master-schedule/phases/ITA/members', async ({ request }) => {
+        picked = await request.json();
+        return HttpResponse.json({ phases: [{ ...ita, member_ids: ['an'] }, itb], versions: [version] });
       }),
     );
     renderApp('/planning/schedule?anken=PAY-1100');
-    fireEvent.change(await screen.findByLabelText('Start, ITA'), { target: { value: '2026-10-12' } });
-    fireEvent.click(screen.getByLabelText('ITA: An'));
-    await waitFor(() => expect(previewed).toEqual({ phases: [{ phase: 'ITA', start: '2026-10-12', member_ids: ['an'] }] }));
-    const phases = screen.getByRole('region', { name: 'Master schedule phases' });
-    expect(await within(phases).findByText('10/16')).toBeTruthy();
+    const phases = await screen.findByRole('region', { name: 'Master schedule phases' });
+    expect(within(phases).getByText('10/12')).toBeTruthy();
+    expect(within(phases).getByText('10/16')).toBeTruthy();
     expect(within(phases).getByText('30.00h')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Reason for this version'), { target: { value: 'Kick-off' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save version' }));
-    await waitFor(() => expect(saved).toEqual({ phases: [{ phase: 'ITA', start: '2026-10-12', member_ids: ['an'] }], reason: 'Kick-off' }));
-  });
-
-  it('shows phases moved since the baseline', async () => {
-    const v = (id: number, reason: string, start: string, end: string) => ({ id, epic_key: 'PAY-1100', saved_at: '2026-10-0' + id + 'T09:00:00Z', saved_by: 'minh.hoang@acme.vn', reason,
-      phases: [{ phase: 'ITA', total_effort_h: 30, member_ids: ['an'], start, end, plan_md: 5 }] });
-    server.use(http.get('*/api/v1/planning/PAY-1100/master-schedule', () => HttpResponse.json({
-      estimation_phases: ['ITA'], current: v(2, 'Client moved ITA', '2026-10-14', '2026-10-20'), versions: [v(1, 'Kick-off', '2026-10-12', '2026-10-16'), v(2, 'Client moved ITA', '2026-10-14', '2026-10-20')],
-      shifts: [{ phase: 'ITA', baseline_start: '2026-10-12', baseline_end: '2026-10-16', start: '2026-10-14', end: '2026-10-20', start_days: 2, end_days: 4 }],
-    })), http.post('*/api/v1/planning/PAY-1100/master-schedule/preview', () => HttpResponse.json([])));
-    renderApp('/planning/schedule?anken=PAY-1100');
-    const shifts = await screen.findByRole('region', { name: 'Changes since the baseline' });
-    expect(within(shifts).getByText('4 days later')).toBeTruthy();
+    expect(within(phases).getByText('6.00h')).toBeTruthy();
+    expect(within(phases).getAllByText('—')).toHaveLength(2); // ITB: nothing planned yet
+    expect(within(phases).queryByText('Plan MD')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Save version' })).toBeNull(); // the Detail plan saves the versions
+    fireEvent.click(within(phases).getByLabelText('ITA: An'));
+    await waitFor(() => expect(picked).toEqual({ member_ids: ['an'] }));
+    await waitFor(() => expect((within(phases).getByLabelText('ITA: An') as HTMLInputElement).checked).toBe(true));
     const versions = screen.getByRole('region', { name: 'Versions' });
     expect(within(versions).getByText('Kick-off')).toBeTruthy();
-    expect(within(versions).getByText('Baseline')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Changes since the baseline' })).toBeNull();
   });
 });
 
@@ -90,7 +80,7 @@ describe('planning tabs', () => {
   const view = { rows: [{ id: 2, epic_key: 'PAY-1100', position: 1, phase: 'ITA', subphase: 'Execute', function_name: 'Run', steps: null, effort_h: 16,
     ba_id: null, bal_id: null, jm_id: null, task_key: 'PAY-1102', pushed_at: null }],
   tasks: [{ key: 'PAY-1102', summary: '[PAY][LocalTask] ITA Execute', name: 'ITA Execute', phase: 'ITA' }], window: ['2026-10-07', '2026-10-08'], lines: [line],
-  over_budget: [], allocated: [], over_day: [], checks: [], days: [], stale_phases: [], problems: [], push_blockers: [], by_hand: [], last_version_at: null, issues: [] };
+  over_day: [], days: [], problems: [], push_blockers: [], by_hand: [], last_version_at: null, issues: [] };
 
   it('lists the Detail plan tab and no Re-plan tab', async () => {
     renderApp('/planning/schedule?anken=PAY-1100');
@@ -122,19 +112,27 @@ describe('planning tabs', () => {
     expect(notYet.getAttribute('data-left')).toBe('true'); // left to plan: a plain figure, counted in the problems above
   });
 
-  it('saves a version for the baseline and shows why it is refused', async () => {
+  it('saves a version with its reason and shows why it is refused', async () => {
     let search: string | null = null;
+    let body: unknown = null;
     server.use(
       http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json({ ...view, rows: [], lines: [exportLine] })),
-      http.post('*/api/v1/planning/PAY-1100/detail/versions', ({ request }) => {
+      http.post('*/api/v1/planning/PAY-1100/detail/versions', async ({ request }) => {
         search = new URL(request.url).search;
+        body = await request.json();
         return HttpResponse.json({ status: 400, code: 'invalid', detail: 'A version is saved once the plan is in Jira. 1 row is not in Jira yet: push first' }, { status: 400 });
       }),
     );
     renderApp('/planning/detail?anken=PAY-1100');
     fireEvent.click(await screen.findByRole('button', { name: 'Save version' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save version' });
+    const save = within(dialog).getByRole('button', { name: 'Save version' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true); // a reason is required
+    fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Kick-off' } });
+    fireEvent.click(save);
     expect(await screen.findByText(/1 row is not in Jira yet/)).toBeTruthy();
     expect(search).toBe('?baseline=true');
+    expect(body).toEqual({ reason: 'Kick-off' });
   });
 
   it('asks for an anken and shows no matrix without one', async () => {

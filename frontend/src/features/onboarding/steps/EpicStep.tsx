@@ -151,7 +151,7 @@ function LinkEpic({ draft }: { draft: string }) {
       {e && (
         <>
           <EpicCard e={e} note={`${e.tracked ? '' : 'Linking adds it to Settings › Jira › Tracked epics and runs a full sync. '}`
-            + 'The estimation, members, master schedule and detail plan move under it; then create its Tasks in Setting Phase and push the plan.'} />
+            + 'The estimation, members and detail plan move under it; then create its Tasks in Setting Phase and push the plan.'} />
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <Button iconBefore="link" disabled={link.isPending || e.onboarding} title={e.onboarding ? 'The epic is being onboarded already' : undefined}
               onClick={() => link.mutate(e.key, {

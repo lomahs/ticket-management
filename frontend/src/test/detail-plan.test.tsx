@@ -85,14 +85,13 @@ describe('detail plan', () => {
     spent_h: 1, planned_h: 3, not_yet_h: 0, start: '2026-10-06', end: '2026-10-08',
     cells: [{ day: '2026-10-06', hours: 1, auto: false }, { day: '2026-10-08', hours: 2, auto: false }], logged: [{ day: '2026-10-06', hours: 1.5, auto: false }] });
   const detailView = (over: Record<string, unknown> = {}) => ({
-    rows: [LOGIN, RUN], tasks: [TASK], window: WINDOW, lines: LINES, over_budget: [], allocated: [], over_day: [], checks: [], days: [],
-    stale_phases: [], problems: [], push_blockers: [], by_hand: [], last_version_at: null, issues: [], ...over,
+    rows: [LOGIN, RUN], tasks: [TASK], window: WINDOW, lines: LINES, over_day: [], days: [],
+    problems: [], push_blockers: [], by_hand: [], last_version_at: null, issues: [], ...over,
   });
   const run = (over: Record<string, unknown>) => mline('2', 2, null, '[PAY] Run', 16, over);
   const planned = {
     lines: [...LINES.slice(0, 2), run({ planned_h: 16, not_yet_h: 0, start: '2026-10-12', end: '2026-10-14', pic_id: 'an',
       cells: [{ day: '2026-10-12', hours: 8, auto: true }, { day: '2026-10-14', hours: 8, auto: true }] })],
-    checks: [{ phase: 'ITA', master_end: '2026-10-13', plan_end: '2026-10-14', days_late: 1 }],
     days: [{ member_id: 'an', date: '2026-10-11', planned_h: 0, allocated_h: 0, off: 'Weekend', other_h: 0, items: [] },
       { member_id: 'an', date: '2026-10-12', planned_h: 8, allocated_h: 8, off: null, other_h: 0, items: [{ key: null, title: '[PAY] Run', subphase: 'ITA Execute', function: 'Run', hours: 8, other: false }] },
       { member_id: 'an', date: '2026-10-13', planned_h: 9, allocated_h: 8, off: null, other_h: 3, items: [{ key: null, title: '[PAY] Run', subphase: 'ITA Execute', function: 'Run', hours: 8, other: false },
@@ -138,13 +137,11 @@ describe('detail plan', () => {
     server.use(
       http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ rows: [{ ...LOGIN, ba_id: 'an', bal_id: 'minh', jm_id: 'tanaka' }, RUN],
         ...planned, days }))),
-      http.get('*/api/v1/planning/PAY-1100/master-schedule', () => HttpResponse.json({ current: { epic_key: 'PAY-1100', id: 1, reason: '', saved_at: '', saved_by: '',
-        phases: [{ phase: 'ITA', start: '2026-10-12', end: '2026-10-23', member_ids: [], plan_md: 5, total_effort_h: 40 }] }, estimation_phases: ['ITA'], shifts: [], versions: [] })),
-      http.get('*/api/v1/planning/PAY-1100/detail/auto-settings', () => HttpResponse.json({ phase_start: {}, max_effort_ba: null, max_effort_bal: null,
+      http.get('*/api/v1/planning/PAY-1100/detail/auto-settings', () => HttpResponse.json({ max_effort_ba: null, max_effort_bal: null,
         max_tasks: {}, under_effort_h: 2 })),
       http.put('*/api/v1/planning/PAY-1100/detail/auto-settings', async ({ request }) => {
         saved = await request.json() as Record<string, unknown>;
-        return HttpResponse.json({ ...saved, max_tasks: { create: 1 }, phase_start: { ITA: '2026-10-19' } });
+        return HttpResponse.json({ ...saved, max_tasks: { create: 1 } });
       }),
     );
     renderApp('/planning/detail?anken=PAY-1100');
@@ -152,12 +149,11 @@ describe('detail plan', () => {
     expect(cell.className).toContain('pm-under');
     fireEvent.click(screen.getByRole('button', { name: 'Auto allocate settings' }));
     const dialog = await screen.findByRole('dialog', { name: 'Auto allocate settings' });
-    fireEvent.change(await within(dialog).findByLabelText(/^ITA · master 2026\/10\/12/), { target: { value: '2026/10/19' } });
-    fireEvent.blur(within(dialog).getByLabelText(/^ITA · master/));
-    fireEvent.change(within(dialog).getByLabelText('BA'), { target: { value: '8' } });
+    expect(within(dialog).queryByText('Start of each phase')).toBeNull(); // entered on Auto allocate
+    fireEvent.change(await within(dialog).findByLabelText('BA'), { target: { value: '8' } });
     fireEvent.change(within(dialog).getByLabelText('Create'), { target: { value: '1' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(saved).toMatchObject({ phase_start: { ITA: '2026-10-19' }, max_effort_ba: 8, max_effort_bal: null,
+    await waitFor(() => expect(saved).toEqual({ max_effort_ba: 8, max_effort_bal: null,
       max_tasks: { create: 1, balr: null, jmr: null, fix: null }, under_effort_h: 2 }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Auto allocate settings' })).toBeNull());
   });
@@ -198,7 +194,6 @@ describe('detail plan', () => {
     expect(within(runRow).getByLabelText('Planned, [PAY] Run').textContent).toBe('16.00');
     expect(shown(within(runRow).getByLabelText('[PAY] Run 2026-10-14'))).toBe('8');
     expect((within(runRow).getByLabelText('PIC, [PAY] Run') as HTMLSelectElement).value).toBe('an'); // who carries the line
-    expect(screen.getByText('ends 10/14 · master 10/13 · 1 day late')).toBeTruthy(); // on the phase's row
     const days = screen.getByRole('region', { name: 'Effort per member per day' });
     // the planned hours, red with a warning icon above the 8h allocation, then the hours on other anken; all of it in words too
     const tue = within(days).getByLabelText('An 2026-10-13, 9.00h planned, above the allocation, 3.00h on other anken');
@@ -225,7 +220,7 @@ describe('detail plan', () => {
     renderApp('/planning/detail?anken=PAY-1100');
     const phase = await screen.findByRole('row', { name: 'Phase ITA' });
     expect(within(phase).getByText('2 functions')).toBeTruthy();
-    expect(within(phase).getByText('ends 10/14 · master 10/13 · 1 day late')).toBeTruthy(); // the master schedule check, on the right
+    expect(phase.textContent).not.toContain('master'); // no check against the Master schedule: it is made from the plan
     expect(screen.getByRole('row', { name: 'Sub-phase Create test case' })).toBeTruthy();
     expect(screen.getByRole('row', { name: 'Function Login' })).toBeTruthy();
     // a step shows its step's name; the sub-task's whole name is the row's
@@ -713,6 +708,9 @@ describe('detail plan', () => {
     fireEvent.change(next, { target: { value: '4' } });
     fireEvent.blur(next);
     fireEvent.click(screen.getByRole('button', { name: 'Save version' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Save version' });
+    fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Kick-off' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save version' }));
     await new Promise((r) => setTimeout(r, 100));
     expect(order).toEqual(['cells']); // the version waits for the cell
     release();
@@ -874,22 +872,28 @@ describe('detail plan', () => {
     expect((await screen.findByRole('button', { name: 'Review push' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('auto allocates the empty slots and shows the plan that follows', async () => {
-    let posts = 0;
+  it('auto allocates one phase from the start date entered and shows the plan that follows', async () => {
+    const posts: unknown[] = [];
     onboarding({ step: 5 });
     members();
     server.use(
       http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView())),
-      http.post('*/api/v1/planning/PAY-1100/detail/auto-allocate', () => {
-        posts++;
+      http.post('*/api/v1/planning/PAY-1100/detail/auto-allocate', async ({ request }) => {
+        posts.push(await request.json());
         return HttpResponse.json(detailView({ rows: [{ ...LOGIN, ba_id: 'an' }, { ...RUN, ba_id: 'an' }], ...planned }));
       }),
     );
     renderApp('/planning/detail?anken=PAY-1100');
     fireEvent.click(await screen.findByRole('button', { name: 'Auto allocate' }));
-    await waitFor(() => expect((screen.getByLabelText('PIC, [PAY] Login – Create') as HTMLSelectElement).value).toBe('an'));
+    const dialog = await screen.findByRole('dialog', { name: 'Auto allocate' });
+    expect((within(dialog).getByLabelText('Phase') as HTMLSelectElement).value).toBe('ITA');
+    await waitFor(() => expect((within(dialog).getByLabelText('Start') as HTMLInputElement).value).toBe('2026/10/07')); // today
+    fireEvent.change(within(dialog).getByLabelText('Start'), { target: { value: '2026/10/12' } });
+    fireEvent.blur(within(dialog).getByLabelText('Start'));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Auto allocate' }));
+    await waitFor(() => expect(posts).toEqual([{ phase: 'ITA', start: '2026-10-12' }]));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Auto allocate' })).toBeNull());
     expect(shown(screen.getByLabelText('[PAY] Run 2026-10-12'))).toBe('8');
-    expect(posts).toBe(1);
   });
 
   it('edits, removes and restores a line, and adds a function to the estimation', async () => {
@@ -1004,21 +1008,6 @@ describe('detail plan', () => {
     expect(inReview.textContent).toBe('An10/13 9.00 / 8.00h');
     expect(within(inReview).getByTitle('An: 9.00h on 10/13, above the 8.00h allocation')).toBeTruthy();
     expect(screen.queryByRole('alert', { name: 'Before the push' })).toBeNull(); // a warning, not a block
-  });
-
-  it('warns while a member is over budget, without blocking the push', async () => {
-    onboarding({ step: 5 });
-    members();
-    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({
-      ...planned, over_budget: [{ member_id: 'an', phase: 'ITA', planned_h: 40, budget_h: 36 }],
-      allocated: [{ member_id: 'an', phase: 'ITA', date: '2026-10-12', ankens: [
-        { epic_key: 'PAY-1100', title: 'Payment', hours_per_day: 3 }, { epic_key: 'CRM-400', title: 'CRM', hours_per_day: 5 }] }],
-    }))), http.post('*/api/v1/planning/PAY-1100/detail/push/preview', () => HttpResponse.json({ updates: [], creates: [] })));
-    renderApp('/planning/detail?anken=PAY-1100');
-    // the phase of the plan says who is over budget
-    expect(await screen.findByRole('img', { name: 'Warning: An is over budget in ITA: 40.00h of 36.00h' })).toBeTruthy();
-    expect(screen.queryByRole('alert', { name: 'Before the push' })).toBeNull();
-    expect((screen.getByRole('button', { name: 'Review push' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('pushes the hours per day alone when Jira has nothing to change', async () => {

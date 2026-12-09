@@ -208,7 +208,7 @@ describe('draft anken in the switcher', () => {
     server.use(http.get('*/api/v1/onboarding', () => HttpResponse.json([draft])));
     renderApp('/anken?anken=draft-1');
     expect(await screen.findByText('Refund automation has no epic yet')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Master schedule' }).getAttribute('href')).toBe('/planning/schedule?anken=draft-1');
+    expect(screen.queryByRole('link', { name: 'Master schedule' })).toBeNull(); // made from the plan: nothing to plan there
     expect(screen.getByRole('link', { name: 'Detail plan' }).getAttribute('href')).toBe('/planning/detail?anken=draft-1');
     expect(await pickedLabel()).toBe('draft-1 · Refund automation');
   });

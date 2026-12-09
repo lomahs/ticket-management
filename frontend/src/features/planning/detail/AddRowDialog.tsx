@@ -10,7 +10,7 @@ import { useAddFunctions, useAddRow } from './api';
 type Tasks = Schemas['TaskOption'][];
 
 const taskOptions = (tasks: Tasks) => tasks.map((t) => ({ value: t.key, label: `${t.key} · ${t.summary}` }));
-const NOTE = 'It is added to the estimation, so it counts in the phase\'s BA effort; save the master schedule again to move its End.';
+const NOTE = 'It is added to the estimation and to the plan; the Master schedule follows once its hours are planned.';
 
 /**
  * Functions (3 or 5 steps, each with its Create effort) or a ticket (its effort) the plan is missing; they go into the estimation.
