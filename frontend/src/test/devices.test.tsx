@@ -87,3 +87,88 @@ describe('the Devices area', () => {
     expect(await screen.findByRole('heading', { name: 'Device settings' })).toBeTruthy();
   });
 });
+
+describe('Devices › Devices', () => {
+  it('lists devices with Expired and Overdue and filters by type from the URL', async () => {
+    as(meBa);
+    renderApp('/devices');
+    const table = await screen.findByRole('table', { name: 'Devices' });
+    expect(within(table).getByText('PR-001')).toBeTruthy();
+    expect(within(within(table).getByText('IPD-001').closest('tr')!).getByText('Expired')).toBeTruthy();
+    const overdue = within(table).getByText('AN-001').closest('tr')!;
+    expect(within(overdue).getByText('Overdue')).toBeTruthy();
+    expect(within(overdue).getByText(/Dũng|dung/)).toBeTruthy();
+    cleanup();
+    renderApp('/devices?type=1');
+    const iphones = await screen.findByRole('table', { name: 'Devices' });
+    expect(within(iphones).getByText('IP-001')).toBeTruthy();
+    expect(within(iphones).queryByText('PR-001')).toBeNull();
+  });
+
+  it('the add dialog shows iOS version for an iOS type and paper sizes for a printer', async () => {
+    as(mePim);
+    let posted: Record<string, unknown> | null = null;
+    server.use(http.post('*/api/v1/devices', async ({ request }) => {
+      posted = await request.json() as Record<string, unknown>;
+      return HttpResponse.json(rows[0], { status: 201 });
+    }));
+    renderApp('/devices');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add device' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add device' });
+    fireEvent.change(within(dialog).getByLabelText('Type'), { target: { value: '1' } });
+    expect(within(dialog).getByLabelText('iOS version')).toBeTruthy();
+    expect(within(dialog).queryByRole('group', { name: 'Paper sizes' })).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText('Type'), { target: { value: '2' } });
+    expect(within(dialog).queryByLabelText('iOS version')).toBeNull();
+    fireEvent.click(within(within(dialog).getByRole('group', { name: 'Paper sizes' })).getByLabelText('A4'));
+    fireEvent.change(within(dialog).getByLabelText('Asset code'), { target: { value: 'PR-009' } });
+    fireEvent.change(within(dialog).getByLabelText('Device name'), { target: { value: 'Laser' } });
+    fireEvent.change(within(dialog).getByLabelText('Responsible project'), { target: { value: 'epic:PAY-1100' } });
+    fireEvent.change(within(dialog).getByLabelText('Using project'), { target: { value: '2' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(posted).not.toBeNull());
+    expect(posted).toMatchObject({ asset_code: 'PR-009', type_id: 2, paper_size_ids: [1], using_project_id: 2, responsible: { epic: 'PAY-1100' }, ios_version: null });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add device' })).toBeNull());
+  });
+
+  it('shows a server error on its field', async () => {
+    as(mePim);
+    server.use(http.post('*/api/v1/devices', () => HttpResponse.json(
+      { status: 409, title: 'Conflict', detail: 'Asset code PR-001 is already used', code: 'conflict', errors: [{ field: 'asset_code', message: 'Asset code PR-001 is already used' }] },
+      { status: 409, headers: { 'Content-Type': 'application/problem+json' } })));
+    renderApp('/devices');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add device' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add device' });
+    fireEvent.change(within(dialog).getByLabelText('Asset code'), { target: { value: 'PR-001' } });
+    fireEvent.change(within(dialog).getByLabelText('Device name'), { target: { value: 'Laser' } });
+    fireEvent.change(within(dialog).getByLabelText('Type'), { target: { value: '3' } });
+    fireEvent.change(within(dialog).getByLabelText('Responsible project'), { target: { value: 'project:1' } });
+    fireEvent.change(within(dialog).getByLabelText('Using project'), { target: { value: '1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText('Asset code PR-001 is already used')).toBeTruthy();
+  });
+
+  it('a BA sees no Add, Edit or Delete', async () => {
+    as(meBa);
+    renderApp('/devices');
+    await screen.findByRole('table', { name: 'Devices' });
+    expect(screen.queryByRole('button', { name: 'Add device' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Edit / })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Delete / })).toBeNull();
+  });
+
+  it('a write user edits and deletes a device', async () => {
+    as(mePim);
+    let deleted = false;
+    server.use(http.delete('*/api/v1/devices/3', () => { deleted = true; return new HttpResponse(null, { status: 204 }); }));
+    renderApp('/devices');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit PR-001' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit PR-001' });
+    expect((within(dialog).getByLabelText('Asset code') as HTMLInputElement).value).toBe('PR-001');
+    expect((within(within(dialog).getByRole('group', { name: 'Paper sizes' })).getByLabelText('A3') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete PR-001' }));
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Delete PR-001' })).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(deleted).toBe(true));
+  });
+});

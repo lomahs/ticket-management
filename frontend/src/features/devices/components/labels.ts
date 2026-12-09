@@ -1,0 +1,31 @@
+import type { Catalog, ProjectRef } from '../api';
+
+/** `2026-10-06T18:00:00` → `2026-10-06 18:00`. */
+export const dateTime = (s?: string | null) => (s ? s.slice(0, 16).replace('T', ' ') : '');
+
+/** A project: the anken key, or the name of a project of the list. */
+export function projectLabel(p: ProjectRef | null | undefined, c: Catalog | undefined): string {
+  if (!p) return '';
+  if (p.epic) return p.epic;
+  return c?.projects.find((x) => x.id === p.project_id)?.name ?? `#${p.project_id}`;
+}
+
+/** The value of a project in a select: `epic:KEY` or `project:ID`. */
+export const projectValue = (p: ProjectRef | null | undefined) => (!p ? '' : p.epic ? `epic:${p.epic}` : `project:${p.project_id}`);
+
+export function parseProject(v: string): ProjectRef | null {
+  if (v.startsWith('epic:')) return { epic: v.slice(5), project_id: null };
+  if (v.startsWith('project:')) return { epic: null, project_id: Number(v.slice(8)) };
+  return null;
+}
+
+/** The anken and the projects of the list, as select options, grouped. */
+export function projectOptions(c: Catalog | undefined, exclude?: ProjectRef | null) {
+  const skip = projectValue(exclude);
+  return [
+    ...(c?.anken ?? []).map((a) => ({ value: `epic:${a.key}`, label: a.title ? `${a.key} · ${a.title}` : a.key, group: 'Anken' })),
+    ...(c?.projects ?? []).map((p) => ({ value: `project:${p.id}`, label: p.name, group: 'Projects' })),
+  ].filter((o) => o.value !== skip);
+}
+
+export const SOURCE_LABEL = { admin: 'Admin', customer: 'Customer' } as const;
