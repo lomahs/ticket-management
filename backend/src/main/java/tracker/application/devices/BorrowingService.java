@@ -129,6 +129,18 @@ public class BorrowingService {
         } catch (DeviceRuleError e) {
             throw new Invalid(e.getMessage(), e.field());
         }
+        // accepting checks the request again against the device as it is now; a deleted device is not handed over either
+        Device d = deviceService.device(b.deviceId());
+        try {
+            if (a == Action.ACCEPT) {
+                Borrowings.checkRequest(d, b.project(), b.from(), b.to());
+            }
+            if (a == Action.HAND_OVER && d.hidden()) {
+                throw new DeviceRuleError("This device was deleted", "device_id");
+            }
+        } catch (DeviceRuleError e) {
+            throw new Invalid(e.getMessage(), e.field());
+        }
         if (a == Action.ACCEPT && Borrowings.overlaps(b, borrowings.findByDevice(b.deviceId()))) {
             throw new Conflict("It overlaps a borrowing of this device already accepted", "from");
         }

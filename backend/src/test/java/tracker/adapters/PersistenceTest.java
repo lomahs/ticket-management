@@ -70,6 +70,12 @@ class PersistenceTest {
     @Autowired
     MemberMergeRepository merger;
     @Autowired
+    tracker.application.devices.DeviceCatalogRepository deviceCatalog;
+    @Autowired
+    tracker.application.devices.DeviceRepository deviceRepo;
+    @Autowired
+    tracker.application.devices.BorrowingRepository borrowingRepo;
+    @Autowired
     AccessRepository access;
     @Autowired
     AnkenMemberRepository ankenMembers;
@@ -323,6 +329,25 @@ class PersistenceTest {
         estimation.markPushed(List.of(estimation.findByEpic("PAY-1100").get(0).id()), "2026-10-07T09:00:00Z");
         estimation.deleteUnpushed("PAY-1100");
         assertThat(estimation.findByEpic("PAY-1100")).extracting(EstimationRow::functionName).containsExactly("Login");
+    }
+
+    @Test
+    void mergeMovesWhoUsesAndBorrowsADevice() {
+        members.save(new Member("a", "A", "A", Role.BA, "VN", "#111"));
+        members.save(new Member("b", "B", "B", Role.BA, "VN", "#222"));
+        long type = deviceCatalog.saveType(null, "Merge type", tracker.domain.devices.TypeKind.OTHER);
+        long project = deviceCatalog.saveProject(null, "Merge project");
+        long d = deviceRepo.save(new tracker.domain.devices.Device(0, "MG-1", "M", type, "", null, "", tracker.domain.devices.DeviceSource.ADMIN,
+                java.time.LocalDate.parse("2026-09-01"), null, tracker.domain.devices.ProjectRef.own(project), project, "b", List.of(), false), "t", "t");
+        long br = borrowingRepo.save(new tracker.domain.devices.Borrowing(0, d, "b", tracker.domain.devices.ProjectRef.anken("PAY-1100"),
+                java.time.LocalDateTime.parse("2026-10-08T09:00"), java.time.LocalDateTime.parse("2026-10-09T18:00"),
+                tracker.domain.devices.BorrowingStatus.ACCEPTED, "b", "t", "b", "t", null, null, ""));
+
+        merger.merge("a", "b");
+
+        assertThat(deviceRepo.findById(d).orElseThrow().usingMemberId()).isEqualTo("a");
+        var moved = borrowingRepo.findById(br).orElseThrow();
+        assertThat(List.of(moved.borrowerId(), moved.requestedBy(), moved.decidedBy())).containsOnly("a");
     }
 
     @Test

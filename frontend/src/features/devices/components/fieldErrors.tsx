@@ -3,7 +3,8 @@ import { ApiError, errorMessage } from '../../../shared/api/errors';
 
 /**
  * The errors of a form: a server error on a field, or a field left empty, marks that field (`aria-invalid`, red border) and its
- * text is tied to the field (`aria-describedby`); anything else is one line for the whole form.
+ * text is tied to the field (`aria-describedby`); anything else, an error on a field not on screen included, is one line for the
+ * whole form.
  */
 export function useFieldErrors() {
   const base = useId();
@@ -19,8 +20,9 @@ export function useFieldErrors() {
       setGeneral(empty.length ? `Fill in ${empty.map(([, l]) => l).join(', ')}` : null);
       return empty.length === 0;
     },
-    fail(e: unknown) {
-      const onFields = e instanceof ApiError ? e.errors.filter((x) => x.field) : [];
+    /** `shown`: the fields on screen; an error on another field is shown for the whole form, so it is never lost. */
+    fail(e: unknown, shown: string[]) {
+      const onFields = e instanceof ApiError ? e.errors.filter((x) => x.field && shown.includes(x.field)) : [];
       setFields(Object.fromEntries(onFields.map((x) => [x.field as string, x.message])));
       setGeneral(onFields.length ? null : errorMessage(e));
     },

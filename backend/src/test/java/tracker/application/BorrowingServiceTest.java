@@ -156,4 +156,31 @@ class BorrowingServiceTest {
         assertThatThrownBy(() -> service.request(an, in(d, null, "2026-10-12T09:00", "2026-10-13T18:00")))
                 .isInstanceOf(Invalid.class).extracting(e -> ((Invalid) e).field()).isEqualTo("device_id");
     }
+
+    @Test
+    void acceptChecksTheRequestAgainstTheDeviceAsItIsNow() {
+        long d = device();
+        long a = service.request(an, in(d, null, "2026-10-08T09:00", "2026-10-09T18:00")).borrowing().id();
+        var now = devices.devices(pm).stream().filter(r -> r.device().id() == d).findFirst().orElseThrow().device();
+        DeviceIn shorter = new DeviceIn(now.assetCode(), "Device", now.typeId(), "", null, "", DeviceSource.CUSTOMER, LocalDate.parse("2026-09-01"),
+                LocalDate.parse("2026-10-08"), ProjectRef.anken("PAY-1100"), now.usingProjectId(), null, List.of());
+        devices.update(pm, d, shorter);
+        assertThatThrownBy(() -> service.act(pm, a, Action.ACCEPT))
+                .isInstanceOf(Invalid.class).extracting(e -> ((Invalid) e).field()).isEqualTo("to");
+    }
+
+    @Test
+    void aDeletedDeviceIsNeitherAcceptedNorHandedOver() {
+        long d = device();
+        long waiting = service.request(an, in(d, null, "2026-10-08T09:00", "2026-10-09T18:00")).borrowing().id();
+        long accepted = service.request(an, in(d, null, "2026-10-12T09:00", "2026-10-13T18:00")).borrowing().id();
+        service.act(pm, accepted, Action.ACCEPT);
+        devices.hide(pm, d);
+        assertThatThrownBy(() -> service.act(pm, waiting, Action.ACCEPT))
+                .isInstanceOf(Invalid.class).extracting(e -> ((Invalid) e).field()).isEqualTo("device_id");
+        assertThatThrownBy(() -> service.act(pm, accepted, Action.HAND_OVER))
+                .isInstanceOf(Invalid.class).extracting(e -> ((Invalid) e).field()).isEqualTo("device_id");
+        assertThat(service.act(pm, waiting, Action.REJECT).borrowing().status()).isEqualTo(BorrowingStatus.REJECTED);
+        assertThat(service.act(pm, accepted, Action.CANCEL).borrowing().status()).isEqualTo(BorrowingStatus.CANCELLED);
+    }
 }

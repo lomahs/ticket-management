@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import meBa from './fixtures/me-ba.json';
 import mePim from './fixtures/me-pim.json';
 import { renderApp, server } from './renderApp';
@@ -148,6 +148,20 @@ describe('Devices › Devices', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Request IP-001' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send request' }));
     expect(within(dialog).getByRole('alert').textContent).toBe('Fill in Project, From, Expected return');
+  });
+
+  it('the import date defaults to the local day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 9, 8, 6, 30)); // 06:30 local on 2026-10-08
+    try {
+      as(mePim);
+      renderApp('/devices');
+      fireEvent.click(await screen.findByRole('button', { name: 'Add device' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Add device' });
+      expect((within(dialog).getByLabelText('Import date') as HTMLInputElement).value).toBe('2026/10/08');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shows a server error on its field', async () => {
@@ -299,6 +313,29 @@ describe('Devices › Requests and History', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Send request' }));
     expect(await within(dialog).findByText('The borrowing ends after the device expires on 2026-12-31')).toBeTruthy();
     expect(within(dialog).getByLabelText('Expected return').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('an error on a field the dialog does not show is shown for the whole form', async () => {
+    as(meBa);
+    server.use(http.post('*/api/v1/devices/borrowings', () => problem(400, 'This device was deleted', 'device_id')));
+    renderApp('/devices');
+    fireEvent.click(await screen.findByRole('button', { name: 'Request IP-001' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Request IP-001' });
+    fireEvent.change(within(dialog).getByLabelText('Project'), { target: { value: 'project:2' } });
+    fireEvent.change(within(dialog).getByLabelText('From'), { target: { value: '2026-10-12T09:00' } });
+    fireEvent.change(within(dialog).getByLabelText('Expected return'), { target: { value: '2026-10-13T09:00' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('This device was deleted');
+  });
+
+  it('a request made before the user had a member is not theirs to cancel once they have one', async () => {
+    as(meBa);
+    server.use(http.get('*/api/v1/devices/borrowings', () => HttpResponse.json([
+      { ...borrowings[0], borrowing: { ...borrowings[0].borrowing, requested_by: meBa.email } },
+    ])));
+    renderApp('/devices/requests');
+    const row = within(await screen.findByRole('region', { name: 'Waiting' })).getByText('IP-001').closest('tr')!;
+    expect(within(row).queryByRole('button')).toBeNull();
   });
 
   it('History lists returned, rejected and cancelled borrowings', async () => {

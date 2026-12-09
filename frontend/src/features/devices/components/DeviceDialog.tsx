@@ -6,7 +6,11 @@ import { useSaveDevice, type Catalog, type DeviceRow } from '../api';
 import { useFieldErrors } from './fieldErrors';
 import { parseProject, projectOptions, projectValue, SOURCE_LABEL } from './labels';
 
-const today = () => new Date().toISOString().slice(0, 10);
+/** Today in local time (not UTC: east of Greenwich the UTC day is still yesterday early in the morning). */
+const today = () => {
+  const n = new Date();
+  return `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`;
+};
 
 /** Adds a device, or edits one: the iOS version and the paper sizes follow the kind of the type picked. */
 export function DeviceDialog({ row, catalog, members, close }: { row?: DeviceRow; catalog: Catalog; members: Member[]; close: () => void }) {
@@ -38,7 +42,9 @@ export function DeviceDialog({ row, catalog, members, close }: { row?: DeviceRow
       using_project_id: Number(f.using_project_id), using_member_id: f.using_member_id || null,
       paper_size_ids: kind === 'printer' ? f.paper : [],
     };
-    save.mutate({ id: d?.id, body }, { onSuccess: close, onError: errors.fail });
+    const shown = ['asset_code', 'name', 'type_id', 'imported_on', 'expires_on', 'responsible', 'using_project_id', 'using_member_id',
+      ...(kind === 'ios' ? ['ios_version'] : []), ...(kind === 'printer' ? ['paper_size_ids'] : [])];
+    save.mutate({ id: d?.id, body }, { onSuccess: close, onError: (e) => errors.fail(e, shown) });
   };
   const toggle = (id: number) => set({ paper: f.paper.includes(id) ? f.paper.filter((x) => x !== id) : [...f.paper, id].sort((a, b) => a - b) });
   const err = errors.text;

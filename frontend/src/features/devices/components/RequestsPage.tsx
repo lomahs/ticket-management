@@ -26,7 +26,8 @@ export function RequestsPage() {
   const [asking, setAsking] = useState(false);
   if (list.isPending) return <Loading />;
   if (list.isError) return <QueryError error={list.error} />;
-  const mine = (r: BorrowingRow) => !!me && (r.borrowing.requested_by === me.member_id || r.borrowing.requested_by === me.email);
+  // as the server decides it: the request was made by this user's member, or by their e-mail when they have no member
+  const mine = (r: BorrowingRow) => !!me && r.borrowing.requested_by === (me.member_id ?? me.email);
   const of = (status: string) => list.data.filter((r) => r.borrowing.status === status);
   const busy = act.isPending;
   const who = (id: string) => members.find((m) => m.id === id)?.name ?? id;

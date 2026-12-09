@@ -32,7 +32,10 @@ export function RequestDialog({ row, devices, catalog, members, write, close }: 
     if (!filled || !device || !ref) return;
     request.mutate(
       { device_id: device.id, borrower_id: write && borrower ? borrower : null, project: ref, from, to, note },
-      { onSuccess: close, onError: errors.fail },
+      {
+        onSuccess: close,
+        onError: (e) => errors.fail(e, ['project', 'from', 'to', ...(row ? [] : ['device_id']), ...(write ? ['borrower_id'] : [])]),
+      },
     );
   };
   const err = errors.text;
