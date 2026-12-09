@@ -57,7 +57,6 @@ import tracker.application.service.DetailPlanService.RowAssign;
 import tracker.application.service.MasterScheduleService;
 import tracker.application.service.MasterScheduleService.MasterScheduleView;
 import tracker.application.service.MasterScheduleService.PhaseRowIn;
-import tracker.application.service.MasterScheduleService.PhaseShift;
 import tracker.domain.AccessStatus;
 import tracker.domain.Allocation;
 import tracker.domain.Issue;
@@ -198,35 +197,6 @@ class DetailPlanningTest {
         assertThat(v.rows()).extracting(EstimationRow::functionName).containsExactly("Login", "Run");
     }
 
-    @Test
-    void firstVersionIsTheBaselineAndShiftsCountFromIt() {
-        estimate();
-        schedule.save(ADMIN, ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("an", "binh"))), "Kick-off");
-        MasterScheduleView v = schedule.save(ADMIN, ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-14", List.of("an", "binh")),
-                new PhaseRowIn("ITB", "2026-10-20", List.of("an"))), "Client moved ITA");
-        assertThat(v.versions()).extracting(x -> x.reason()).containsExactly("Kick-off", "Client moved ITA");
-        assertThat(v.current().reason()).isEqualTo("Client moved ITA");
-        assertThat(v.current().savedBy()).isEqualTo("minh.hoang@acme.vn");
-        assertThat(v.estimationPhases()).containsExactly("ITA", "ITB");
-        PhaseShift ita = v.shifts().get(0);
-        assertThat(ita.phase()).isEqualTo("ITA");
-        assertThat(ita.startDays()).isEqualTo(2);
-        assertThat(ita.baselineStart()).isEqualTo("2026-10-12");
-        assertThat(v.shifts().get(1).baselineStart()).isNull();
-        assertThat(v.shifts().get(1).startDays()).isZero();
-    }
-
-    @Test
-    void masterScheduleNeedsAReasonAndKnownPhasesAndMembers() {
-        estimate();
-        List<PhaseRowIn> ok = List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("an")));
-        assertThatThrownBy(() -> schedule.save(ADMIN, ALL, EPIC, ok, " ")).isInstanceOf(Invalid.class).extracting("field").isEqualTo("reason");
-        assertThatThrownBy(() -> schedule.preview(ALL, EPIC, List.of(new PhaseRowIn("UAT", "2026-10-12", List.of("an")))))
-                .isInstanceOf(Invalid.class).extracting("field").isEqualTo("phases.0.phase");
-        assertThatThrownBy(() -> schedule.preview(ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("zz")))))
-                .isInstanceOf(Invalid.class).extracting("field").isEqualTo("phases.0.member_ids");
-        assertThat(schedule.view(ALL, EPIC).current()).isNull();
-    }
 
     /** Estimation, a master schedule (ITA from Monday 12, ITB from Monday 19) and a full draft. */
     List<EstimationRow> planned() {
@@ -279,6 +249,53 @@ class DetailPlanningTest {
         plan(login + ":fixb", "2026-10-15", 2.4);
         plan(login + ":jmr", "2026-10-16", 2);
         plan(login + ":fixj", "2026-10-16", 1.6);
+    }
+
+    PhaseRow phaseOf(MasterScheduleView v, String phase) {
+        return v.phases().stream().filter(p -> p.phase().equals(phase)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void masterFollowsTheDetailPlan() {
+        estimate();
+        long login = estimationRows.findByEpic(EPIC).getFirst().id();
+        detail.saveCells(ALL, EPIC, List.of(new DetailPlanService.CellIn(login + ":create", "2026-10-12", 4),
+                new DetailPlanService.CellIn(login + ":create", "2026-10-13", 4)));
+        PhaseRow ita = phaseOf(schedule.view(ALL, EPIC), "ITA");
+        assertThat(ita.start()).isEqualTo("2026-10-12");
+        assertThat(ita.end()).isEqualTo("2026-10-13");
+        assertThat(ita.baEffortH()).isEqualTo(8.0);
+        assertThat(phaseOf(schedule.view(ALL, EPIC), "ITB").start()).isNull();
+
+        detail.saveCells(ALL, EPIC, List.of(new DetailPlanService.CellIn(login + ":balr", "2026-10-15", 2)));
+        ita = phaseOf(schedule.view(ALL, EPIC), "ITA");
+        assertThat(ita.end()).isEqualTo("2026-10-15");
+        assertThat(ita.balEffortH()).isEqualTo(2.0);
+    }
+
+    @Test
+    void membersOfAPhaseAreSavedAndShown() {
+        estimate();
+        MasterScheduleView v = schedule.setMembers(ALL, EPIC, "ITA", List.of("an", "binh"));
+        assertThat(phaseOf(v, "ITA").memberIds()).containsExactly("an", "binh");
+        assertThat(phaseOf(schedule.view(ALL, EPIC), "ITA").memberIds()).containsExactly("an", "binh");
+        assertThat(phaseOf(schedule.view(ALL, EPIC), "ITB").memberIds()).isEmpty();
+    }
+
+    @Test
+    void aNonMemberOrAnUnknownPhaseIsRefused() {
+        estimate();
+        assertThatThrownBy(() -> schedule.setMembers(ALL, EPIC, "ITA", List.of("zz"))).isInstanceOf(Invalid.class)
+                .extracting("field").isEqualTo("member_ids");
+        assertThatThrownBy(() -> schedule.setMembers(ALL, EPIC, "UAT", List.of("an"))).isInstanceOf(Invalid.class)
+                .extracting("field").isEqualTo("phase");
+    }
+
+    @Test
+    void membersOfAPhaseNoLongerInThePlanAreNotShown(@Autowired tracker.application.settings.SettingsStore store) {
+        estimate();
+        store.update(st -> st.phaseMembers.put(EPIC, new java.util.LinkedHashMap<>(Map.of("UAT", List.of("an")))));
+        assertThat(schedule.view(ALL, EPIC).phases()).extracting(PhaseRow::phase).doesNotContain("UAT");
     }
 
     @Test
@@ -552,7 +569,6 @@ class DetailPlanningTest {
         long login = rows.get(0).id();
         DetailPlanView v = detail.editStep(ALL, EPIC, new StepIn(login, "fixj", null, true));
         assertThat(line(v, login + ":fixj").removed()).isTrue();
-        assertThat(v.stalePhases()).containsExactly("ITA"); // its BA effort fell by 70 % of 1.5h
         v = detail.editStep(ALL, EPIC, new StepIn(login, "fixb", 4.0, false));
         assertThat(line(v, login + ":fixb")).extracting(MatrixLine::totalH, MatrixLine::edited).containsExactly(4.0, true);
         v = detail.editStep(ALL, EPIC, new StepIn(login, "create", 10.0, false));

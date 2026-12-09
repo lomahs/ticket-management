@@ -2,11 +2,14 @@ package tracker.application.service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
 import tracker.application.service.DetailPlanService.DayHours;
+import tracker.application.settings.TrackerSettings;
 import tracker.application.service.DetailPlanService.MatrixLine;
 import tracker.domain.Dates;
 import tracker.domain.Numbers;
@@ -51,6 +54,18 @@ public final class MasterRows {
             out.add(new PhaseRow(phase, start, end, Numbers.hours(ba), Numbers.hours(bal), members.getOrDefault(phase, List.of())));
         }
         return out;
+    }
+
+    /** The rows of {@code epic}: its phases with lines, in the order of its Phases & Tasks, with the members picked for them. */
+    public static List<PhaseRow> of(TrackerSettings s, String epic, List<MatrixLine> lines) {
+        return of(lines, phases(s, epic, lines), s.phaseMembersOf(epic), s.stepWeightsOf(epic));
+    }
+
+    /** The phases of {@code epic}'s lines, in the order of its Phases & Tasks. */
+    public static List<String> phases(TrackerSettings s, String epic, List<MatrixLine> lines) {
+        Set<String> names = new LinkedHashSet<>();
+        lines.forEach(l -> names.add(l.phase()));
+        return s.structureOf(epic).orderedPhases(names);
     }
 
     private static @Nullable StepKind kind(@Nullable String step) {

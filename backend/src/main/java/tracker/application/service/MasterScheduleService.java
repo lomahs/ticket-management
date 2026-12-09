@@ -4,6 +4,8 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,6 +18,7 @@ import tracker.application.TrackerContext;
 import tracker.application.TrackerContextLoader;
 import tracker.application.ports.EstimationRepository;
 import tracker.application.ports.MasterScheduleRepository;
+import tracker.application.settings.SettingsStore;
 import tracker.domain.Allocations;
 import tracker.domain.AnkenScope;
 import tracker.domain.Dates;
@@ -39,9 +42,13 @@ public class MasterScheduleService {
     private final MasterScheduleRepository versions;
     private final AllocationService allocations;
     private final Clock clock;
+    private final DetailPlanService detail;
+    private final SettingsStore settings;
 
     public MasterScheduleService(TrackerContextLoader context, EstimationRepository estimation, MasterScheduleRepository versions,
-                                 AllocationService allocations, Clock clock) {
+                                 AllocationService allocations, Clock clock, DetailPlanService detail, SettingsStore settings) {
+        this.detail = detail;
+        this.settings = settings;
         this.context = context;
         this.estimation = estimation;
         this.versions = versions;
@@ -53,35 +60,37 @@ public class MasterScheduleService {
     public record PhaseRowIn(String phase, @Nullable String start, List<String> memberIds) {
     }
 
-    /** A phase of the current version against the baseline; days are calendar days, positive = later. */
-    public record PhaseShift(String phase, @Nullable String baselineStart, @Nullable String baselineEnd, String start, String end,
-                             int startDays, int endDays) {
-    }
-
-    /** @param current the latest version, the baseline being the first of {@code versions} */
-    public record MasterScheduleView(List<String> estimationPhases, @Nullable ScheduleVersion current, List<ScheduleVersion> versions,
-                                     List<PhaseShift> shifts) {
+    /**
+     * The Master schedule: the phases as the Detail plan has them now, and the versions kept by the plan's Save version.
+     *
+     * @param versions oldest first
+     */
+    public record MasterScheduleView(List<PhaseRow> phases, List<ScheduleVersion> versions) {
     }
 
     public MasterScheduleView view(AnkenScope scope, String epic) {
-        TrackerContext ctx = EstimationService.load(context, scope, epic);
-        return view(ctx, epic);
+        EstimationService.load(context, scope, epic);
+        return new MasterScheduleView(MasterRows.of(settings.load(), epic, detail.view(scope, epic).lines()), versions.findByEpic(epic));
     }
 
-    private MasterScheduleView view(TrackerContext ctx, String epic) {
-        List<ScheduleVersion> all = versions.findByEpic(epic);
-        ScheduleVersion current = all.isEmpty() ? null : all.getLast();
-        List<PhaseShift> shifts = new ArrayList<>();
-        if (current != null) {
-            ScheduleVersion base = all.getFirst();
-            for (PhaseRow p : current.phases()) {
-                PhaseRow b = base.phases().stream().filter(x -> x.phase().equals(p.phase())).findFirst().orElse(null);
-                shifts.add(b == null ? new PhaseShift(p.phase(), null, null, p.start(), p.end(), 0, 0)
-                        : new PhaseShift(p.phase(), b.start(), b.end(), p.start(), p.end(), Dates.dayDiff(b.start(), p.start()),
-                        Dates.dayDiff(b.end(), p.end())));
+    /**
+     * Picks the members of a phase of the plan; they show on the Master schedule.
+     *
+     * @throws Invalid for a phase the plan does not have, or someone who is not a member of the anken
+     */
+    public MasterScheduleView setMembers(AnkenScope scope, String epic, String phase, List<String> memberIds) {
+        TrackerContext ctx = EstimationService.load(context, scope, epic);
+        if (!MasterRows.phases(ctx.settings, epic, detail.view(scope, epic).lines()).contains(phase)) {
+            throw new Invalid(phase + " is not a phase of the plan", "phase");
+        }
+        for (String m : memberIds) {
+            if (!ctx.isMember(epic, m)) {
+                throw new Invalid(ctx.notAMember(epic, m), "member_ids");
             }
         }
-        return new MasterScheduleView(ctx.settings.structureOf(epic).orderedPhases(work(ctx, epic).keySet()), current, all, shifts);
+        List<String> ids = List.copyOf(new LinkedHashSet<>(memberIds));
+        settings.update(st -> st.phaseMembers.computeIfAbsent(epic, k -> new LinkedHashMap<>()).put(phase, ids));
+        return view(scope, epic);
     }
 
     private Map<String, PhaseWork> work(TrackerContext ctx, String epic) {
@@ -150,6 +159,6 @@ public class MasterScheduleService {
         }
         List<PhaseRow> rows = compute(ctx, scope, epic, phases);
         versions.add(new ScheduleVersion(0, epic, Instant.now(clock).toString(), actor.email(), reason.strip(), rows));
-        return view(ctx, epic);
+        return view(scope, epic);
     }
 }

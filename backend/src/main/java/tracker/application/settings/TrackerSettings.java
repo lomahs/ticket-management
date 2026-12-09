@@ -37,6 +37,8 @@ public class TrackerSettings {
     public Map<String, AnkenSettings> anken = new LinkedHashMap<>();
     /** Epic (or draft anken) → its Auto allocate settings; missing: {@link AutoAllocSettings#DEFAULT}. */
     public Map<String, AutoAllocSettings> autoAllocation = new LinkedHashMap<>();
+    /** Epic → phase → the members picked for the phase on the Master schedule; a phase missing has none. */
+    public Map<String, Map<String, List<String>>> phaseMembers = new LinkedHashMap<>();
 
     /** The Phases & Tasks and the name rules of one anken. */
     public static class AnkenSettings {
@@ -71,6 +73,12 @@ public class TrackerSettings {
     public NameRules nameRulesOf(@Nullable String epic) {
         AnkenSettings a = epic == null || epic.isBlank() || DraftAnken.isKey(epic) ? null : anken.get(epic);
         return a == null ? nameRules : a.nameRules;
+    }
+
+    /** Phase → the members picked for it on the Master schedule. */
+    public Map<String, List<String>> phaseMembersOf(String epic) {
+        Map<String, List<String>> m = phaseMembers.get(epic);
+        return m == null ? Map.of() : m;
     }
 
     public AutoAllocSettings autoAllocationOf(String epic) {

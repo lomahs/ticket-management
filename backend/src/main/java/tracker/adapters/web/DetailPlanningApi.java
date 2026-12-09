@@ -59,7 +59,6 @@ import tracker.application.service.EstimationService;
 import tracker.application.service.EstimationService.EstimationView;
 import tracker.application.service.MasterScheduleService;
 import tracker.application.service.MasterScheduleService.MasterScheduleView;
-import tracker.application.service.MasterScheduleService.PhaseRowIn;
 import tracker.application.service.ScopeService;
 import tracker.application.service.TicketService.BatchPreview;
 import tracker.application.service.TicketService.BatchResult;
@@ -155,18 +154,7 @@ public class DetailPlanningApi {
                 .body(EstimationFiles.TEMPLATE_CSV.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** @param start null: the working day after the previous phase's End (not for the first phase) */
-    public record PhaseIn(@NotBlank String phase, @Nullable @Pattern(regexp = Formats.DATE, message = Formats.DATE_MESSAGE) String start,
-                          @NotNull List<@NotBlank String> memberIds) {
-        PhaseRowIn row() {
-            return new PhaseRowIn(phase, start, memberIds);
-        }
-    }
-
-    public record SchedulePreviewIn(@NotNull List<@NotNull @Valid PhaseIn> phases) {
-    }
-
-    public record ScheduleIn(@NotNull List<@NotNull @Valid PhaseIn> phases, @NotNull String reason) {
+    public record PhaseMembersIn(@NotNull List<@NotBlank String> memberIds) {
     }
 
     @Requires(feature = Feature.PLANNING, level = Level.READ)
@@ -175,18 +163,12 @@ public class DetailPlanningApi {
         return schedule.view(epicScope(viewer, epic), epic);
     }
 
-    /** The phases as they would be saved: effort, end and plan MD; nothing is stored. */
+    /** Picks the members of a phase on the Master schedule. */
     @Open(Rule.ADMIN)
-    @PostMapping("/{epic}/master-schedule/preview")
-    public List<PhaseRow> previewMasterSchedule(@PathVariable("epic") String epic, @RequestBody @Valid SchedulePreviewIn body, Viewer viewer) {
-        return schedule.preview(epicScope(viewer, epic), epic, body.phases().stream().map(PhaseIn::row).toList());
-    }
-
-    /** Saves a new version of the master schedule; the first one is the baseline. */
-    @Open(Rule.ADMIN)
-    @PostMapping("/{epic}/master-schedule")
-    public MasterScheduleView saveMasterSchedule(@PathVariable("epic") String epic, @RequestBody @Valid ScheduleIn body, Viewer viewer) {
-        return schedule.save(viewer, epicScope(viewer, epic), epic, body.phases().stream().map(PhaseIn::row).toList(), body.reason());
+    @PutMapping("/{epic}/master-schedule/phases/{phase}/members")
+    public MasterScheduleView setPhaseMembers(@PathVariable("epic") String epic, @PathVariable("phase") String phase,
+                                              @RequestBody @Valid PhaseMembersIn body, Viewer viewer) {
+        return schedule.setMembers(epicScope(viewer, epic), epic, phase, body.memberIds());
     }
 
     /** @param order the unpushed rows' ids in their new order */
