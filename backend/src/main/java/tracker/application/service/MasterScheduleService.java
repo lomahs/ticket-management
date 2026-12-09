@@ -134,7 +134,7 @@ public class MasterScheduleService {
             PhaseWork w = work.get(in.phase());
             try {
                 MasterSchedule.PhaseEnd end = MasterSchedule.endOf(epic, start, w, bas, a, ctx.cal);
-                out.add(new PhaseRow(in.phase(), w.effortH(), in.memberIds(), start, end.end(), end.planMd()));
+                out.add(new PhaseRow(in.phase(), start, end.end(), w.effortH(), 0, in.memberIds()));
             } catch (RuleError e) {
                 throw new Invalid(e.getMessage(), at + "member_ids");
             }

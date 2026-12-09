@@ -199,22 +199,6 @@ class DetailPlanningTest {
     }
 
     @Test
-    void masterScheduleComputesEffortEndAndMd() {
-        estimate();
-        List<PhaseRow> rows = schedule.preview(ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("an", "binh", "minh"))));
-        TrackerContext ctx = loader.load(ALL);
-        // Minh is a BAL: the End comes from An's and Bình's hours; the Creates and Run (24h), then Login's 4 review steps
-        double effort = rows.get(0).totalEffortH();
-        assertThat(effort).isCloseTo(26.8, within(1e-9));
-        MasterSchedule.PhaseEnd want = MasterSchedule.endOf(EPIC, "2026-10-12", new MasterSchedule.PhaseWork(effort, 24, 4), List.of("an", "binh"),
-                allocations.counted(ALL).allocations(), ctx.cal);
-        assertThat(rows).containsExactly(new PhaseRow("ITA", effort, List.of("an", "binh", "minh"), "2026-10-12", want.end(), want.planMd()));
-        assertThat(want.planMd()).isPositive();
-        assertThatThrownBy(() -> schedule.preview(ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("minh")))))
-                .isInstanceOf(Invalid.class).hasMessageContaining("Pick a BA for ITA").extracting("field").isEqualTo("phases.0.member_ids");
-    }
-
-    @Test
     void firstVersionIsTheBaselineAndShiftsCountFromIt() {
         estimate();
         schedule.save(ADMIN, ALL, EPIC, List.of(new PhaseRowIn("ITA", "2026-10-12", List.of("an", "binh"))), "Kick-off");

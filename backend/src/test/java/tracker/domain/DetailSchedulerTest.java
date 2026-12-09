@@ -207,7 +207,7 @@ class DetailSchedulerTest {
     void overBudgetCountsWithoutJmReview() {
         List<Placed> placed = List.of(new Placed("c", "ITA", StepKind.CREATE, "an", 34, "2026-10-05", "2026-10-12"),
                 new Placed("j", "ITA", StepKind.JM_REVIEW, "tanaka", 10, "2026-10-12", "2026-10-13"));
-        Map<String, PhaseRow> phases = Map.of("ITA", new PhaseRow("ITA", 40, List.of("an"), "2026-10-05", "2026-10-12", 6));
+        Map<String, PhaseRow> phases = Map.of("ITA", new PhaseRow("ITA", "2026-10-05", "2026-10-12", 40, 0, List.of("an")));
         assertThat(DetailScheduler.overBudget(placed, Map.of("an|ITA", 6.0), phases, "E", A, CAL)).containsExactly(new Overrun("an", "ITA", 40.0, 36.0));
         assertThat(DetailScheduler.overBudget(placed, Map.of(), phases, "E", A, CAL)).isEmpty();
     }

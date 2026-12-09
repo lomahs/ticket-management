@@ -742,15 +742,6 @@ public class DetailPlanService {
         List<PhaseCheck> checks = schedule == null ? List.of() : checks(schedule, lines);
         List<DayLoad> days = days(ctx, epic, a, ledger, parts, lines, window);
         List<String> stale = new ArrayList<>();
-        if (schedule != null) {
-            Map<String, MasterSchedule.PhaseWork> work = MasterSchedule.work(b.all(), b.edits(), w, ctx.settings.workingHours.hoursPerDay());
-            for (PhaseRow p : schedule.phases()) {
-                MasterSchedule.PhaseWork pw = work.get(p.phase());
-                if (pw != null && Math.abs(pw.effortH() - p.totalEffortH()) > 0.01) {
-                    stale.add(p.phase());
-                }
-            }
-        }
         Map<Long, AutoPicks> auto = autoPicks(epic);
         List<HandPicks> byHand = new ArrayList<>();
         for (EstimationRow r : rows) {
