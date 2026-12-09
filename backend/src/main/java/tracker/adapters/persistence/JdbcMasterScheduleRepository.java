@@ -40,7 +40,7 @@ class JdbcMasterScheduleRepository implements MasterScheduleRepository {
             long id = (Long) v[0];
             List<PhaseRow> phases = jdbc.sql("SELECT * FROM master_schedule_phases WHERE version_id = :id ORDER BY position").param("id", id)
                     .query((r, n) -> new PhaseRow(r.getString("phase"), r.getString("start_date"), r.getString("end_date"),
-                            r.getDouble("total_effort_h"), 0, ids(r.getString("member_ids")))).list();
+                            r.getDouble("ba_effort_h"), r.getDouble("bal_effort_h"), ids(r.getString("member_ids")))).list();
             out.add(new ScheduleVersion(id, epic, (String) v[1], (String) v[2], (String) v[3], phases));
         });
         return out;
@@ -56,10 +56,10 @@ class JdbcMasterScheduleRepository implements MasterScheduleRepository {
         for (int i = 0; i < v.phases().size(); i++) {
             PhaseRow p = v.phases().get(i);
             jdbc.sql("""
-                    INSERT INTO master_schedule_phases (version_id, position, phase, member_ids, start_date, end_date, plan_md, total_effort_h)
-                    VALUES (:id, :position, :phase, :members, :start, :end, :md, :effort)
+                    INSERT INTO master_schedule_phases (version_id, position, phase, member_ids, start_date, end_date, ba_effort_h, bal_effort_h)
+                    VALUES (:id, :position, :phase, :members, :start, :end, :ba, :bal)
                     """).param("id", id).param("position", i).param("phase", p.phase()).param("members", write(p.memberIds()))
-                    .param("start", p.start()).param("end", p.end()).param("md", 0).param("effort", Numbers.hours(p.baEffortH())).update();
+                    .param("start", p.start()).param("end", p.end()).param("ba", Numbers.hours(p.baEffortH())).param("bal", Numbers.hours(p.balEffortH())).update();
         }
         return new ScheduleVersion(id, v.epicKey(), v.savedAt(), v.savedBy(), v.reason(), v.phases());
     }

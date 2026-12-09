@@ -25,6 +25,7 @@ import tracker.application.ports.AnkenRepository;
 import tracker.application.ports.CalendarRepository;
 import tracker.application.ports.EstimationRepository;
 import tracker.application.ports.IssueRepository;
+import tracker.application.ports.MasterScheduleRepository;
 import tracker.application.ports.MemberMergeRepository;
 import tracker.application.ports.MemberRepository;
 import tracker.application.ports.SettingsRepository;
@@ -99,9 +100,24 @@ class PersistenceTest {
                 StepKind.CREATE, logs, List.of(new IssueEvent("2026-09-14", EventField.ASSIGNEE, null, "an")), "minh", List.of("PAY", "urgent"));
     }
 
+    @Autowired
+    MasterScheduleRepository masterVersions;
+
+    @Test
+    void masterVersionKeepsDatesEffortsAndMembers() {
+        List<tracker.domain.ScheduleVersion.PhaseRow> phases = List.of(
+                new tracker.domain.ScheduleVersion.PhaseRow("ITA", "2026-10-05", "2026-10-09", 12.5, 3.0, List.of("an", "minh")),
+                new tracker.domain.ScheduleVersion.PhaseRow("UT", null, null, 0, 0, List.of()));
+        masterVersions.add(new tracker.domain.ScheduleVersion(0, "MV-1", "2026-10-07T00:00:00Z", "minh@x", "Plan agreed", phases));
+        List<tracker.domain.ScheduleVersion> got = masterVersions.findByEpic("MV-1");
+        assertThat(got).hasSize(1);
+        assertThat(got.getFirst().reason()).isEqualTo("Plan agreed");
+        assertThat(got.getFirst().phases()).isEqualTo(phases);
+    }
+
     @Test
     void flywayAppliedTheSchema() {
-        assertThat(jdbc.sql("SELECT version FROM flyway_schema_history WHERE success = 1").query(String.class).list()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26");
+        assertThat(jdbc.sql("SELECT version FROM flyway_schema_history WHERE success = 1").query(String.class).list()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "28");
     }
 
     @Test
