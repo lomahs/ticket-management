@@ -24,7 +24,6 @@ import tracker.application.ports.AnkenMemberRepository;
 import tracker.application.ports.AnkenRepository;
 import tracker.application.ports.DraftAnkenRepository;
 import tracker.application.ports.EstimationRepository;
-import tracker.application.ports.MasterScheduleRepository;
 import tracker.application.ports.MemberRepository;
 import tracker.application.ports.OnboardingRepository;
 import tracker.application.service.AllocationService.AllocationChange;
@@ -47,7 +46,7 @@ import tracker.domain.Viewer;
 import tracker.domain.WorkStructure;
 
 /**
- * Onboarding a new anken, step by step: track its epic, create the template Tasks, then estimation, members, master schedule
+ * Onboarding a new anken, step by step: track its epic, create the template Tasks, then estimation and members
  * and detail plan (their own services). Each step's data is saved by that step; this keeps how far the anken got. An anken
  * whose epic does not exist yet starts as a draft ({@link DraftAnken}): planned the same way, nothing reaches Jira until its
  * epic is linked.
@@ -64,7 +63,6 @@ public class OnboardingService {
     private final AllocationRepository allocationRows;
     private final AllocationService allocations;
     private final EstimationRepository estimation;
-    private final MasterScheduleRepository versions;
     private final TicketService tickets;
     private final TeamSettingsService team;
     private final DraftAnkenRepository drafts;
@@ -73,7 +71,7 @@ public class OnboardingService {
     public OnboardingService(OnboardingRepository repo, JiraSettingsService jira, TrackerContextLoader context, AnkenRepository anken,
                              AnkenMemberRepository ankenMembers, AnkenMembersService membersService, MemberRepository members,
                              AllocationRepository allocationRows, AllocationService allocations, EstimationRepository estimation,
-                             MasterScheduleRepository versions, TicketService tickets, TeamSettingsService team,
+                             TicketService tickets, TeamSettingsService team,
                              DraftAnkenRepository drafts, Clock clock) {
         this.repo = repo;
         this.jira = jira;
@@ -85,7 +83,6 @@ public class OnboardingService {
         this.allocationRows = allocationRows;
         this.allocations = allocations;
         this.estimation = estimation;
-        this.versions = versions;
         this.tickets = tickets;
         this.team = team;
         this.drafts = drafts;
@@ -223,7 +220,7 @@ public class OnboardingService {
     /**
      * Links a draft anken to its epic once it exists: the epic is tracked (a full sync) when it is not yet, then everything of
      * the draft moves under it, and the estimation rows take the epic's Tasks that match their template Task. Refused when the
-     * epic is being onboarded already or has an estimation or a master schedule of its own. Not one transaction: tracking runs a sync.
+     * epic is being onboarded already or has an estimation of its own. Not one transaction: tracking runs a sync.
      */
     public OnboardingView link(Viewer actor, String draft, String key) {
         Onboarding o = require(draft);
@@ -234,8 +231,8 @@ public class OnboardingService {
         if (repo.find(e.key()).isPresent()) {
             throw new Invalid(e.key() + " is being onboarded already", "key");
         }
-        if (!estimation.findByEpic(e.key()).isEmpty() || !versions.findByEpic(e.key()).isEmpty()) {
-            throw new Invalid(e.key() + " has an estimation or a master schedule already", "key");
+        if (!estimation.findByEpic(e.key()).isEmpty()) {
+            throw new Invalid(e.key() + " has an estimation already", "key");
         }
         jira.moveStructure(draft, e.key()); // before tracking it, so its sync reads the draft's phases and Tasks
         if (!e.tracked()) {
@@ -280,8 +277,7 @@ public class OnboardingService {
     }
 
     /**
-     * Stops the onboarding: its record and the estimation rows not in Jira go, and the master schedule too while nothing of the
-     * plan was pushed. The epic stays tracked; Tasks in Jira, members and allocations stay.
+     * Stops the onboarding: its record and the estimation rows not in Jira go. The epic stays tracked; Tasks in Jira, members and allocations stay.
      */
     @Transactional
     public void discard(String epic) {
@@ -292,18 +288,12 @@ public class OnboardingService {
         }
         repo.delete(epic);
         estimation.deleteUnpushed(epic);
-        if (estimation.findByEpic(epic).isEmpty()) {
-            versions.deleteByEpic(epic);
-        }
     }
 
-    /** The last step: refused for a draft anken and until the master schedule is saved; the Detail plan is Planning's. */
+    /** The last step: refused for a draft anken; the Detail plan and the Master schedule are Planning's. */
     public OnboardingView finish(Viewer actor, String epic) {
         Onboarding o = require(epic);
         requireEpic(o);
-        if (versions.findByEpic(epic).isEmpty()) {
-            throw new Invalid("Save the master schedule first", "schedule");
-        }
         Onboarding done = new Onboarding(epic, o.ankenPrefix(), o.labels(), Onboarding.STEPS, o.startedAt(), o.startedBy(), now(), actor.email(), now());
         repo.save(done);
         return view(done);

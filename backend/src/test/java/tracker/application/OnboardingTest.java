@@ -15,9 +15,6 @@ import tracker.DemoTest;
 import tracker.application.AppError.Invalid;
 import tracker.application.AppError.NotFound;
 import tracker.application.ports.EstimationRepository;
-import tracker.application.ports.MasterScheduleRepository;
-import tracker.application.service.MasterScheduleService;
-import tracker.application.service.MasterScheduleService.PhaseRowIn;
 import tracker.application.service.OnboardingService;
 import tracker.application.service.OnboardingService.EpicLookup;
 import tracker.application.service.OnboardingService.MemberHours;
@@ -55,10 +52,6 @@ class OnboardingTest {
     TrackerContextLoader loader;
     @Autowired
     EstimationRepository estimation;
-    @Autowired
-    MasterScheduleRepository versions;
-    @Autowired
-    MasterScheduleService schedule;
     @Autowired
     tracker.application.service.JiraSettingsService jiraSettings;
     @Autowired
@@ -193,39 +186,22 @@ class OnboardingTest {
         onboarding.discard(EPIC);
         assertThat(onboarding.list()).isEmpty();
         assertThat(estimation.findByEpic(EPIC)).isEmpty();
-        assertThat(versions.findByEpic(EPIC)).isEmpty();
         assertThat(settings.load().jira.epics).contains(EPIC);
     }
 
     @Test
-    void finishNeedsASavedMasterSchedule() {
+    void onboardingFinishesAfterMembersWithoutAMasterSchedule() {
         onboarding.start(PIM, EPIC);
         estimation.save(EPIC, List.of(new EstimationRow(0, EPIC, 0, "Prepare", "Study", "Requirement study", null, 8, null, null, null, null, null)));
-        assertThatThrownBy(() -> onboarding.finish(PIM, EPIC)).isInstanceOf(Invalid.class).hasMessageContaining("master schedule");
-        versions.add(new tracker.domain.ScheduleVersion(0, EPIC, "2026-10-07T09:00:00Z", PIM.email(), "Kick-off", List.of()));
-        // rows not in Jira yet no longer hold the onboarding: the Detail plan is Planning's
+        // the Master schedule and the Detail plan are Planning's: nothing of them holds the onboarding
         OnboardingView v = onboarding.finish(PIM, EPIC);
         assertThat(v.finishedAt()).isNotNull();
-        assertThat(v.step()).isEqualTo(5);
+        assertThat(v.step()).isEqualTo(4);
     }
 
     @Test
     void aStepSavedBeyondTheLastReadsAsTheLast() {
-        assertThat(new tracker.domain.Onboarding(EPIC, "", List.of(), 6, "a", "b", "c", "d", null).step()).isEqualTo(5);
-    }
-
-    @Test
-    void phasesWithoutAStartFollowThePreviousOne() {
-        onboarding.start(PIM, EPIC);
-        onboarding.saveMembers(PIM, EPIC, List.of(new MemberIn("binh", true, 4.0)), true); // 4h here, above the 8h elsewhere
-        estimation.save(EPIC, List.of(new EstimationRow(0, EPIC, 0, "Prepare", "Study", "Requirement study", null, 8, null, null, null, null, null),
-                new EstimationRow(0, EPIC, 1, "Implement_Coding", "Code", "Refund", null, 8, null, null, null, null, null)));
-        var rows = schedule.preview(SCOPE, EPIC, List.of(new PhaseRowIn("Prepare", "2026-10-15", List.of("binh")),
-                new PhaseRowIn("Implement_Coding", null, List.of("binh"))));
-        assertThat(rows.get(0).end()).isEqualTo("2026-10-16"); // 8h at 4h a day: Thu and Fri
-        assertThat(rows.get(1).start()).isEqualTo("2026-10-19"); // the next working day, after the weekend
-        assertThatThrownBy(() -> schedule.preview(SCOPE, EPIC, List.of(new PhaseRowIn("Prepare", null, List.of("binh")))))
-                .isInstanceOf(Invalid.class).extracting("field").isEqualTo("phases.0.start");
+        assertThat(new tracker.domain.Onboarding(EPIC, "", List.of(), 6, "a", "b", "c", "d", null).step()).isEqualTo(4);
     }
 
     // --- an anken without its epic ------------------------------------------------------------------------------------------

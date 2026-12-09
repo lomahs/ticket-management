@@ -52,7 +52,6 @@ import tracker.domain.DetailScheduler;
 import tracker.domain.DraftAnken;
 import tracker.domain.Effort;
 import tracker.domain.DetailScheduler.DayOverrun;
-import tracker.domain.DetailScheduler.Overrun;
 import tracker.domain.DetailScheduler.Placed;
 import tracker.domain.EstimationRow;
 import tracker.domain.Issue;
@@ -81,7 +80,7 @@ import tracker.application.service.TicketService.NewTicket;
 import tracker.application.service.TicketService.TicketChanges;
 import tracker.application.service.TicketService.TicketUpdate;
 
-/** The detail plan: who does each row and the dates that follow, checked against the master schedule; then the push to Jira. */
+/** The detail plan: who does each row and the dates that follow; then the push to Jira. The Master schedule is made from it. */
 @Service
 public class DetailPlanService {
     private final TrackerContextLoader context;
@@ -175,21 +174,6 @@ public class DetailPlanService {
                              @Nullable Double actualRemainingH) {
     }
 
-    /** @param daysLate calendar days from the master schedule's End to the plan's end; positive = later */
-    public record PhaseCheck(String phase, String masterEnd, @Nullable String planEnd, int daysLate) {
-    }
-
-    /** Hours a day a member is allocated to an anken. */
-    public record AnkenAllocation(String epicKey, String title, double hoursPerDay) {
-    }
-
-    /**
-     * What a member over budget in a phase is allocated to on the phase's Start: this anken first, then every other tracked
-     * anken with hours.
-     */
-    public record OverrunAllocation(String memberId, String phase, String date, List<AnkenAllocation> ankens) {
-    }
-
     /**
      * What a member has on a day.
      *
@@ -221,24 +205,21 @@ public class DetailPlanService {
     }
 
     /**
-     * @param window       the day columns: working days from the earliest of the master schedule's start and the first cell to the
-     *                     latest of its end and the last cell
+     * @param window       the day columns: working days from the earliest of today and the first cell to the latest of the
+     *                     {@value #DAYS_AHEAD}th working day after today and the last cell
      * @param lines        a line per step of the unpushed rows (removed ones included) in row order, then a line per sub-task of
      *                     the anken in Jira, by phase and function
      * @param days         the members with hours in the plan, day by day over {@code window}
-     * @param stalePhases  phases whose BA effort changed since the master schedule was saved (its End is out of date)
      * @param problems     what keeps the plan from being computed by Auto allocate, and from being pushed
      * @param pushBlockers why Push is refused, besides {@code problems}: a line whose days do not add up to its Plan Estimation
      *                     (Not yet plan), or out of step order
-     * @param allocated    one per entry of {@code overBudget}, in the same order
      * @param byHand       the slots of the unpushed rows picked by hand (not by Auto allocate), for the rows with any
      * @param lastVersionAt when the last version of the plan was saved; null when none was
      * @param issues       {@code problems}, and the Not yet plan and step order of every line, each on the row or line it is about
      *                     (those of a line the push does not send, a sub-task in Jira not changed here, do not refuse it)
      */
     public record DetailPlanView(List<EstimationRow> rows, List<EstimationService.TaskOption> tasks, List<String> window,
-                                 List<MatrixLine> lines, List<Overrun> overBudget, List<OverrunAllocation> allocated,
-                                 List<DayOverrun> overDay, List<PhaseCheck> checks, List<DayLoad> days, List<String> stalePhases,
+                                 List<MatrixLine> lines, List<DayOverrun> overDay, List<DayLoad> days,
                                  List<String> problems, List<String> pushBlockers, List<HandPicks> byHand, @Nullable String lastVersionAt,
                                  List<PlanIssue> issues) {
     }
@@ -300,7 +281,7 @@ public class DetailPlanService {
     }
 
     /** The computed plan of an anken's unpushed rows, with what it needs to be pushed. */
-    record Computed(TrackerContext ctx, @Nullable ScheduleVersion schedule, List<EstimationRow> rows, Map<Long, List<PlanRows.RowStep>> stepsOf,
+    record Computed(TrackerContext ctx, List<EstimationRow> rows, Map<Long, List<PlanRows.RowStep>> stepsOf,
                     Map<String, String> names, List<Placed> placed, List<DetailScheduler.Part> parts, StepWeights weights, DetailPlanView view) {
     }
 
@@ -641,11 +622,10 @@ public class DetailPlanService {
         return s == null || s.isBlank() ? null : s;
     }
 
-    /** What the plan of an anken's unpushed rows is made from: its rows, their steps, the master schedule and what is missing. */
+    /** What the plan of an anken's unpushed rows is made from: its rows, their steps and what is missing. */
     /** @param links the rows' steps already in Jira: {@code stepsOf} leaves them out */
     private record Basis(TrackerContext ctx, List<EstimationRow> all, List<EstimationRow> rows, List<StepEdit> edits, StepWeights w,
-                         Map<Long, List<PlanRows.RowStep>> stepsOf, @Nullable ScheduleVersion schedule,
-                         List<EstimationService.TaskOption> tasks, List<PlanIssue> problems, RowLinks links) {
+                         Map<Long, List<PlanRows.RowStep>> stepsOf, List<EstimationService.TaskOption> tasks, List<PlanIssue> problems, RowLinks links) {
     }
 
     private Basis basis(AnkenScope scope, String epic) {
@@ -657,10 +637,8 @@ public class DetailPlanService {
         List<EstimationRow> rows = all.stream().filter(r -> !r.pushed()).toList();
         Map<Long, List<PlanRows.RowStep>> stepsOf = new LinkedHashMap<>();
         rows.forEach(r -> stepsOf.put(r.id(), links.open(PlanRows.steps(r.id(), r.steps(), r.effortH(), edits, w))));
-        List<ScheduleVersion> saved = versions.findByEpic(epic);
-        ScheduleVersion schedule = saved.isEmpty() ? null : saved.getLast();
         List<EstimationService.TaskOption> tasks = EstimationService.tasks(ctx, epic);
-        return new Basis(ctx, all, rows, edits, w, stepsOf, schedule, tasks, problems(ctx, epic, rows, stepsOf, w, tasks, null), links);
+        return new Basis(ctx, all, rows, edits, w, stepsOf, tasks, problems(ctx, epic, rows, stepsOf, w, tasks, null), links);
     }
 
     /**
@@ -690,12 +668,12 @@ public class DetailPlanService {
         Map<String, String> names = summaries(ctx, epic, JiraSettingsService.ankenPrefixOf(ctx.settings, onboarding, epic), b.rows(), b.stepsOf());
         PlanLines.Built built = PlanLines.build(ctx, epic, b.rows(), b.stepsOf(), names, b.w(), cells.rowCells(epic), cells.jiraCells(epic),
                 cells.jiraEdits(epic), b.links());
-        return new Drawn(b, names, built, window(ctx, b.schedule(), built.lines()));
+        return new Drawn(b, names, built, window(ctx, built.lines()));
     }
 
     /**
      * The plan as it shows: the matrix lines (the unpushed rows' steps, then the anken's sub-tasks in Jira) with their cells; effort
-     * per day, overruns and the phase checks follow from the cells, with the allocations as they are now.
+     * per day and its overruns follow from the cells, with the allocations as they are now.
      */
     Computed compute(AnkenScope scope, String epic) {
         return compute(scope, epic, basis(scope, epic));
@@ -709,9 +687,7 @@ public class DetailPlanService {
         List<EstimationRow> rows = b.rows();
         StepWeights w = b.w();
         Map<Long, List<PlanRows.RowStep>> stepsOf = b.stepsOf();
-        ScheduleVersion schedule = b.schedule();
         Allocations a = allocations.counted(scope).allocations();
-        Map<String, PhaseRow> phases = phases(schedule);
         Map<String, String> names = dr.names();
         DetailScheduler.Hours hours = DetailScheduler.hours(epic, a, ctx.cal);
         PlanLines.Built built = dr.built();
@@ -720,14 +696,8 @@ public class DetailPlanService {
         List<DetailScheduler.Part> parts = built.parts();
         Map<String, Map<String, Double>> ledger = ledger(parts);
         List<DayOverrun> overDay = overDay(ledger, parts, hours, ctx.today);
-        List<Overrun> over = DetailScheduler.overBudget(placed.stream().filter(p -> phases.containsKey(p.phase())).toList(),
-                givenBefore(ctx, epic, Set.of()), phases, epic, a, ctx.cal);
-        List<OverrunAllocation> allocated = over.stream()
-                .map(o -> allocated(ctx, epic, a, o.memberId(), o.phase(), phases.get(o.phase()).start())).toList();
         List<String> window = dr.window();
-        List<PhaseCheck> checks = schedule == null ? List.of() : checks(schedule, lines);
         List<DayLoad> days = days(ctx, epic, a, ledger, parts, lines, window);
-        List<String> stale = new ArrayList<>();
         Map<Long, AutoPicks> auto = autoPicks(epic);
         List<HandPicks> byHand = new ArrayList<>();
         for (EstimationRow r : rows) {
@@ -743,10 +713,10 @@ public class DetailPlanService {
         Set<String> sent = new HashSet<>(sendable(lines).stream().map(MatrixLine::ref).toList());
         List<PlanIssue> issues = new ArrayList<>(b.problems());
         issues.addAll(all);
-        DetailPlanView view = new DetailPlanView(b.all(), b.tasks(), window, lines, over, allocated, overDay, checks, days, stale,
+        DetailPlanView view = new DetailPlanView(b.all(), b.tasks(), window, lines, overDay, days,
                 messages(b.problems()), messages(all.stream().filter(i -> i.ref() == null || sent.contains(i.ref())).toList()), byHand,
                 planVersions.lastSavedAt(epic), issues);
-        return new Computed(ctx, schedule, rows, stepsOf, names, placed, parts, w, view);
+        return new Computed(ctx, rows, stepsOf, names, placed, parts, w, view);
     }
 
     /** Working days shown ahead of today, whatever the plan holds: a late anken still has days to plan on. */
@@ -756,7 +726,7 @@ public class DetailPlanService {
      * Working days from the earliest of today and the first cell of a line to the latest of the {@value #DAYS_AHEAD}th working
      * day after today and the last cell (removed and Closed lines aside).
      */
-    private static List<String> window(TrackerContext ctx, @Nullable ScheduleVersion schedule, List<MatrixLine> lines) {
+    private static List<String> window(TrackerContext ctx, List<MatrixLine> lines) {
         String from = ctx.today;
         String to = ctx.today;
         java.time.LocalDate d = java.time.LocalDate.parse(ctx.today);
@@ -946,19 +916,6 @@ public class DetailPlanService {
         return out;
     }
 
-    /** What a member is allocated to on {@code date}: this anken, then the other anken in the viewer's scope with hours. */
-    private static OverrunAllocation allocated(TrackerContext ctx, String epic, Allocations a, String memberId, String phase, String date) {
-        List<AnkenAllocation> out = new ArrayList<>();
-        out.add(new AnkenAllocation(epic, title(ctx, epic), Objects.requireNonNullElse(a.hoursOn(memberId, epic, date), 0.0)));
-        for (String e : ctx.settings.jira.epics) {
-            Double h = e.equals(epic) || ctx.anken(e).isEmpty() ? null : a.hoursOn(memberId, e, date);
-            if (h != null && h > 0) {
-                out.add(new AnkenAllocation(e, title(ctx, e), h));
-            }
-        }
-        return new OverrunAllocation(memberId, phase, date, out);
-    }
-
     private static String title(TrackerContext ctx, String epic) {
         return ctx.anken(epic).map(Anken::title).orElse("");
     }
@@ -966,14 +923,6 @@ public class DetailPlanService {
     static long rowOf(String ref) {
         int i = ref.indexOf(':');
         return Long.parseLong(i < 0 ? ref : ref.substring(0, i));
-    }
-
-    static Map<String, PhaseRow> phases(@Nullable ScheduleVersion v) {
-        Map<String, PhaseRow> out = new LinkedHashMap<>();
-        if (v != null) {
-            v.phases().forEach(p -> out.put(p.phase(), p));
-        }
-        return out;
     }
 
     /**
@@ -1029,16 +978,6 @@ public class DetailPlanService {
         return ctx.subtasks().stream().filter(i -> i.epicKey().equals(epic) && i.status() != Status.CLOSED && !except.contains(i.key())).toList();
     }
 
-    /** Hours per member and day of the anken's planned, not Closed sub-tasks (JM Review aside), spread over their days. */
-    static Map<String, Map<String, Double>> loads(TrackerContext ctx, String epic, Set<String> except) {
-        Capacity.Plan plan = loadPlan(ctx, epic, except);
-        Map<String, Map<String, Double>> out = new HashMap<>();
-        for (String m : ctx.people) {
-            plan.member(m).forEach((d, dp) -> out.computeIfAbsent(m, k -> new TreeMap<>()).put(d, dp.total));
-        }
-        return out;
-    }
-
     /** {@link #loads}, sub-task by sub-task. */
     static Capacity.Plan loadPlan(TrackerContext ctx, String epic, Set<String> except) {
         List<Capacity.PlanItem> items = new ArrayList<>();
@@ -1050,35 +989,6 @@ public class DetailPlanService {
             }
         }
         return Capacity.dailyPlan(items, ctx.cal);
-    }
-
-    /**
-     * "member|phase" → estimate a member of the anken already has in the phase in Jira (JM Review aside). Closed sub-tasks are
-     * done and use no budget; sub-tasks of people outside the anken use nobody's budget there.
-     */
-    static Map<String, Double> givenBefore(TrackerContext ctx, String epic, Set<String> except) {
-        Map<String, String> groups = groupOfTask(ctx, epic);
-        Map<String, Double> out = new HashMap<>();
-        for (Issue i : openSubtasks(ctx, epic, except)) {
-            for (Effort.PlanShare sh : ctx.planShares(i)) {
-                if (ctx.isMember(epic, sh.memberId())) {
-                    out.merge(sh.memberId() + "|" + groups.get(Text.orElse(i.parentKey(), "")),
-                            i.estimateH() * sh.fraction(), Numbers::sum);
-                }
-            }
-        }
-        return out;
-    }
-
-    /** Each master phase against the latest End of its lines (removed and Closed ones aside). */
-    static List<PhaseCheck> checks(ScheduleVersion schedule, List<MatrixLine> lines) {
-        List<PhaseCheck> out = new ArrayList<>();
-        for (PhaseRow p : schedule.phases()) {
-            String end = lines.stream().filter(l -> !l.closed() && !l.removed() && l.end() != null && l.phase().equals(p.phase()))
-                    .map(MatrixLine::end).max(String::compareTo).orElse(null);
-            out.add(new PhaseCheck(p.phase(), p.end(), end, end == null ? 0 : Dates.dayDiff(p.end(), end)));
-        }
-        return out;
     }
 
     /** The review of the push: every change to a sub-task in Jira, and every sub-task to create with the request that creates it. */

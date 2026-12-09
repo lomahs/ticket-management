@@ -24,7 +24,6 @@ import tracker.application.ports.EstimationRepository;
 import tracker.application.service.DetailPlanService.DetailPlanView;
 import tracker.application.service.DetailPlanService.CellIn;
 import tracker.application.service.DetailPlanService.DraftIn;
-import tracker.application.service.DetailPlanService.PhaseCheck;
 import tracker.application.service.DetailPlanService.RowAssign;
 import tracker.application.service.DetailPlanService.StepIn;
 import tracker.application.service.DetailPlanService.MatrixLine;
@@ -135,13 +134,13 @@ public class DetailPlanImportService {
         }
     }
 
-    /** The unpushed sub-tasks, removed ones aside, phase by phase as the screen lists them. */
+    /** The unpushed sub-tasks, removed ones aside, phase by phase in the anken's phase order. */
     public Sheet sheet(AnkenScope scope, String epic) {
         TrackerContext ctx = EstimationService.load(context, scope, epic);
         DetailPlanView v = detail.view(scope, epic);
         Map<Long, EstimationRow> rows = open(v);
         Map<String, List<SheetLine>> byPhase = new LinkedHashMap<>();
-        v.checks().stream().map(PhaseCheck::phase).forEach(p -> byPhase.put(p, new ArrayList<>()));
+        MasterRows.phases(ctx.settings, epic, v.lines()).forEach(p -> byPhase.put(p, new ArrayList<>()));
         for (MatrixLine s : v.lines()) {
             EstimationRow r = s.rowId() == null ? null : rows.get(s.rowId());
             if (r == null || s.removed()) {

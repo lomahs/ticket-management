@@ -20,30 +20,6 @@ class MasterScheduleTest {
     }
 
     @Test
-    void endWalksWorkingDaysUntilEffortIsUsed() { // 10h/day: Thu 08, Fri 09, (weekend), Mon 12
-        assertThat(MasterSchedule.endOf("E", "2026-10-08", 30, List.of("an", "binh"), A, CAL)).isEqualTo(new MasterSchedule.PhaseEnd("2026-10-12", 3));
-    }
-
-    @Test
-    void halfDayLeaveGivesHalfTheAllocation() {
-        assertThat(MasterSchedule.hoursOn("an", "E", "2026-10-08", A, cal(new Leave(1, "an", "2026-10-08", LeaveType.HALF, "")))).isEqualTo(3.0);
-        assertThat(MasterSchedule.hoursOn("an", "E", "2026-10-10", A, CAL)).isEqualTo(0.0); // Saturday
-        assertThat(MasterSchedule.hoursOn("an", "E", "2026-09-30", A, CAL)).isEqualTo(0.0); // before the allocation
-    }
-
-    @Test
-    void budgetSkipsLeave() {
-        assertThat(MasterSchedule.budget("an", "E", "2026-10-05", "2026-10-09", A, cal(new Leave(1, "an", "2026-10-07", LeaveType.FULL, ""))))
-                .isEqualTo(24.0);
-    }
-
-    @Test
-    void leaveOfEveryMemberDoesNotCountAsADay() {
-        WorkCalendar off = cal(new Leave(1, "an", "2026-10-09", LeaveType.FULL, ""), new Leave(2, "binh", "2026-10-09", LeaveType.FULL, ""));
-        assertThat(MasterSchedule.endOf("E", "2026-10-08", 30, List.of("an", "binh"), A, off)).isEqualTo(new MasterSchedule.PhaseEnd("2026-10-13", 3));
-    }
-
-    @Test
     void workIsWhatTheBasDo() { // Create 8 + 70 % of Fix BAL 2.4 and Fix JM 1.6 (the reviews aside); a 2h JM Review spans one 8h day
         List<EstimationRow> rows = List.of(row("P", 5, 8), row("P", null, 6), row("Q", 3, 8));
         Map<String, MasterSchedule.PhaseWork> w = MasterSchedule.work(rows, StepWeights.defaults(), 8);
@@ -66,25 +42,4 @@ class MasterScheduleTest {
         return new EstimationRow(0, "E", 0, phase, "", "f", steps, effort, null, null, null, null, null);
     }
 
-    @Test
-    void endWaitsForTheLongestReviewChainAfterTheCreates() {
-        // 10h/day: the Creates (8h) end Thu 08, then BAL Review, Fix BAL, JM Review, Fix JM take Fri 09, Mon 12, Tue 13, Wed 14
-        assertThat(MasterSchedule.endOf("E", "2026-10-08", new MasterSchedule.PhaseWork(12, 8, 4), List.of("an", "binh"), A, CAL))
-                .isEqualTo(new MasterSchedule.PhaseEnd("2026-10-14", 5));
-        // 60h of BA work end Thu 15, after the chain (Creates Thu 08 + 2 days = Mon 12)
-        assertThat(MasterSchedule.endOf("E", "2026-10-08", new MasterSchedule.PhaseWork(60, 10, 2), List.of("an", "binh"), A, CAL))
-                .isEqualTo(new MasterSchedule.PhaseEnd("2026-10-15", 6));
-    }
-
-    @Test
-    void effortZeroEndsOnStart() {
-        assertThat(MasterSchedule.endOf("E", "2026-10-08", 0, List.of("an"), A, CAL)).isEqualTo(new MasterSchedule.PhaseEnd("2026-10-08", 0));
-    }
-
-    @Test
-    void memberWithoutAllocationIsAnError() {
-        assertThatThrownBy(() -> MasterSchedule.endOf("E", "2026-10-08", 8, List.of("zz"), A, CAL)).isInstanceOf(RuleError.class)
-                .hasMessageContaining("No member");
-        assertThatThrownBy(() -> MasterSchedule.endOf("E", "2026-10-08", 8, List.of(), A, CAL)).isInstanceOf(RuleError.class);
-    }
 }

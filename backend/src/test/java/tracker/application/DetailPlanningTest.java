@@ -43,13 +43,11 @@ import tracker.application.service.EstimationService.EstimationView;
 import tracker.application.service.EstimationService.PhaseEffort;
 import tracker.application.service.AllocationService;
 import tracker.application.service.DetailPlanService;
-import tracker.application.service.DetailPlanService.AnkenAllocation;
 import tracker.application.service.DetailPlanService.DayHours;
 import tracker.application.service.DetailPlanService.DayLoad;
 import tracker.application.service.DetailPlanService.MatrixLine;
 import tracker.application.service.DetailPlanService.NewRowIn;
 import tracker.application.service.DetailPlanService.StepIn;
-import tracker.application.service.DetailPlanService.OverrunAllocation;
 import tracker.application.service.DetailPlanService.DetailPlanView;
 import tracker.application.service.DetailPlanService.PushIn;
 import tracker.application.service.DetailPlanService.DraftIn;
@@ -416,7 +414,6 @@ class DetailPlanningTest {
         memberRows.save(new Member("pia", "Pia", "Pia Planner", Role.PIM, "VN", "#abcdef", "pia@acme.vn", Permission.USER, false, "acc-pia"));
         ankenMemberRows.add(EPIC, "pia", "test", "2026-10-07T09:00:00Z");
         DetailPlanView v = detail.view(ALL, EPIC);
-        assertThat(v.overBudget()).isEmpty();
         // the matrix shows who each sub-task goes to and who reports it, as the push does (for the CSV export): the anken's PIM
         // reports Create and BAL Review, the BAL the others (Settings › Step weights)
         assertThat(lines(v, rows.get(0).id())).extracting(st -> st.step() + " " + st.picId() + " " + st.reporterId())
@@ -473,32 +470,6 @@ class DetailPlanningTest {
     }
 
     @Test
-    void onlyMembersOfTheAnkenHaveABudget() {
-        pushable();
-        issues.save(subtask("PAY-9001", "nhan", Status.WIP)); // Nhân is not a member of PAY-1100: it uses nobody's budget there
-        assertThat(detail.view(ALL, EPIC).overBudget()).isEmpty();
-    }
-
-    @Test
-    void closedSubTasksUseNoBudgetAndAnOverrunShowsTheAllocations() {
-        planLogin(pushable().get(0).id());
-        issues.save(subtask("PAY-9002", "an", Status.CLOSED));
-        assertThat(detail.view(ALL, EPIC).overBudget()).isEmpty();
-        issues.save(subtask("PAY-9003", "an", Status.WIP)); // an: 26.8h planned (70 % of the Fix steps) + 40h open in Jira
-        DetailPlanView v = detail.view(ALL, EPIC);
-        assertThat(v.overBudget()).extracting(o -> o.memberId() + "|" + o.phase() + "|" + o.plannedH()).containsExactly("an|ITA|66.8");
-        assertThat(v.allocated()).hasSize(1);
-        OverrunAllocation al = v.allocated().get(0);
-        assertThat(al.memberId()).isEqualTo("an");
-        assertThat(al.date()).isEqualTo("2026-10-12"); // the phase's Start
-        assertThat(al.ankens().get(0)).isEqualTo(new AnkenAllocation(EPIC, loader.load(ALL).anken(EPIC).orElseThrow().title(), 8.0));
-        assertThat(al.ankens().subList(1, al.ankens().size())).isNotEmpty().allMatch(x -> !x.epicKey().equals(EPIC) && x.hoursPerDay() > 0);
-        // a viewer who sees this anken only is not shown the others
-        DetailPlanView scoped = detail.view(new AnkenScope(Set.of(EPIC)), EPIC);
-        assertThat(scoped.allocated()).singleElement().satisfies(x -> assertThat(x.ankens()).extracting(AnkenAllocation::epicKey).containsExactly(EPIC));
-    }
-
-    @Test
     void theMatrixHasOneLinePerSubTaskWithItsNameAndWhoCarriesIt() {
         List<EstimationRow> rows = pushable();
         long login = rows.get(0).id();
@@ -524,7 +495,6 @@ class DetailPlanningTest {
         }
         assertThat(v.days()).flatExtracting(DayLoad::items).filteredOn(DetailPlanService.DayItem::other)
                 .allMatch(i -> i.key() != null && !i.key().equals(EPIC));
-        assertThat(v.stalePhases()).isEmpty();
     }
 
     @Test
@@ -626,18 +596,6 @@ class DetailPlanningTest {
         plan(String.valueOf(rows.get(1).id()), "2026-10-12", 16, "2026-10-13", 0); // Run: 16h in a day
         DetailPlanView v = detail.view(ALL, EPIC);
         assertThat(v.overDay()).extracting(o -> o.memberId() + " " + o.date()).contains("an 2026-10-12");
-        assertThat(v.overBudget()).isEmpty();
-        readyToPush();
-        assertThat(detail.pushPreview(ALL, EPIC).creates()).isNotEmpty();
-        assertThat(detail.push(ADMIN, ALL, EPIC).created()).isNotEmpty();
-    }
-
-    @Test
-    void overBudgetOnlyWarns() {
-        List<EstimationRow> rows = planned(); // ITA counted with an and binh, all of it given to an
-        plan(String.valueOf(rows.get(1).id()), "2026-10-12", 8, "2026-10-13", 8);
-        planLogin(rows.get(0).id());
-        assertThat(detail.view(ALL, EPIC).overBudget()).isNotEmpty();
         readyToPush();
         assertThat(detail.pushPreview(ALL, EPIC).creates()).isNotEmpty();
         assertThat(detail.push(ADMIN, ALL, EPIC).created()).isNotEmpty();

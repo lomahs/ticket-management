@@ -1277,14 +1277,14 @@ export interface paths {
         };
         get: operations["masterSchedule"];
         put?: never;
-        post: operations["saveMasterSchedule"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/planning/{epic}/master-schedule/preview": {
+    "/api/v1/planning/{epic}/master-schedule/phases/{phase}/members": {
         parameters: {
             query?: never;
             header?: never;
@@ -1292,8 +1292,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
-        post: operations["previewMasterSchedule"];
+        put: operations["setPhaseMembers"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1836,12 +1836,6 @@ export interface components {
             member_id: string;
             steps: components["schemas"]["AllocationStep"][];
         };
-        AnkenAllocation: {
-            epic_key: string;
-            /** Format: double */
-            hours_per_day: number;
-            title: string;
-        };
         AnkenCard: {
             anken_prefix: string | null;
             /** Format: double */
@@ -1939,9 +1933,6 @@ export interface components {
             max_tasks: {
                 [key: string]: number;
             };
-            phase_start: {
-                [key: string]: string;
-            };
             /** Format: double */
             under_effort_h: number;
         };
@@ -1953,11 +1944,12 @@ export interface components {
             max_tasks?: {
                 [key: string]: number | null;
             } | null;
-            phase_start?: {
-                [key: string]: string | null;
-            } | null;
             /** Format: double */
             under_effort_h?: number | null;
+        };
+        AutoAllocateIn: {
+            phase: string;
+            start: string;
         };
         BacklogGroup: {
             current: boolean;
@@ -2354,19 +2346,15 @@ export interface components {
             file?: string | null;
         };
         DetailPlanView: {
-            allocated: components["schemas"]["OverrunAllocation"][];
             by_hand: components["schemas"]["HandPicks"][];
-            checks: components["schemas"]["PhaseCheck"][];
             days: components["schemas"]["DayLoad"][];
             issues: components["schemas"]["PlanIssue"][];
             last_version_at: string | null;
             lines: components["schemas"]["MatrixLine"][];
-            over_budget: components["schemas"]["Overrun"][];
             over_day: components["schemas"]["DayOverrun"][];
             problems: string[];
             push_blockers: string[];
             rows: components["schemas"]["EstimationRow"][];
-            stale_phases: string[];
             tasks: components["schemas"]["TaskOption"][];
             window: string[];
         };
@@ -2768,9 +2756,7 @@ export interface components {
             username: string;
         };
         MasterScheduleView: {
-            current: components["schemas"]["ScheduleVersion"] | null;
-            estimation_phases: string[];
-            shifts: components["schemas"]["PhaseShift"][];
+            phases: components["schemas"]["PhaseRow"][];
             versions: components["schemas"]["ScheduleVersion"][];
         };
         MatrixLine: {
@@ -3061,20 +3047,6 @@ export interface components {
             step: number;
             title: string;
         };
-        Overrun: {
-            /** Format: double */
-            budget_h: number;
-            member_id: string;
-            phase: string;
-            /** Format: double */
-            planned_h: number;
-        };
-        OverrunAllocation: {
-            ankens: components["schemas"]["AnkenAllocation"][];
-            date: string;
-            member_id: string;
-            phase: string;
-        };
         ParentOption: {
             end: string | null;
             /** Format: int32 */
@@ -3093,22 +3065,13 @@ export interface components {
             /** @enum {string|null} */
             role?: "BA" | "PM" | "PIM" | "BAL" | "JM" | null;
         };
-        PhaseCheck: {
-            /** Format: int32 */
-            days_late: number;
-            master_end: string;
-            phase: string;
-            plan_end: string | null;
-        };
         PhaseEffort: {
             phase: string;
             /** Format: double */
             total_effort_h: number;
         };
-        PhaseIn: {
+        PhaseMembersIn: {
             member_ids: string[];
-            phase: string;
-            start?: string | null;
         };
         PhaseRollup: {
             /** Format: int32 */
@@ -3127,25 +3090,14 @@ export interface components {
             total: number;
         };
         PhaseRow: {
-            end: string;
+            /** Format: double */
+            ba_effort_h: number;
+            /** Format: double */
+            bal_effort_h: number;
+            end: string | null;
             member_ids: string[];
             phase: string;
-            /** Format: int32 */
-            plan_md: number;
-            start: string;
-            /** Format: double */
-            total_effort_h: number;
-        };
-        PhaseShift: {
-            baseline_end: string | null;
-            baseline_start: string | null;
-            end: string;
-            /** Format: int32 */
-            end_days: number;
-            phase: string;
-            start: string;
-            /** Format: int32 */
-            start_days: number;
+            start: string | null;
         };
         PhaseTask: {
             /** Format: int32 */
@@ -3253,13 +3205,6 @@ export interface components {
             jm_id?: string | null;
             /** Format: int64 */
             row_id?: number;
-        };
-        ScheduleIn: {
-            phases: components["schemas"]["PhaseIn"][];
-            reason: string;
-        };
-        SchedulePreviewIn: {
-            phases: components["schemas"]["PhaseIn"][];
         };
         ScheduleRollup: {
             /** Format: double */
@@ -3655,6 +3600,9 @@ export interface components {
             overrides: {
                 [key: string]: "none" | "read" | "write";
             };
+        };
+        VersionIn: {
+            reason: string;
         };
         WeekLoad: {
             /** Format: double */
@@ -5420,7 +5368,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoAllocateIn"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -5850,7 +5802,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionIn"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -5959,18 +5915,19 @@ export interface operations {
             };
         };
     };
-    saveMasterSchedule: {
+    setPhaseMembers: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 epic: string;
+                phase: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ScheduleIn"];
+                "application/json": components["schemas"]["PhaseMembersIn"];
             };
         };
         responses: {
@@ -5981,32 +5938,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MasterScheduleView"];
-                };
-            };
-        };
-    };
-    previewMasterSchedule: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                epic: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SchedulePreviewIn"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PhaseRow"][];
                 };
             };
         };

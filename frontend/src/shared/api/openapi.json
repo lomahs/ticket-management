@@ -2270,6 +2270,16 @@
             "type" : "string"
           }
         } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AutoAllocateIn"
+              }
+            }
+          },
+          "required" : true
+        },
         "responses" : {
           "200" : {
             "content" : {
@@ -2870,6 +2880,16 @@
             "default" : false
           }
         } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/VersionIn"
+              }
+            }
+          },
+          "required" : true
+        },
         "responses" : {
           "200" : {
             "content" : {
@@ -3010,12 +3030,21 @@
           }
         },
         "tags" : [ "detail-planning-api" ]
-      },
-      "post" : {
-        "operationId" : "saveMasterSchedule",
+      }
+    },
+    "/api/v1/planning/{epic}/master-schedule/phases/{phase}/members" : {
+      "put" : {
+        "operationId" : "setPhaseMembers",
         "parameters" : [ {
           "in" : "path",
           "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "phase",
           "required" : true,
           "schema" : {
             "type" : "string"
@@ -3025,7 +3054,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/ScheduleIn"
+                "$ref" : "#/components/schemas/PhaseMembersIn"
               }
             }
           },
@@ -3037,45 +3066,6 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/MasterScheduleView"
-                }
-              }
-            },
-            "description" : "OK"
-          }
-        },
-        "tags" : [ "detail-planning-api" ]
-      }
-    },
-    "/api/v1/planning/{epic}/master-schedule/preview" : {
-      "post" : {
-        "operationId" : "previewMasterSchedule",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "epic",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
-        "requestBody" : {
-          "content" : {
-            "application/json" : {
-              "schema" : {
-                "$ref" : "#/components/schemas/SchedulePreviewIn"
-              }
-            }
-          },
-          "required" : true
-        },
-        "responses" : {
-          "200" : {
-            "content" : {
-              "application/json" : {
-                "schema" : {
-                  "type" : "array",
-                  "items" : {
-                    "$ref" : "#/components/schemas/PhaseRow"
-                  }
                 }
               }
             },
@@ -4381,22 +4371,6 @@
         },
         "required" : [ "epics", "hours_per_day", "member_id", "steps" ]
       },
-      "AnkenAllocation" : {
-        "type" : "object",
-        "properties" : {
-          "epic_key" : {
-            "type" : "string"
-          },
-          "hours_per_day" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "title" : {
-            "type" : "string"
-          }
-        },
-        "required" : [ "epic_key", "hours_per_day", "title" ]
-      },
       "AnkenCard" : {
         "type" : "object",
         "properties" : {
@@ -4710,18 +4684,12 @@
               "format" : "int32"
             }
           },
-          "phase_start" : {
-            "type" : "object",
-            "additionalProperties" : {
-              "type" : "string"
-            }
-          },
           "under_effort_h" : {
             "type" : "number",
             "format" : "double"
           }
         },
-        "required" : [ "max_effort_ba", "max_effort_bal", "max_tasks", "phase_start", "under_effort_h" ]
+        "required" : [ "max_effort_ba", "max_effort_bal", "max_tasks", "under_effort_h" ]
       },
       "AutoAllocSettingsBody" : {
         "type" : "object",
@@ -4741,17 +4709,25 @@
               "format" : "int32"
             }
           },
-          "phase_start" : {
-            "type" : [ "object", "null" ],
-            "additionalProperties" : {
-              "type" : [ "string", "null" ]
-            }
-          },
           "under_effort_h" : {
             "type" : [ "number", "null" ],
             "format" : "double"
           }
         }
+      },
+      "AutoAllocateIn" : {
+        "type" : "object",
+        "properties" : {
+          "phase" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "start" : {
+            "type" : "string",
+            "pattern" : "^\\d{4}-\\d{2}-\\d{2}$"
+          }
+        },
+        "required" : [ "phase", "start" ]
       },
       "BacklogGroup" : {
         "type" : "object",
@@ -5945,22 +5921,10 @@
       "DetailPlanView" : {
         "type" : "object",
         "properties" : {
-          "allocated" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/OverrunAllocation"
-            }
-          },
           "by_hand" : {
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/HandPicks"
-            }
-          },
-          "checks" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/PhaseCheck"
             }
           },
           "days" : {
@@ -5982,12 +5946,6 @@
             "type" : "array",
             "items" : {
               "$ref" : "#/components/schemas/MatrixLine"
-            }
-          },
-          "over_budget" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/Overrun"
             }
           },
           "over_day" : {
@@ -6014,12 +5972,6 @@
               "$ref" : "#/components/schemas/EstimationRow"
             }
           },
-          "stale_phases" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            }
-          },
           "tasks" : {
             "type" : "array",
             "items" : {
@@ -6033,7 +5985,7 @@
             }
           }
         },
-        "required" : [ "allocated", "by_hand", "checks", "days", "issues", "last_version_at", "lines", "over_budget", "over_day", "problems", "push_blockers", "rows", "stale_phases", "tasks", "window" ]
+        "required" : [ "by_hand", "days", "issues", "last_version_at", "lines", "over_day", "problems", "push_blockers", "rows", "tasks", "window" ]
       },
       "DraftBody" : {
         "type" : "object",
@@ -7241,23 +7193,10 @@
       "MasterScheduleView" : {
         "type" : "object",
         "properties" : {
-          "current" : {
-            "anyOf" : [ {
-              "$ref" : "#/components/schemas/ScheduleVersion"
-            }, {
-              "type" : "null"
-            } ]
-          },
-          "estimation_phases" : {
+          "phases" : {
             "type" : "array",
             "items" : {
-              "type" : "string"
-            }
-          },
-          "shifts" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/PhaseShift"
+              "$ref" : "#/components/schemas/PhaseRow"
             }
           },
           "versions" : {
@@ -7267,7 +7206,7 @@
             }
           }
         },
-        "required" : [ "current", "estimation_phases", "shifts", "versions" ]
+        "required" : [ "phases", "versions" ]
       },
       "MatrixLine" : {
         "type" : "object",
@@ -8137,47 +8076,6 @@
         },
         "required" : [ "anken_prefix", "draft", "epic_key", "finished_at", "labels", "saved_at", "saved_by", "started_at", "started_by", "step", "title" ]
       },
-      "Overrun" : {
-        "type" : "object",
-        "properties" : {
-          "budget_h" : {
-            "type" : "number",
-            "format" : "double"
-          },
-          "member_id" : {
-            "type" : "string"
-          },
-          "phase" : {
-            "type" : "string"
-          },
-          "planned_h" : {
-            "type" : "number",
-            "format" : "double"
-          }
-        },
-        "required" : [ "budget_h", "member_id", "phase", "planned_h" ]
-      },
-      "OverrunAllocation" : {
-        "type" : "object",
-        "properties" : {
-          "ankens" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/AnkenAllocation"
-            }
-          },
-          "date" : {
-            "type" : "string"
-          },
-          "member_id" : {
-            "type" : "string"
-          },
-          "phase" : {
-            "type" : "string"
-          }
-        },
-        "required" : [ "ankens", "date", "member_id", "phase" ]
-      },
       "ParentOption" : {
         "type" : "object",
         "properties" : {
@@ -8227,25 +8125,6 @@
           }
         }
       },
-      "PhaseCheck" : {
-        "type" : "object",
-        "properties" : {
-          "days_late" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "master_end" : {
-            "type" : "string"
-          },
-          "phase" : {
-            "type" : "string"
-          },
-          "plan_end" : {
-            "type" : [ "string", "null" ]
-          }
-        },
-        "required" : [ "days_late", "master_end", "phase", "plan_end" ]
-      },
       "PhaseEffort" : {
         "type" : "object",
         "properties" : {
@@ -8259,7 +8138,7 @@
         },
         "required" : [ "phase", "total_effort_h" ]
       },
-      "PhaseIn" : {
+      "PhaseMembersIn" : {
         "type" : "object",
         "properties" : {
           "member_ids" : {
@@ -8268,17 +8147,9 @@
               "type" : "string",
               "minLength" : 1
             }
-          },
-          "phase" : {
-            "type" : "string",
-            "minLength" : 1
-          },
-          "start" : {
-            "type" : [ "string", "null" ],
-            "pattern" : "^\\d{4}-\\d{2}-\\d{2}$"
           }
         },
-        "required" : [ "member_ids", "phase" ]
+        "required" : [ "member_ids" ]
       },
       "PhaseRollup" : {
         "type" : "object",
@@ -8321,8 +8192,16 @@
       "PhaseRow" : {
         "type" : "object",
         "properties" : {
+          "ba_effort_h" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "bal_effort_h" : {
+            "type" : "number",
+            "format" : "double"
+          },
           "end" : {
-            "type" : "string"
+            "type" : [ "string", "null" ]
           },
           "member_ids" : {
             "type" : "array",
@@ -8333,48 +8212,11 @@
           "phase" : {
             "type" : "string"
           },
-          "plan_md" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
           "start" : {
-            "type" : "string"
-          },
-          "total_effort_h" : {
-            "type" : "number",
-            "format" : "double"
+            "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "end", "member_ids", "phase", "plan_md", "start", "total_effort_h" ]
-      },
-      "PhaseShift" : {
-        "type" : "object",
-        "properties" : {
-          "baseline_end" : {
-            "type" : [ "string", "null" ]
-          },
-          "baseline_start" : {
-            "type" : [ "string", "null" ]
-          },
-          "end" : {
-            "type" : "string"
-          },
-          "end_days" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "phase" : {
-            "type" : "string"
-          },
-          "start" : {
-            "type" : "string"
-          },
-          "start_days" : {
-            "type" : "integer",
-            "format" : "int32"
-          }
-        },
-        "required" : [ "baseline_end", "baseline_start", "end", "end_days", "phase", "start", "start_days" ]
+        "required" : [ "ba_effort_h", "bal_effort_h", "end", "member_ids", "phase", "start" ]
       },
       "PhaseTask" : {
         "type" : "object",
@@ -8708,33 +8550,6 @@
             "format" : "int64"
           }
         }
-      },
-      "ScheduleIn" : {
-        "type" : "object",
-        "properties" : {
-          "phases" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/PhaseIn"
-            }
-          },
-          "reason" : {
-            "type" : "string"
-          }
-        },
-        "required" : [ "phases", "reason" ]
-      },
-      "SchedulePreviewIn" : {
-        "type" : "object",
-        "properties" : {
-          "phases" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/PhaseIn"
-            }
-          }
-        },
-        "required" : [ "phases" ]
       },
       "ScheduleRollup" : {
         "type" : "object",
@@ -9864,6 +9679,15 @@
           }
         },
         "required" : [ "access", "all_anken", "anken", "anken_scope", "bootstrap_admin", "effective", "member", "overrides" ]
+      },
+      "VersionIn" : {
+        "type" : "object",
+        "properties" : {
+          "reason" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "reason" ]
       },
       "WeekLoad" : {
         "type" : "object",

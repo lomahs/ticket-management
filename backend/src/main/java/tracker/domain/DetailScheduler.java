@@ -90,10 +90,6 @@ public final class DetailScheduler {
         }
     }
 
-    /** The hours given to a member in a phase (JM Review aside) above the member's budget there. */
-    public record Overrun(String memberId, String phase, double plannedH, double budgetH) {
-    }
-
     /** A day on which the member has more hours planned than the allocation gives. */
     public record DayOverrun(String memberId, String date, double plannedH, double allocationH) {
     }
@@ -597,34 +593,4 @@ public final class DetailScheduler {
         return out;
     }
 
-    /**
-     * Per member and phase: the hours of the placed steps (JM Review aside) plus {@code givenBefore} against the member's
-     * budget between the phase's Start and End.
-     *
-     * @param givenBefore "member|phase" → hours the member already has in the phase (tickets in Jira)
-     */
-    public static List<Overrun> overBudget(List<Placed> placed, Map<String, Double> givenBefore, Map<String, PhaseRow> phases, String epic,
-                                           Allocations a, WorkCalendar cal) {
-        Map<String, Double> given = new LinkedHashMap<>(givenBefore);
-        for (Placed p : placed) {
-            if (p.counted()) {
-                given.merge(p.memberId() + "|" + p.phase(), p.hours(), Numbers::sum);
-            }
-        }
-        List<Overrun> out = new ArrayList<>();
-        given.forEach((k, h) -> {
-            String member = k.substring(0, k.indexOf('|'));
-            String phase = k.substring(k.indexOf('|') + 1);
-            PhaseRow row = phases.get(phase);
-            if (row == null) {
-                return;
-            }
-            double budget = MasterSchedule.budget(member, epic, row.start(), row.end(), a, cal);
-            if (h > budget + EPS) {
-                out.add(new Overrun(member, phase, Numbers.round(h, 2), Numbers.round(budget, 2)));
-            }
-        });
-        out.sort(Comparator.comparing(Overrun::phase).thenComparing(Overrun::memberId));
-        return out;
-    }
 }
