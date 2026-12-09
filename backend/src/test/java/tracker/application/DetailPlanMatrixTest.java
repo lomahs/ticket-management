@@ -447,7 +447,7 @@ class DetailPlanMatrixTest {
     }
 
     @Test
-    void windowRunsOverMasterAndCells() {
+    void windowRunsOverTheCellsNotTheMaster() {
         List<EstimationRow> rows = scheduled("2026-08-03"); // ITA from Monday 3 August, before every open sub-task of the demo
         long login = rows.get(0).id();
         long run = rows.get(1).id();
@@ -458,7 +458,9 @@ class DetailPlanMatrixTest {
         issues.save(probe("PAY-9131", StepKind.CREATE, Status.CLOSED, "2026-07-06", "2026-07-10", 8)); // nor do a Closed one's
         DetailPlanView v = detail.view(ALL, EPIC);
         assertThat(line(v, "PAY-9131").cells()).isNotEmpty();
-        assertThat(v.window().getFirst()).isEqualTo("2026-08-03");
+        String first = v.lines().stream().filter(l -> !l.removed() && !l.closed()).flatMap(l -> l.cells().stream())
+                .map(DetailPlanService.DayHours::day).reduce(Dataset.DEMO_TODAY, (a, b) -> b.compareTo(a) < 0 ? b : a);
+        assertThat(v.window().getFirst()).isEqualTo(first).isNotEqualTo("2026-08-03"); // the master's Start no longer counts
         assertThat(v.window().getLast()).isEqualTo("2027-01-04");
         assertThat(v.window()).contains("2026-10-12", "2026-10-13").doesNotContain("2026-07-06", "2026-10-17", "2026-10-18");
         // working days only: weekends aside, unless the calendar makes one a working day (the demo's Saturday 2026-10-10)
@@ -1444,7 +1446,7 @@ class DetailPlanMatrixTest {
         detail.saveCells(ALL, EPIC, List.of(new CellIn(String.valueOf(run), "2026-10-12", 8), new CellIn(String.valueOf(run), "2026-10-13", 6)));
         assertThat(detail.view(ALL, EPIC).lastVersionAt()).isNull();
         java.time.Instant before = java.time.Instant.now(clock);
-        DetailPlanView v = detail.saveVersion(ADMIN, ALL, EPIC, false);
+        DetailPlanView v = detail.saveVersion(ADMIN, ALL, EPIC, false, "Agreed");
         java.time.Instant after = java.time.Instant.now(clock);
         assertThat(java.time.Instant.parse(Objects.requireNonNull(v.lastVersionAt()))).isBetween(before, after);
         Map<String, Object> saved = jdbc.queryForMap("SELECT saved_by, body FROM plan_versions WHERE epic_key = ?", EPIC);
@@ -1477,7 +1479,7 @@ class DetailPlanMatrixTest {
     @Test
     void aBaselineVersionNeedsEveryLineInJira(@Autowired PlanVersionRepository planVersions) {
         staffed();
-        assertThatThrownBy(() -> detail.saveVersion(ADMIN, ALL, EPIC, true)).isInstanceOf(AppError.Invalid.class).hasMessageContaining("not in Jira yet");
+        assertThatThrownBy(() -> detail.saveVersion(ADMIN, ALL, EPIC, true, "Agreed")).isInstanceOf(AppError.Invalid.class).hasMessageContaining("not in Jira yet");
         assertThat(planVersions.lastSavedAt(EPIC)).isNull();
     }
 
@@ -1485,7 +1487,7 @@ class DetailPlanMatrixTest {
     void aBaselineVersionNeedsNothingPending() {
         String key = pushedPlan();
         detail.editJiraLine(ALL, EPIC, key, new JiraLineIn(5.0, null));
-        assertThatThrownBy(() -> detail.saveVersion(ADMIN, ALL, EPIC, true)).isInstanceOf(AppError.Invalid.class).hasMessageContaining("not pushed");
+        assertThatThrownBy(() -> detail.saveVersion(ADMIN, ALL, EPIC, true, "Agreed")).isInstanceOf(AppError.Invalid.class).hasMessageContaining("not pushed");
     }
 
     @Test
@@ -1495,7 +1497,7 @@ class DetailPlanMatrixTest {
         issues.save(new Issue(i.key(), i.project(), i.epicKey(), i.parentKey(), i.kind(), i.summary(), i.phase(), i.status(), i.assigneeId(),
                 i.plannedStart(), i.plannedEnd(), 10, i.remainingH(), i.created(), i.jiraStatus(), i.functionId(), i.functionName(), i.step(),
                 i.worklogs(), i.events(), i.reporterId(), i.labels()));
-        assertThatThrownBy(() -> detail.saveVersion(ADMIN, ALL, EPIC, true)).isInstanceOf(AppError.Invalid.class)
+        assertThatThrownBy(() -> detail.saveVersion(ADMIN, ALL, EPIC, true, "Agreed")).isInstanceOf(AppError.Invalid.class)
                 .hasMessageContaining(key).hasMessageContaining("Sync");
         assertThat(planVersions.baseline(EPIC)).isEmpty();
     }
@@ -1513,14 +1515,14 @@ class DetailPlanMatrixTest {
         TicketService t = new TicketService(loader, new JiraCalls(Optional.of(jira), log, clock), (JiraReader) jira, sync);
         DetailPlanService offline = new DetailPlanService(loader, estimationRows, versions, allocations, t, onboardingRows, estimation, planDays,
                 cells, planVersions, down, clock, txTemplate);
-        assertThatThrownBy(() -> offline.saveVersion(ADMIN, ALL, EPIC, true)).isInstanceOf(tracker.application.ports.JiraError.class);
+        assertThatThrownBy(() -> offline.saveVersion(ADMIN, ALL, EPIC, true, "Agreed")).isInstanceOf(tracker.application.ports.JiraError.class);
         assertThat(planVersions.lastSavedAt(EPIC)).isNull();
     }
 
     @Test
     void aBaselineVersionKeepsEachSubtasksEstimateParentOwnerAndDays(@Autowired PlanVersionRepository planVersions) {
         String key = pushedPlan();
-        detail.saveVersion(ADMIN, ALL, EPIC, true);
+        detail.saveVersion(ADMIN, ALL, EPIC, true, "Agreed");
         Baseline b = Baselines.of(planVersions.baseline(EPIC)).orElseThrow();
         Issue i = issues.findByKey(key).orElseThrow();
         Baseline.Item export = b.items().stream().filter(x -> x.key().equals(key)).findFirst().orElseThrow();
@@ -1531,14 +1533,45 @@ class DetailPlanMatrixTest {
         assertThat(b.items()).extracting(Baseline.Item::key).doesNotHaveDuplicates()
                 .allMatch(k -> !Steps.isJmReview(issues.findByKey(k).orElseThrow()));
         String first = b.savedAt();
-        detail.saveVersion(ADMIN, ALL, EPIC, true);
+        detail.saveVersion(ADMIN, ALL, EPIC, true, "Agreed");
         assertThat(Baselines.of(planVersions.baseline(EPIC)).orElseThrow().savedAt()).isEqualTo(first);
+    }
+
+    @Test
+    void saveVersionAlsoKeepsTheMaster(@Autowired MasterScheduleRepository masterVersions) {
+        pushedPlan();
+        int before = masterVersions.findByEpic(EPIC).size();
+        detail.saveVersion(ADMIN, ALL, EPIC, true, " Client agreed ");
+        List<tracker.domain.ScheduleVersion> saved = masterVersions.findByEpic(EPIC);
+        assertThat(saved).hasSize(before + 1);
+        assertThat(saved.getLast().reason()).isEqualTo("Client agreed");
+        assertThat(saved.getLast().savedBy()).isEqualTo(ADMIN.email());
+        assertThat(saved.getLast().phases()).isEqualTo(schedule.view(ALL, EPIC).phases());
+    }
+
+    @Test
+    void saveVersionWithoutAReasonIsRefusedAndWritesNothing(@Autowired MasterScheduleRepository masterVersions,
+                                                             @Autowired PlanVersionRepository planVersions) {
+        pushedPlan();
+        int before = masterVersions.findByEpic(EPIC).size();
+        assertThatThrownBy(() -> detail.saveVersion(ADMIN, ALL, EPIC, true, " ")).isInstanceOf(AppError.Invalid.class)
+                .hasMessage("Say why the plan is saved").extracting("field").isEqualTo("reason");
+        assertThat(masterVersions.findByEpic(EPIC)).hasSize(before);
+        assertThat(planVersions.lastSavedAt(EPIC)).isNull();
+    }
+
+    @Test
+    void aRefusedBaselineWritesNoMasterVersion(@Autowired MasterScheduleRepository masterVersions) {
+        staffed();
+        int before = masterVersions.findByEpic(EPIC).size();
+        assertThatThrownBy(() -> detail.saveVersion(ADMIN, ALL, EPIC, true, "Agreed")).isInstanceOf(AppError.Invalid.class);
+        assertThat(masterVersions.findByEpic(EPIC)).hasSize(before);
     }
 
     @Test
     void anOnboardingVersionIsNotABaseline(@Autowired PlanVersionRepository planVersions) {
         staffed();
-        detail.saveVersion(ADMIN, ALL, EPIC, false);
+        detail.saveVersion(ADMIN, ALL, EPIC, false, "Agreed");
         assertThat(planVersions.lastSavedAt(EPIC)).isNotNull();
         assertThat(planVersions.baseline(EPIC)).isEmpty();
     }
@@ -1584,7 +1617,7 @@ class DetailPlanMatrixTest {
     void aBaselineVersionNeedsEveryJiraTicketSynced() {
         String key = pushedPlan();
         issues.deleteAll(List.of(key)); // in Jira, not here yet
-        assertThatThrownBy(() -> detail.saveVersion(ADMIN, ALL, EPIC, true)).isInstanceOf(AppError.Invalid.class)
+        assertThatThrownBy(() -> detail.saveVersion(ADMIN, ALL, EPIC, true, "Agreed")).isInstanceOf(AppError.Invalid.class)
                 .hasMessageContaining(key + ": not synced yet");
     }
 
@@ -1593,7 +1626,7 @@ class DetailPlanMatrixTest {
         String dated = pushedPlan();
         String undated = tickets.applyBatch(ADMIN, ALL, EPIC, List.of(), List.of(new NewTicket("Undated", true, task("ITA Execute"), null,
                 "[PAY] Undated", "an", null, null, null, 8.0, List.of()))).created().get("Undated");
-        detail.saveVersion(ADMIN, ALL, EPIC, true);
+        detail.saveVersion(ADMIN, ALL, EPIC, true, "Agreed");
         assertThat(Baselines.of(planVersions.baseline(EPIC)).orElseThrow().items()).extracting(Baseline.Item::key)
                 .contains(dated).doesNotContain(undated);
     }

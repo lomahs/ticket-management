@@ -316,8 +316,13 @@ public class DetailPlanService {
      * @param baseline from Planning → Detail plan: refused until every line is in Jira, nothing waits to be pushed and Jira
      *                 still has what the app has; the version then keeps each sub-task's Original Estimate, Task, plan owner
      *                 and hours per day, and the first such version is the anken's Baseline plan. Onboarding saves without.
+     * @param reason   why it is saved; kept with the Master schedule version saved with it ({@link MasterRows})
+     * @throws Invalid when the reason is blank, before anything is written
      */
-    public DetailPlanView saveVersion(Viewer actor, AnkenScope scope, String epic, boolean baseline) {
+    public DetailPlanView saveVersion(Viewer actor, AnkenScope scope, String epic, boolean baseline, String reason) {
+        if (reason == null || reason.isBlank()) {
+            throw new Invalid("Say why the plan is saved", "reason");
+        }
         DetailPlanView v = view(scope, epic);
         List<Map<String, Object>> rows = new ArrayList<>();
         for (EstimationRow r : v.rows()) {
@@ -341,8 +346,14 @@ public class DetailPlanService {
             lines.add(o);
         }
         Map<String, Object> plan = Map.of("rows", rows, "lines", lines);
-        String body = baseline ? Baselines.body(plan, baselineItems(context.load(scope), epic, v)) : Baselines.write(plan);
-        planVersions.add(epic, Instant.now(clock).toString(), actor.name(), body, baseline);
+        TrackerContext ctx = context.load(scope);
+        String body = baseline ? Baselines.body(plan, baselineItems(ctx, epic, v)) : Baselines.write(plan);
+        String at = Instant.now(clock).toString();
+        List<PhaseRow> master = MasterRows.of(ctx.settings, epic, v.lines());
+        tx.executeWithoutResult(status -> {
+            planVersions.add(epic, at, actor.name(), body, baseline);
+            versions.add(new ScheduleVersion(0, epic, at, actor.email(), reason.strip(), master));
+        });
         return view(scope, epic);
     }
 
@@ -767,8 +778,8 @@ public class DetailPlanService {
     static final int DAYS_AHEAD = 20;
 
     /**
-     * Working days from the earliest of today, the master schedule's first Start and the first cell of a line to the latest of
-     * the {@value #DAYS_AHEAD}th working day after today, its last End and the last cell (removed and Closed lines aside).
+     * Working days from the earliest of today and the first cell of a line to the latest of the {@value #DAYS_AHEAD}th working
+     * day after today and the last cell (removed and Closed lines aside).
      */
     private static List<String> window(TrackerContext ctx, @Nullable ScheduleVersion schedule, List<MatrixLine> lines) {
         String from = ctx.today;
@@ -780,10 +791,6 @@ public class DetailPlanService {
                 ahead++;
                 to = d.toString();
             }
-        }
-        for (PhaseRow p : schedule == null ? List.<PhaseRow>of() : schedule.phases()) {
-            from = min(from, p.start());
-            to = max(to, p.end());
         }
         for (MatrixLine l : lines.stream().filter(l -> !l.removed() && !l.closed()).toList()) {
             for (DayHours c : l.cells()) {

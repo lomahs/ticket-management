@@ -424,7 +424,11 @@ public class DetailPlanningApi {
     @Open(Rule.ADMIN)
     @PostMapping("/{epic}/detail/versions")
     public DetailPlanView saveDetailVersion(@PathVariable("epic") String epic, @RequestParam(name = "baseline", defaultValue = "false") boolean baseline,
-                                            Viewer viewer) {
-        return detail.saveVersion(viewer, epicScope(viewer, epic), epic, baseline);
+                                            @RequestBody @Valid VersionIn body, Viewer viewer) {
+        return detail.saveVersion(viewer, epicScope(viewer, epic), epic, baseline, body.reason());
+    }
+
+    /** @param reason why the plan is saved; kept with the Master schedule version */
+    public record VersionIn(@NotNull String reason) {
     }
 }

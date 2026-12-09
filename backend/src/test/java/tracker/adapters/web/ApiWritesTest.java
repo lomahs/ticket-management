@@ -143,18 +143,28 @@ class ApiWritesTest extends ApiTestSupport {
     }
 
     @Test
-    void masterScheduleSavesVersions() throws Exception {
+    void masterSchedulePicksMembersPerPhase() throws Exception {
         Map<String, Object> row = new java.util.HashMap<>(Map.of("id", 0, "function_name", "Run", "effort_h", 16, "task_key", "PAY-1102"));
         call(json(put("/api/v1/planning/PAY-1100/estimation"), Map.of("rows", List.of(row))));
-        Map<String, Object> ita = Map.of("phase", "Implement_Coding", "start", "2026-10-12", "member_ids", List.of("an"));
-        JsonNode pv = call(json(post("/api/v1/planning/PAY-1100/master-schedule/preview"), Map.of("phases", List.of(ita)))).json();
-        assertThat(pv.get(0).get("total_effort_h").asDouble()).isEqualTo(16.0);
-        JsonNode saved = call(json(post("/api/v1/planning/PAY-1100/master-schedule"), Map.of("phases", List.of(ita), "reason", "Kick-off"))).json();
-        assertThat(saved.get("current").get("phases").get(0).get("end").asText()).isEqualTo(pv.get(0).get("end").asText());
-        problem(call(json(post("/api/v1/planning/PAY-1100/master-schedule"), Map.of("phases", List.of(ita), "reason", "x"))
+        JsonNode v = call(json(put("/api/v1/planning/PAY-1100/master-schedule/phases/Implement_Coding/members"),
+                Map.of("member_ids", List.of("an")))).json();
+        JsonNode ita = null;
+        for (JsonNode p : v.get("phases")) {
+            if (p.get("phase").asText().equals("Implement_Coding")) {
+                ita = p;
+            }
+        }
+        assertThat(ita).isNotNull();
+        assertThat(ita.get("member_ids").get(0).asText()).isEqualTo("an");
+        assertThat(ita.has("ba_effort_h")).isTrue();
+        problem(call(json(put("/api/v1/planning/PAY-1100/master-schedule/phases/Implement_Coding/members"), Map.of("member_ids", List.of("an")))
                 .with(as("an.nguyen@acme.vn"))), 403, "forbidden");
-        problem(call(json(post("/api/v1/planning/PAY-1100/master-schedule/preview"),
-                Map.of("phases", List.of(Map.of("phase", "Implement_Coding", "start", "12/10", "member_ids", List.of("an")))))), 400, "invalid");
+    }
+
+    @Test
+    void saveVersionNeedsAReason() throws Exception {
+        problem(call(json(post("/api/v1/planning/PAY-1100/detail/versions"), Map.of("reason", " "))), 422, "invalid");
+        problem(call(json(post("/api/v1/planning/PAY-1100/detail/versions"), Map.of())), 400, "invalid");
     }
 
     @Test
