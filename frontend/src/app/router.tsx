@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { LoginPage, NoAccessPage } from '../features/auth';
 import { calendarSearch, newLeaveSearch } from '../features/calendar/search';
 import { dailySearch } from '../features/daily/search';
+import { devicesSearch } from '../features/devices/search';
 import { ticketCheckSearch } from '../features/ticket-check/search';
 import { burndownSearch, timesheetSearch } from '../features/effort/search';
 import { SCHEDULE_FILTERS } from '../features/overview/search';
@@ -31,6 +32,7 @@ const testingPages = () => import('../features/testing');
 const ganttPage = () => import('../features/planning/components/PlanningPage');
 const masterSchedulePage = () => import('../features/planning/schedule/MasterSchedulePage');
 const detailPlanPage = () => import('../features/planning/detail/DetailPlanPage');
+const devicePages = () => import('../features/devices');
 
 interface Ctx { queryClient: QueryClient }
 
@@ -215,6 +217,12 @@ const newLeave = createRoute({ getParentRoute: () => calendar, path: 'leave/new'
 const editLeave = createRoute({ getParentRoute: () => calendar, path: 'leave/$id', component: lazyRouteComponent(calendarPages, 'LeaveDialogRoute') });
 const importLeave = createRoute({ getParentRoute: () => calendar, path: 'import/$step', component: lazyRouteComponent(calendarPages, 'ImportWizardRoute') });
 
+// The Devices area: a part of the app of its own (its own tab row), not about one anken.
+const devices = createRoute({ getParentRoute: () => app, path: 'devices', ...needs('devices'), validateSearch: devicesSearch, component: lazyRouteComponent(devicePages, 'DevicesPage') });
+const deviceRequests = createRoute({ getParentRoute: () => app, path: 'devices/requests', ...needs('devices'), component: lazyRouteComponent(devicePages, 'RequestsPage') });
+const deviceHistory = createRoute({ getParentRoute: () => app, path: 'devices/history', ...needs('devices'), component: lazyRouteComponent(devicePages, 'HistoryPage') });
+const deviceSettings = createRoute({ getParentRoute: () => app, path: 'devices/settings', ...needs('devices'), component: lazyRouteComponent(devicePages, 'DeviceSettingsPage') });
+
 /** Users and Settings are for admins; anyone else goes to their first screen. */
 async function adminOnly(queryClient: QueryClient) {
   const me = await queryClient.ensureQueryData(meQuery);
@@ -252,7 +260,7 @@ const routeTree = root.addChildren([
   app.addChildren([
   index, myWork, matrixEntry, ticketsEntry, tickets, overview, ankenDetail, ticketList, matrix, addFunction, phaseSettings, daily, ticketCheck, planning, planningSchedule, planningDetail, onboarding, onboardingNew, onboardingStep, effort, timesheet, analysis, burndown,
   testing, testingDaily, testingDetail, testingTool, testingConfig,
-  calendar.addChildren([newLeave, editLeave, importLeave]), settings, settingsTab, adminUsers,
+  calendar.addChildren([newLeave, editLeave, importLeave]), devices, deviceRequests, deviceHistory, deviceSettings, settings, settingsTab, adminUsers,
   ]),
 ]);
 

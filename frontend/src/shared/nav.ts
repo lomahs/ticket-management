@@ -15,6 +15,16 @@ const EFFORT: NavItem = { to: '/effort/timesheet', label: 'Effort', icon: 'timer
 const TESTING: NavItem = { to: '/testing', label: 'Testing', icon: 'flask-conical', feature: 'testing', active: (p) => p.startsWith('/testing') };
 const CALENDAR: NavItem = { to: '/calendar', label: 'Calendar', icon: 'calendar-days', feature: 'calendar', active: (p) => p.startsWith('/calendar') };
 
+/** The Devices area: a part of the app of its own, with its own tab row under the top bar. */
+export const inDevices = (p: string) => p === '/devices' || p.startsWith('/devices/');
+const DEVICES: NavItem = { to: '/devices', label: 'Devices', icon: 'smartphone', feature: 'devices', active: (p) => p === '/devices' };
+export const DEVICE_TABS: NavItem[] = [
+  DEVICES,
+  { to: '/devices/requests', label: 'Requests', icon: 'list-todo', feature: 'devices', active: (p) => p.startsWith('/devices/requests') },
+  { to: '/devices/history', label: 'History', icon: 'scroll-text', feature: 'devices', active: (p) => p.startsWith('/devices/history') },
+  { to: '/devices/settings', label: 'Settings', icon: 'settings', feature: 'devices', active: (p) => p.startsWith('/devices/settings') },
+];
+
 /** The tab row under the top bar: the screens of the anken picked in the switcher (or of all of them), in this order. */
 export const TABS: NavItem[] = [OVERVIEW, DAILY, MATRIX, TICKETS, TICKET_CHECK, PLANNING, EFFORT, TESTING];
 
@@ -34,6 +44,7 @@ const HOME_ORDER: NavItem[] = [MY_WORK, MATRIX, TICKETS, OVERVIEW, DAILY, TICKET
 const visible = (items: NavItem[], me: Me | undefined) => items.filter((n) => (n.admin ? !!me?.admin : !n.feature || can(me, n.feature, 'read')));
 export const visibleTabs = (me: Me | undefined): NavItem[] => visible(TABS, me);
 export const visibleGlobal = (me: Me | undefined): NavItem[] => visible(GLOBAL_LINKS, me);
+export const visibleDeviceTabs = (me: Me | undefined): NavItem[] => visible(DEVICE_TABS, me);
 export const visibleAdmin = (me: Me | undefined): NavItem[] => visible(ADMIN_LINKS, me);
 
 /** The first screen the user may read (the old sidebar order), or null when there is none. */

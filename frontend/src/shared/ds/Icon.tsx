@@ -4,7 +4,7 @@ import {
   ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, ChevronUp, CircleAlert, Columns3, Clock, CircleCheck, CirclePause, CloudUpload, Download, Ellipsis, Eraser,
   ExternalLink, Eye, EyeOff, FileCheck, FileDown, FileSpreadsheet, FileUp, Flag, FlaskConical, FolderOpen, GitBranch, Grid3x3, GripVertical, Hourglass, Info, Layers, LayoutDashboard, Link, Link2Off, LocateFixed, ListTodo, Lock, LogOut,
   MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, RefreshCw, Repeat, RotateCcw, Save, Scale, ScanSearch, ScrollText, Search, Send,
-  Settings, ShieldCheck, SlidersHorizontal, Sun, Sunrise, Timer, Trash, TrendingUp, UserPlus, Users, TriangleAlert, Undo2, Upload, X, type LucideIcon,
+  Settings, ShieldCheck, SlidersHorizontal, Smartphone, Sun, Sunrise, Timer, Trash, TrendingUp, UserPlus, Users, TriangleAlert, Undo2, Upload, X, type LucideIcon,
 } from 'lucide-react';
 
 /** Lucide icons used by the app, keyed by their lucide-static names (as in the design). */
@@ -18,7 +18,7 @@ const ICONS = {
   'grid-3x3': Grid3x3, 'grip-vertical': GripVertical, hourglass: Hourglass, info: Info, layers: Layers, 'layout-dashboard': LayoutDashboard, link: Link, 'link-2-off': Link2Off, 'locate-fixed': LocateFixed, 'list-todo': ListTodo, lock: Lock, 'log-out': LogOut,
   'message-square': MessageSquare, moon: Moon, 'panel-left-close': PanelLeftClose, 'panel-left-open': PanelLeftOpen, pencil: Pencil,
   plug: Plug, plus: Plus, 'refresh-cw': RefreshCw, repeat: Repeat, 'rotate-ccw': RotateCcw, save: Save, scale: Scale, 'scan-search': ScanSearch, 'scroll-text': ScrollText, search: Search, send: Send,
-  settings: Settings, 'shield-check': ShieldCheck, 'sliders-horizontal': SlidersHorizontal, sun: Sun, sunrise: Sunrise, timer: Timer, 'trash-2': Trash, 'trending-up': TrendingUp,
+  settings: Settings, 'shield-check': ShieldCheck, 'sliders-horizontal': SlidersHorizontal, smartphone: Smartphone, sun: Sun, sunrise: Sunrise, timer: Timer, 'trash-2': Trash, 'trending-up': TrendingUp,
   'triangle-alert': TriangleAlert, 'undo-2': Undo2, upload: Upload, 'user-plus': UserPlus, users: Users, x: X,
 } satisfies Record<string, LucideIcon>;
 
