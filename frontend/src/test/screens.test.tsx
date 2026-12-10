@@ -794,8 +794,8 @@ describe('screens render API data at their URLs', () => {
   });
 
   it('timesheet shows actual / plan per day, tints only what needs a look, and filters the members', async () => {
-    const cell = (date: string, state: string, logged_h: number, target_h: number, unallocated_h = 0, planned_h = 0) => ({
-      date, state, logged_h, target_h, unallocated_h, planned_h, off_reason: null,
+    const cell = (date: string, state: string, logged_h: number, target_h: number, planned_h = 0) => ({
+      date, state, logged_h, target_h, planned_h, off_reason: null,
     });
     server.use(
       http.get('*/api/v1/effort/timesheet', () => HttpResponse.json({
@@ -803,45 +803,41 @@ describe('screens render API data at their URLs', () => {
         days: ['2026-10-05', '2026-10-06', '2026-10-07'].map((date) => ({ date, is_today: date === '2026-10-07', extra_note: null })),
         rows: [
           {
-            member_id: 'binh', logged_h: 5, target_h: 8, over_days: 0, under_days: 1,
-            cells: [cell('2026-10-05', 'under', 5, 8, 1.5, 4.5), cell('2026-10-06', 'no_allocation', 0, 0), cell('2026-10-07', 'future', 0, 0, 0, 3)],
+            member_id: 'binh', logged_h: 5, target_h: 16, over_days: 0, under_days: 1,
+            cells: [cell('2026-10-05', 'under', 5, 8, 4.5), cell('2026-10-06', 'off', 0, 0), cell('2026-10-07', 'future', 0, 0, 3)],
           },
           {
-            member_id: 'an', logged_h: 13, target_h: 8, over_days: 1, under_days: 0,
-            cells: [cell('2026-10-05', 'over', 13, 8, 0, 6.2), cell('2026-10-06', 'ok', 8, 8), cell('2026-10-07', 'empty', 0, 0)],
+            member_id: 'an', logged_h: 21, target_h: 16, over_days: 1, under_days: 0,
+            cells: [cell('2026-10-05', 'over', 13, 8, 6.2), cell('2026-10-06', 'ok', 8, 8), cell('2026-10-07', 'empty', 0, 0)],
           },
         ],
       })),
     );
     const { router } = renderApp('/effort/timesheet?from=2026-10-05');
-    const under = await screen.findByRole('button', { name: /Under allocation/ });
-    expect(under.getAttribute('aria-label')).toBe('5.00h · plan 4.50h · Under allocation'); // hours and plan stay in the name
+    const under = await screen.findByRole('button', { name: /· Under working hours$/ });
+    expect(under.getAttribute('aria-label')).toBe('5.00h · plan 4.50h · Under working hours'); // hours and plan stay in the name
     expect(under.textContent).toBe('5.00/ 4.50'); // the unit is implied: no 'h'
     expect(under.getAttribute('title')).toContain('target 8.00h');
-    expect(under.getAttribute('title')).toContain('+1.50h on anken without allocation');
-    expect(screen.getByRole('button', { name: '0.00h · plan – · No allocation' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'plan 3.00h' }).className).toContain('today'); // nothing logged yet today
     expect(screen.getByText('1d under')).toBeTruthy();
     expect(screen.getByText('1d over')).toBeTruthy();
-    // the week total: actual / plan, and what was allocated to date
-    expect(screen.getAllByText('allocated 8.00 to date').map((e) => e.parentElement?.textContent))
-      .toEqual(['5.00/ 7.50allocated 8.00 to date', '13.00/ 6.20allocated 8.00 to date']);
+    // the week total: actual / plan, and the working hours to date
+    expect(screen.getAllByText('working hours 16.00 to date').map((e) => e.parentElement?.textContent))
+      .toEqual(['5.00/ 7.50working hours 16.00 to date', '21.00/ 6.20working hours 16.00 to date']);
     const tip = within(screen.getByRole('button', { name: 'How to read the timesheet' }));
-    for (const l of ['On allocation', 'Under allocation', 'Over allocation: burnout risk', 'Day off']) expect(tip.getByText(l)).toBeTruthy();
+    for (const l of ['On working hours', 'Under working hours', 'Over working hours (beyond the tolerance): burnout risk', 'Day off']) expect(tip.getByText(l)).toBeTruthy();
 
     const show = within(screen.getByRole('group', { name: 'Show' }));
+    expect(show.queryByRole('button', { name: /No allocation/ })).toBeNull();
     expect(show.getByRole('button', { name: /^All/ }).getAttribute('aria-pressed')).toBe('true');
-    expect(show.getByRole('button', { name: /Over-allocated/ }).textContent).toBe('Over-allocated1');
-    fireEvent.click(show.getByRole('button', { name: /Over-allocated/ }));
+    expect(show.getByRole('button', { name: /^Over working hours/ }).textContent).toBe('Over working hours1');
+    fireEvent.click(show.getByRole('button', { name: /^Over working hours/ }));
     await waitFor(() => expect(router.state.location.search).toMatchObject({ show: 'over' }));
-    expect(screen.queryByRole('button', { name: /Under allocation/ })).toBeNull();
-    expect(screen.getByRole('button', { name: /Over allocation/ })).toBeTruthy();
-    // only the over day shows: An's on-allocation day and empty today stay blank
-    expect(screen.queryByRole('button', { name: /On allocation/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /· Under working hours$/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /· Over working hours$/ })).toBeTruthy();
+    // only the over day shows: An's day on working hours and empty today stay blank
+    expect(screen.queryByRole('button', { name: /· On working hours$/ })).toBeNull();
     expect(screen.queryByText('8.00')).toBeNull();
-    fireEvent.click(show.getByRole('button', { name: /No allocation/ }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: /Over allocation/ })).toBeNull());
-    expect(screen.getByRole('button', { name: '0.00h · plan – · No allocation' })).toBeTruthy();
 
     // Plan hours off: the days and the week total keep the actual only
     fireEvent.click(show.getByRole('button', { name: /^All/ }));
@@ -849,9 +845,9 @@ describe('screens render API data at their URLs', () => {
     expect(planBtn.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(planBtn);
     await waitFor(() => expect(router.state.location.search).toMatchObject({ plan: 'hide' }));
-    expect(screen.getByRole('button', { name: '5.00h · Under allocation' }).textContent).toBe('5.00');
-    expect(screen.getAllByText('allocated 8.00 to date').map((e) => e.parentElement?.textContent))
-      .toEqual(['5.00allocated 8.00 to date', '13.00allocated 8.00 to date']);
+    expect(screen.getByRole('button', { name: '5.00h · Under working hours' }).textContent).toBe('5.00');
+    expect(screen.getAllByText('working hours 16.00 to date').map((e) => e.parentElement?.textContent))
+      .toEqual(['5.00working hours 16.00 to date', '21.00working hours 16.00 to date']);
   });
 
   it('capacity shows no allocation', async () => {

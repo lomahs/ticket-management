@@ -9491,13 +9491,9 @@
           "target_h" : {
             "type" : "number",
             "format" : "double"
-          },
-          "unallocated_h" : {
-            "type" : "number",
-            "format" : "double"
           }
         },
-        "required" : [ "date", "logged_h", "off_reason", "planned_h", "state", "target_h", "unallocated_h" ]
+        "required" : [ "date", "logged_h", "off_reason", "planned_h", "state", "target_h" ]
       },
       "TimesheetRow" : {
         "type" : "object",

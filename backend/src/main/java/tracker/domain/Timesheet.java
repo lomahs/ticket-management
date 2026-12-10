@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
@@ -14,80 +13,64 @@ public final class Timesheet {
     }
 
     /**
-     * @param targetH      allocated hours of the day on the anken in scope, scaled by the member's capacity
-     * @param unallocatedH logged on anken in scope that the member has no allocation for
-     * @param state        weekend | off | future | empty | ok | over | under | no_allocation
+     * @param targetH the working hours of the day (Settings › Standard working hours), scaled by the member's capacity
+     * @param state   weekend | off | future | empty | ok | over | under
      */
-    public record TimesheetCell(String date, double loggedH, double plannedH, double targetH, double unallocatedH, String state,
-                                @Nullable String offReason) {
+    public record TimesheetCell(String date, double loggedH, double plannedH, double targetH, String state, @Nullable String offReason) {
     }
 
-    /** @param targetH allocated hours of past days (today and future excluded) */
+    /** @param targetH working hours of past days (today and future excluded) */
     public record TimesheetRow(String memberId, List<TimesheetCell> cells, double loggedH, double targetH, int overDays,
                                int underDays) {
     }
 
-    private static TimesheetCell cell(String m, String d, Map<String, Double> loggedByEpic, double planned, Allocations alloc,
-                                      Set<String> scopeEpics, WorkCalendar cal, String today, double toleranceH) {
+    /**
+     * Over: logged above the working hours of the day by more than the tolerance. Under: any hour short of them, on a day
+     * before today. Every anken logged in the view counts.
+     */
+    private static TimesheetCell cell(String m, String d, Map<String, Double> loggedByEpic, double planned, WorkCalendar cal,
+                                      String today, double hoursPerDay, double toleranceH) {
         String reason = cal.off(d, m);
-        double logged = loggedByEpic.entrySet().stream().filter(e -> scopeEpics.contains(e.getKey()))
-                .mapToDouble(Map.Entry::getValue).sum();
+        double logged = loggedByEpic.values().stream().mapToDouble(Double::doubleValue).sum();
         String offReason = reason == null || reason.equals(WorkCalendar.WEEKEND) ? null : reason;
         if (Text.hasText(reason)) {
-            return cellOf(d, logged, planned, 0, 0, reason.equals(WorkCalendar.WEEKEND) ? "weekend" : "off", offReason);
+            return cellOf(d, logged, planned, 0, reason.equals(WorkCalendar.WEEKEND) ? "weekend" : "off", offReason);
         }
         if (d.compareTo(today) > 0) {
-            return cellOf(d, logged, planned, 0, 0, "future", offReason);
+            return cellOf(d, logged, planned, 0, "future", offReason);
         }
-        double factor = cal.capacityFactor(m, d);
-        double target = 0;
-        double loggedA = 0;
-        boolean allocated = false;
-        for (String e : scopeEpics) {
-            Double hours = alloc.hoursOn(m, e, d);
-            if (hours != null) {
-                allocated = true;
-                target += hours * factor;
-                loggedA += loggedByEpic.getOrDefault(e, 0.0);
-            }
-        }
-        if (!allocated) {
-            return cellOf(d, logged, planned, 0, logged, logged == 0 ? "empty" : "no_allocation", offReason);
-        }
+        double target = hoursPerDay * cal.capacityFactor(m, d);
         String state;
-        if (target == 0 && loggedA == 0) {
+        if (target == 0 && logged == 0) {
             state = "empty";
-        } else if (loggedA > target + toleranceH) {
+        } else if (logged > target + toleranceH) {
             state = "over";
-        } else if (loggedA < target - toleranceH && d.compareTo(today) < 0) {
+        } else if (logged < target && d.compareTo(today) < 0) {
             state = "under";
         } else {
             state = "ok";
         }
-        return cellOf(d, logged, planned, target, logged - loggedA, state, offReason);
+        return cellOf(d, logged, planned, target, state, offReason);
     }
 
-    private static TimesheetCell cellOf(String d, double logged, double planned, double target, double unallocated, String state,
-                                        @Nullable String offReason) {
-        return new TimesheetCell(d, Numbers.round(logged, 2), Numbers.round(planned, 2), Numbers.round(target, 2),
-                Numbers.round(unallocated, 2), state, offReason);
+    private static TimesheetCell cellOf(String d, double logged, double planned, double target, String state, @Nullable String offReason) {
+        return new TimesheetCell(d, Numbers.round(logged, 2), Numbers.round(planned, 2), Numbers.round(target, 2), state, offReason);
     }
 
     /**
      * @param loggedByKeyAndEpic hours by {@link #logKey}, then by epic
-     * @param scopeEpics         the anken in view; only those with an allocation of the member give a target
+     * @param hoursPerDay        the standard working hours of a day
      */
     public static List<TimesheetRow> timesheet(List<String> memberIds, List<String> days,
                                                Map<String, Map<String, Double>> loggedByKeyAndEpic, Capacity.Plan plan,
-                                               WorkCalendar cal, String today, Allocations alloc, Set<String> scopeEpics,
-                                               double toleranceH) {
+                                               WorkCalendar cal, String today, double hoursPerDay, double toleranceH) {
         List<TimesheetRow> rows = new ArrayList<>();
         for (String mid : memberIds) {
             List<TimesheetCell> cells = new ArrayList<>();
             for (String d : days) {
                 Capacity.DayPlan planned = plan.day(mid, d);
                 cells.add(cell(mid, d, loggedByKeyAndEpic.getOrDefault(logKey(mid, d), Map.of()), planned != null ? planned.total : 0,
-                        alloc, scopeEpics, cal, today, toleranceH));
+                        cal, today, hoursPerDay, toleranceH));
             }
             double target = cells.stream().filter(c -> c.date().compareTo(today) < 0).mapToDouble(TimesheetCell::targetH).sum();
             rows.add(new TimesheetRow(mid, cells, Numbers.round(cells.stream().mapToDouble(TimesheetCell::loggedH).sum(), 2),

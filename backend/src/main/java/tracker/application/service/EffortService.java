@@ -47,13 +47,10 @@ import tracker.domain.Worklog;
 @Service
 public class EffortService {
     private final TrackerContextLoader context;
-
-    private final AllocationService allocations;
     private final PlanVersionRepository planVersions;
 
-    public EffortService(TrackerContextLoader context, AllocationService allocations, PlanVersionRepository planVersions) {
+    public EffortService(TrackerContextLoader context, PlanVersionRepository planVersions) {
         this.context = context;
-        this.allocations = allocations;
         this.planVersions = planVersions;
     }
 
@@ -95,11 +92,10 @@ public class EffortService {
             }
         }
         WorkingHours wh = ctx.settings.workingHours;
-        AllocationService.Counted counted = allocations.counted(scope);
         // JM (the client's reviewers) log no team effort: they have no row
         List<String> people = ctx.people.stream().filter(id -> ctx.members.get(id) == null || ctx.members.get(id).role() != Role.JM).toList();
         List<TimesheetRow> rows = Timesheet.timesheet(people, days, logs, plan(ctx), ctx.cal, ctx.today,
-                counted.allocations(), counted.epics(), wh.timesheetToleranceH());
+                wh.hoursPerDay(), wh.timesheetToleranceH());
         return new TimesheetView(start, end,
                 days.stream().map(x -> new DayHead(x, x.equals(ctx.today), ctx.cal.extraDays().get(x))).toList(), rows);
     }

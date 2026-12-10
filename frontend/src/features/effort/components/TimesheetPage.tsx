@@ -19,16 +19,15 @@ const PER_SCREEN = 10;
 const MEMBER_W = 212;
 const TOTAL_W = 150;
 const SIDE = MEMBER_W + TOTAL_W;
-const STATE_LABEL: Record<string, string> = { ok: 'On allocation', under: 'Under allocation', over: 'Over allocation', no_allocation: 'No allocation' };
-type Show = 'over' | 'under' | 'no_allocation';
+const STATE_LABEL: Record<string, string> = { ok: 'On working hours', under: 'Under working hours', over: 'Over working hours' };
+type Show = 'over' | 'under';
 type Row = Schemas['TimesheetView']['rows'][number];
 type Cell = Row['cells'][number];
 interface Pop { member: string; date: string; top: number; left: number; pinned: boolean }
 
 const SHOWS: { key: Show; label: string; mark: ReactNode; has: (r: Row) => boolean }[] = [
-  { key: 'over', label: 'Over-allocated', mark: <Icon name="triangle-alert" size={12} strokeWidth={2.4} />, has: (r) => r.over_days > 0 },
-  { key: 'under', label: 'Under-allocated', mark: <span className="ts-dot under" />, has: (r) => r.under_days > 0 },
-  { key: 'no_allocation', label: 'No allocation', mark: <span className="ts-dot no_allocation" />, has: (r) => r.cells.some((c) => c.state === 'no_allocation') },
+  { key: 'over', label: 'Over working hours', mark: <Icon name="triangle-alert" size={12} strokeWidth={2.4} />, has: (r) => r.over_days > 0 },
+  { key: 'under', label: 'Under working hours', mark: <span className="ts-dot under" />, has: (r) => r.under_days > 0 },
 ];
 
 export function TimesheetPage() {
@@ -91,11 +90,10 @@ function HowToRead() {
       <span className="ts-tip" role="tooltip">
         <b className="ts-tip-h">How to read a day</b>
         {row(<span className="ts-v ts-tip-v"><b className="ts-a">5.50</b><span className="ts-p">/ 4.58</span></span>, 'Hours: actual logged in Jira / plan of the day')}
-        <span className="ts-tip-h2">Against the allocation of the day</span>
-        {row(<span className="ts-sw" />, 'On allocation')}
-        {row(<span className="ts-sw st-under" />, 'Under allocation')}
-        {row(<span className="ts-sw st-over" />, 'Over allocation: burnout risk')}
-        {row(<span className="ts-sw st-no_allocation" />, 'No allocation: logged on an anken without allocation')}
+        <span className="ts-tip-h2">Against the working hours of the day</span>
+        {row(<span className="ts-sw" />, 'On working hours')}
+        {row(<span className="ts-sw st-under" />, 'Under working hours')}
+        {row(<span className="ts-sw st-over" />, 'Over working hours (beyond the tolerance): burnout risk')}
         {row(<span className="ts-sw st-off"><span className="ts-off">Off</span></span>, 'Day off')}
         <span className="ts-tip-f">Hover a cell for worklogs · click to pin</span>
       </span>
@@ -106,7 +104,7 @@ function HowToRead() {
 /** What a day cell shows: actual (none when nothing can be logged yet) and plan; the tint and mark come from the state. */
 function dayText(c: Cell, showPlan: boolean): { actual: string | null; plan: string | null } {
   if (c.state === 'off') return { actual: null, plan: null };
-  const counted = c.state === 'ok' || c.state === 'under' || c.state === 'over' || c.state === 'no_allocation';
+  const counted = c.state === 'ok' || c.state === 'under' || c.state === 'over';
   return {
     actual: counted || c.logged_h > 0 ? f2(c.logged_h) : null,
     plan: showPlan && c.planned_h ? f2(c.planned_h) : null,
@@ -151,18 +149,16 @@ function Grid({ v, show, showPlan, fit }: { v: Schemas['TimesheetView']; show: S
           {rows.map((r) => {
             const m = members[r.member_id];
             const plan = r.cells.reduce((t, c) => t + c.planned_h, 0);
-            const unallocated = r.cells.filter((c) => c.state === 'no_allocation').length;
             return (
               <div key={r.member_id} className="ts-row" style={cols}>
                 <div className="sticky-col ts-m">
                   <Avatar a={av(m, r.member_id)} size={28} />
                   <div className="ts-mn">
                     <div className="ts-name"><span className="ellipsis">{m?.name ?? r.member_id}</span>{m?.role && <span className="ts-role">{m.role}</span>}</div>
-                    {(r.over_days > 0 || r.under_days > 0 || unallocated > 0) && (
+                    {(r.over_days > 0 || r.under_days > 0) && (
                       <div className="ts-tags">
                         {r.over_days > 0 && <span className="ts-tag over"><Icon name="triangle-alert" size={10} strokeWidth={2.6} />{r.over_days}d over</span>}
                         {r.under_days > 0 && <span className="ts-tag under">{r.under_days}d under</span>}
-                        {!r.over_days && !r.under_days && <span className="ts-tag no_allocation">{unallocated}d without allocation</span>}
                       </div>
                     )}
                   </div>
@@ -177,7 +173,7 @@ function Grid({ v, show, showPlan, fit }: { v: Schemas['TimesheetView']; show: S
                     .filter(Boolean).join(' · ');
                   return (
                     <button key={c.date} type="button" className={`ts-c st-${c.state}${i === ti ? ' today' : ''}`} aria-label={name || undefined}
-                      title={`${m?.name ?? r.member_id} · ${WDN[dow(c.date)]} ${dm(c.date)} · ${hrs(c.logged_h)} logged${c.target_h > 0 ? ` · target ${hrs(c.target_h)}` : ''}${c.unallocated_h > 0 ? ` · +${hrs(c.unallocated_h)} on anken without allocation` : ''}${c.off_reason ? ' · ' + c.off_reason : ''}`}
+                      title={`${m?.name ?? r.member_id} · ${WDN[dow(c.date)]} ${dm(c.date)} · ${hrs(c.logged_h)} logged${c.target_h > 0 ? ` · target ${hrs(c.target_h)}` : ''}${c.off_reason ? ' · ' + c.off_reason : ''}`}
                       onClick={(e) => clickable && setPin(pos(e, r.member_id, c.date, true))}
                       onMouseEnter={(e) => clickable && !pin && setHover(pos(e, r.member_id, c.date, false))}
                       onMouseLeave={() => setHover(null)}
@@ -192,7 +188,7 @@ function Grid({ v, show, showPlan, fit }: { v: Schemas['TimesheetView']; show: S
                   {r.logged_h || (showPlan && plan) ? (
                     <>
                       <span className="ts-v"><b>{f2(r.logged_h)}</b>{showPlan && <span>/ {f2(plan)}</span>}</span>
-                      <span className="ts-ta">{r.target_h ? `allocated ${f2(r.target_h)} to date` : 'nothing allocated to date'}</span>
+                      <span className="ts-ta">{r.target_h ? `working hours ${f2(r.target_h)} to date` : 'no working hours to date'}</span>
                     </>
                   ) : <span className="ts-none">–</span>}
                 </div>

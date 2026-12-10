@@ -113,98 +113,73 @@ class CapacityTimesheetTest {
         return out;
     }
 
-    static Timesheet.TimesheetCell cellOf(WorkCalendar cal, Map<String, Map<String, Double>> logs, Allocations alloc, Set<String> scope,
-                                          String date, String today) {
-        return Timesheet.timesheet(List.of("an"), List.of(date), logs, Capacity.dailyPlan(List.of(), cal), cal, today, alloc, scope, 1)
+    /** Working hours of 8 a day, tolerance 1. */
+    static Timesheet.TimesheetCell cellOf(WorkCalendar cal, Map<String, Map<String, Double>> logs, String date, String today) {
+        return Timesheet.timesheet(List.of("an"), List.of(date), logs, Capacity.dailyPlan(List.of(), cal), cal, today, 8, 1)
                 .get(0).cells().get(0);
     }
 
     @Test
     void timesheetStatesTotalsAndTolerance() {
-        Map<String, Map<String, Double>> logs = logged("an", "2026-10-05", "X", 4, "an", "2026-10-06", "X", 2.9, "an", "2026-10-07", "X", 1);
-        Allocations alloc = new Allocations(List.of(new Allocation("an", "X", "2026-10-01", 2), new Allocation("chi", "X", "2026-10-01", 2)));
+        Map<String, Map<String, Double>> logs = logged("an", "2026-10-05", "X", 9.5, "an", "2026-10-06", "X", 9, "an", "2026-10-07", "X", 1);
         List<String> days = List.of("2026-10-05", "2026-10-06", "2026-10-07", "2026-10-08", "2026-10-10", "2026-10-09");
         List<Timesheet.TimesheetRow> rows = Timesheet.timesheet(List.of("an", "chi"), days, logs, Capacity.dailyPlan(ITEMS, CAL), CAL,
-                "2026-10-07", alloc, Set.of("X"), 1);
+                "2026-10-07", 8, 1);
         Map<String, Timesheet.TimesheetCell> an = byDate(rows.get(0));
         assertThat(an.get("2026-10-05").state()).isEqualTo("over");
         assertThat(an.get("2026-10-06").state()).isEqualTo("ok");
         assertThat(an.get("2026-10-07").state()).isEqualTo("ok");
         assertThat(an.get("2026-10-08").state()).isEqualTo("future");
-        assertThat(rows.get(0).loggedH()).isEqualTo(7.9);
-        assertThat(rows.get(0).targetH()).isEqualTo(4);
+        assertThat(rows.get(0).loggedH()).isEqualTo(19.5);
+        assertThat(rows.get(0).targetH()).isEqualTo(16);
         assertThat(rows.get(0).overDays()).isEqualTo(1);
         assertThat(rows.get(0).underDays()).isEqualTo(0);
         Map<String, Timesheet.TimesheetCell> chi = byDate(rows.get(1));
+        assertThat(chi.get("2026-10-05").state()).isEqualTo("under");
         assertThat(chi.get("2026-10-09").state()).isEqualTo("off");
         assertThat(chi.get("2026-10-09").offReason()).isEqualTo("Chi · All day");
     }
 
     @Test
-    void multiAnkenMemberIsOkEverywhere() {
-        Allocations alloc = new Allocations(List.of(new Allocation("an", "X", "2026-10-01", 5), new Allocation("an", "Y", "2026-10-01", 3)));
-        Map<String, Map<String, Double>> logs = logged("an", "2026-10-06", "X", 5, "an", "2026-10-06", "Y", 3);
-        var x = cellOf(CAL, logs, alloc, Set.of("X"), "2026-10-06", "2026-10-07");
-        var y = cellOf(CAL, logs, alloc, Set.of("Y"), "2026-10-06", "2026-10-07");
-        var both = cellOf(CAL, logs, alloc, Set.of("X", "Y"), "2026-10-06", "2026-10-07");
-        assertThat(x.state()).isEqualTo("ok");
-        assertThat(x.targetH()).isEqualTo(5);
-        assertThat(y.state()).isEqualTo("ok");
-        assertThat(y.targetH()).isEqualTo(3);
-        assertThat(both.state()).isEqualTo("ok");
-        assertThat(both.targetH()).isEqualTo(8);
+    void theTargetIsTheWorkingHoursOfTheDay() {
+        assertThat(cellOf(CAL, Map.of(), "2026-10-06", "2026-10-07").targetH()).isEqualTo(8);
     }
 
     @Test
-    void targetFollowsTheEffectiveDate() {
-        Allocations alloc = new Allocations(List.of(new Allocation("an", "X", "2026-10-01", 5), new Allocation("an", "X", "2026-11-02", 8)));
-        assertThat(cellOf(CAL, Map.of(), alloc, Set.of("X"), "2026-10-30", "2026-12-01").targetH()).isEqualTo(5);
-        assertThat(cellOf(CAL, Map.of(), alloc, Set.of("X"), "2026-11-02", "2026-12-01").targetH()).isEqualTo(8);
+    void everyAnkenLoggedCounts() {
+        Map<String, Map<String, Double>> logs = logged("an", "2026-10-06", "X", 5, "an", "2026-10-06", "Y", 3);
+        var c = cellOf(CAL, logs, "2026-10-06", "2026-10-07");
+        assertThat(c.loggedH()).isEqualTo(8);
+        assertThat(c.state()).isEqualTo("ok");
+    }
+
+    @Test
+    void overNeedsMoreThanTheTolerance() {
+        assertThat(cellOf(CAL, logged("an", "2026-10-06", "X", 9), "2026-10-06", "2026-10-07").state()).isEqualTo("ok");
+        assertThat(cellOf(CAL, logged("an", "2026-10-06", "X", 9.25), "2026-10-06", "2026-10-07").state()).isEqualTo("over");
+    }
+
+    @Test
+    void underIsAnyHourShortWithoutTolerance() {
+        assertThat(cellOf(CAL, logged("an", "2026-10-06", "X", 7.75), "2026-10-06", "2026-10-07").state()).isEqualTo("under");
+        assertThat(cellOf(CAL, logged("an", "2026-10-06", "X", 8), "2026-10-06", "2026-10-07").state()).isEqualTo("ok");
     }
 
     @Test
     void leaveScalesTheTarget() {
         WorkCalendar cal = new WorkCalendar(List.of(1, 2, 3, 4, 5), Map.of(), CalendarTest.HOLIDAYS, SchedulingTest.M,
                 List.of(new Leave(1, "an", "2026-10-06", LeaveType.HALF, ""), new Leave(2, "an", "2026-10-08", LeaveType.FULL, "")));
-        Allocations alloc = new Allocations(List.of(new Allocation("an", "X", "2026-10-01", 8)));
-        assertThat(cellOf(cal, Map.of(), alloc, Set.of("X"), "2026-10-06", "2026-10-20").targetH()).isEqualTo(4);
-        assertThat(cellOf(cal, Map.of(), alloc, Set.of("X"), "2026-10-08", "2026-10-20").state()).isEqualTo("off");
-    }
-
-    @Test
-    void unallocatedAnkenNeverRaisesOver() {
-        Allocations alloc = new Allocations(List.of(new Allocation("an", "X", "2026-10-01", 8)));
-        Map<String, Map<String, Double>> logs = logged("an", "2026-10-06", "Y", 8);
-        var onlyY = cellOf(CAL, logs, alloc, Set.of("Y"), "2026-10-06", "2026-10-07");
-        assertThat(onlyY.state()).isEqualTo("no_allocation");
-        assertThat(onlyY.unallocatedH()).isEqualTo(8);
-        var both = cellOf(CAL, logs, alloc, Set.of("X", "Y"), "2026-10-06", "2026-10-07");
-        assertThat(both.targetH()).isEqualTo(8);
-        assertThat(both.unallocatedH()).isEqualTo(8);
-        assertThat(both.state()).isEqualTo("under");
-    }
-
-    @Test
-    void noAllocationAndNothingLoggedIsEmpty() {
-        assertThat(cellOf(CAL, Map.of(), new Allocations(List.of()), Set.of("Y"), "2026-10-06", "2026-10-07").state()).isEqualTo("empty");
-    }
-
-    @Test
-    void allocationOnlyCountsFromItsEffectiveDate() {
-        Allocations alloc = new Allocations(List.of(new Allocation("an", "X", "2026-11-02", 8)));
-        Map<String, Map<String, Double>> logs = logged("an", "2026-10-15", "X", 8, "an", "2026-11-03", "X", 8);
-        var before = cellOf(CAL, logs, alloc, Set.of("X"), "2026-10-15", "2026-12-01");
-        assertThat(before.state()).isEqualTo("no_allocation");
-        assertThat(before.unallocatedH()).isEqualTo(8);
-        assertThat(cellOf(CAL, logs, alloc, Set.of("X"), "2026-11-03", "2026-12-01").state()).isEqualTo("ok");
+        var half = cellOf(cal, logged("an", "2026-10-06", "X", 4), "2026-10-06", "2026-10-20");
+        assertThat(half.targetH()).isEqualTo(4);
+        assertThat(half.state()).isEqualTo("ok");
+        assertThat(cellOf(cal, Map.of(), "2026-10-08", "2026-10-20").state()).isEqualTo("off");
     }
 
     @Test
     void underOnlyBeforeToday() {
-        Allocations alloc = new Allocations(List.of(new Allocation("an", "X", "2026-10-01", 5)));
         Map<String, Map<String, Double>> logs = logged("an", "2026-10-06", "X", 2, "an", "2026-10-07", "X", 2);
-        assertThat(cellOf(CAL, logs, alloc, Set.of("X"), "2026-10-07", "2026-10-07").state()).isEqualTo("ok");
-        assertThat(cellOf(CAL, logs, alloc, Set.of("X"), "2026-10-06", "2026-10-07").state()).isEqualTo("under");
+        assertThat(cellOf(CAL, logs, "2026-10-07", "2026-10-07").state()).isEqualTo("ok");
+        assertThat(cellOf(CAL, logs, "2026-10-06", "2026-10-07").state()).isEqualTo("under");
     }
 
     private static Map<String, Timesheet.TimesheetCell> byDate(Timesheet.TimesheetRow row) {

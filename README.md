@@ -146,9 +146,8 @@ allocation). The latest step on or before a day gives the hours for that day; 0 
 over all anken may not exceed the working hours per day (Settings → Hours), on the *From* date and on every later date
 where a step takes effect, or the save is refused. Allocations count only on tracked anken the member belongs to: rows of an
 anken they leave stay in the history and count again if they are added back. A day's allocation follows the calendar: leave and holidays give 0 and
-a half-day leave gives half. The **Timesheet** compares each day's logged hours with the target, the sum of the allocation
-of the anken in view that have one (under, ok, over, with the existing tolerance; *under* only before today). Hours logged on
-an anken without allocation are shown apart, and a member with no allocation in view has no target (*no allocation*). **Capacity**
+a half-day leave gives half. The **Timesheet** compares each day's logged hours with the working hours of the day (see
+`docs/rules.md` › Timesheet: over and under working hours). **Capacity**
 in Planning is the sum of the allocation per week; a member with none shows *no allocation*, and a 0h allocation with planned
 work is over capacity. The demo seeds allocations from 2026-09-01 (`an` 5h PAY-1100 and 3h PAY-1300, the others 8h on the anken
 with most of their open sub-tasks).

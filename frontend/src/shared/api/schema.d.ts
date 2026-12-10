@@ -3533,8 +3533,6 @@ export interface components {
             state: string;
             /** Format: double */
             target_h: number;
-            /** Format: double */
-            unallocated_h: number;
         };
         TimesheetRow: {
             cells: components["schemas"]["TimesheetCell"][];

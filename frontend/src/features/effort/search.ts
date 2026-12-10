@@ -4,8 +4,8 @@ export const timesheetSearch = z.object({
   view: z.enum(['week', 'month']).optional().catch(undefined),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined),
   month: z.string().regex(/^\d{4}-\d{2}$/).optional().catch(undefined),
-  /** Only the members with an over-allocated, under-allocated or unallocated day. */
-  show: z.enum(['over', 'under', 'no_allocation']).optional().catch(undefined),
+  /** Only the members with a day over or under the working hours. */
+  show: z.enum(['over', 'under']).optional().catch(undefined),
   /** `hide`: the days and the week total show the actual hours only; none: actual / plan. */
   plan: z.enum(['hide']).optional().catch(undefined),
 });
