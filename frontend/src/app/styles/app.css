@@ -527,6 +527,9 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .pm-fn > * { background: var(--pm-story) !important; border-top: 1px solid var(--pm-phase-line); font: 600 12px/1.2 var(--font-text); color: var(--text-heading); }
 .pm-sub + .pm-fn > *, .pm-phase + .pm-fn > * { border-top: 0; }
 .pm-fn > .pm-c0 { padding: 3px 8px 3px 38px; box-shadow: inset 3px 0 0 var(--pm-accent); }
+.pm-table .pm-fn > .pm-span2 { --pm-span: calc(var(--pm-w0) + var(--pm-w1)); width: var(--pm-span); min-width: var(--pm-span); max-width: var(--pm-span); }
+.pm-table .pm-fn > .pm-span5 { --pm-span: calc(var(--pm-w0) + var(--pm-w1) + var(--pm-w2) + var(--pm-w3) + var(--pm-w4)); width: var(--pm-span); min-width: var(--pm-span);
+  max-width: var(--pm-span); border-right: 1px solid var(--border-subtle); box-shadow: inset 3px 0 0 var(--pm-accent), 6px 0 8px -6px rgba(16, 18, 20, .18); }
 .pm-fnh { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 26px; }
 .pm-fn-name { font: 700 13px/1.2 var(--font-text); color: var(--text-heading); min-width: 0; }
 .pm-fn-in { flex: 1; min-width: 0; height: 26px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--pm-today); border-radius: 6px; outline: none;

@@ -93,7 +93,8 @@ export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed,
   const canPick = lines.some((l) => !l.removed && !l.closed);
   return (
     <tr className="pm-fn" aria-label={`Function ${name}`}>
-      <th scope="row" className="pm-c0">
+      {/* open, its name spans Step to Not yet plan; folded, it leaves the sums their columns */}
+      <th scope="row" colSpan={closed ? 2 : 5} className={`pm-c0 ${closed ? 'pm-span2' : 'pm-span5'}`}>
         <span className="pm-fnh">
           {admin && <input type="checkbox" className="pm-pick" aria-label={`Pick ${name}`} title="Pick all its steps to shift or push"
             checked={pick === 'all'} aria-checked={pick === 'some' ? 'mixed' : pick === 'all'} disabled={!canPick}
@@ -121,10 +122,13 @@ export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed,
           )}
         </span>
       </th>
-      <td className="pm-c1" />
-      <td className="pm-c2">{closed ? sumText(total(live, (l) => l.plan_estimate_h)) : ''}</td>
-      <td className="pm-c3">{closed ? sumText(total(live, (l) => l.plan_h)) : ''}</td>
-      <td className="pm-c4">{closed ? sumText(total(live.filter((l) => !l.closed), (l) => l.plan_not_yet_h)) : ''}</td>
+      {closed && (
+        <>
+          <td className="pm-c2">{sumText(total(live, (l) => l.plan_estimate_h))}</td>
+          <td className="pm-c3">{sumText(total(live, (l) => l.plan_h))}</td>
+          <td className="pm-c4">{sumText(total(live.filter((l) => !l.closed), (l) => l.plan_not_yet_h))}</td>
+        </>
+      )}
       <td className="pm-c5" /><td className="pm-c6" /><td className="pm-c7" />
       <SumCells lines={lines} closed={closed} days={days} today={today} />
     </tr>
