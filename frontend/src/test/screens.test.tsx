@@ -850,6 +850,33 @@ describe('screens render API data at their URLs', () => {
       .toEqual(['5.00working hours 16.00 to date', '21.00working hours 16.00 to date']);
   });
 
+  it('timesheet opens the plan of a future day', async () => {
+    server.use(
+      http.get('*/api/v1/effort/timesheet', () => HttpResponse.json({
+        start: '2026-10-05', end: '2026-10-09',
+        days: ['2026-10-08', '2026-10-09'].map((date) => ({ date, is_today: false, extra_note: null })),
+        rows: [{
+          member_id: 'binh', logged_h: 0, target_h: 0, over_days: 0, under_days: 0,
+          cells: [
+            { date: '2026-10-08', state: 'future', logged_h: 0, target_h: 0, planned_h: 3, off_reason: null },
+            { date: '2026-10-09', state: 'future', logged_h: 0, target_h: 0, planned_h: 0, off_reason: null },
+          ],
+        }],
+      })),
+      http.get('*/api/v1/effort/timesheet/binh/2026-10-08', () => HttpResponse.json({
+        member_id: 'binh', date: '2026-10-08', logged_h: 0, planned_h: 3,
+        entries: [{ key: 'PAY-1211', summary: 'Create', function_id: 'F-01', step: 'create', logged_h: 0, planned_h: 3, notes: [] }],
+      })),
+    );
+    renderApp('/effort/timesheet?from=2026-10-05');
+    const planned = await screen.findByRole('button', { name: 'plan 3.00h' });
+    fireEvent.click(planned);
+    const pop = await screen.findByRole('dialog', { name: 'Worklogs' });
+    await within(pop).findByText('PAY-1211');
+    expect(pop.textContent).toContain('plan 3.00h');
+    expect(pop.textContent).not.toContain('No worklogs on this working day');
+  });
+
   it('capacity shows no allocation', async () => {
     server.use(
       http.get('*/api/v1/planning', () => HttpResponse.json({

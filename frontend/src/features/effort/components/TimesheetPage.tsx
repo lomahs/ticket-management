@@ -166,7 +166,8 @@ function Grid({ v, show, showPlan, fit }: { v: Schemas['TimesheetView']; show: S
                 {r.cells.map((c, i) => {
                   // A filter shows only the days in its state: every other day of the member stays blank.
                   if (pick && c.state !== pick.key) return <div key={c.date} className="ts-c" aria-hidden="true" />;
-                  const clickable = c.state !== 'future' && (c.logged_h > 0 || (c.state !== 'weekend' && c.state !== 'off'));
+                  // A future day opens only when something is planned on it: its plan tasks.
+                  const clickable = c.state === 'future' ? c.planned_h > 0 : c.logged_h > 0 || (c.state !== 'weekend' && c.state !== 'off');
                   const { actual, plan: planned } = dayText(c, showPlan);
                   // The state is told by colour, so screen readers hear it after what the cell shows.
                   const name = [c.state === 'off' ? 'off' : actual && `${actual}h`, planned ? `plan ${planned}h` : !showPlan || c.state === 'weekend' || c.state === 'off' ? '' : 'plan –', STATE_LABEL[c.state]]
