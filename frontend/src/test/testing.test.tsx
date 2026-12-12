@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import meBa from './fixtures/me-ba.json';
-import { cases, dailyView, detected, functions, source, summary, testingConfig } from './fixtures/testing';
+import { burndownView, cases, dailyView, detected, functions, source, summary, testingConfig } from './fixtures/testing';
 import { renderApp, server } from './renderApp';
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -267,5 +267,25 @@ describe('Testing › Daily', () => {
     expect(within(again).getByText('6')).toBeTruthy(); // Huy's total: 2 + 4
     expect(screen.getByRole('img', { name: /Executed per day/ }).querySelectorAll('[data-plan]')).toHaveLength(0);
     expect(screen.getByText(/The plan is for the whole team/)).toBeTruthy();
+  });
+});
+
+describe('Testing › Burndown', () => {
+  it('draws the plan of the picked function and lists those without a plan', async () => {
+    const asked: (string | null)[] = [];
+    server.use(http.get(`${API}/PAY-1100/burndown`, ({ request }) => { asked.push(new URL(request.url).searchParams.get('file')); return HttpResponse.json(burndownView); }));
+    const { router } = renderApp('/testing/burndown?anken=PAY-1100');
+    const chart = await screen.findByRole('img', { name: /Burndown: .* cases/ });
+    expect(chart.querySelector('[data-line="plan"]')).toBeTruthy();
+    expect(screen.getByText(/Linked without a Create plan/)).toBeTruthy();
+    expect(screen.getByText('ITA Create test case › Checkout')).toBeTruthy();
+    const kpis = screen.getByRole('group', { name: 'Totals' });
+    expect(within(kpis).getByText('20')).toBeTruthy();
+    expect(within(kpis).getByText('8')).toBeTruthy(); // worked: 20 − 12 remaining
+    const days = screen.getByRole('region', { name: 'Day by day' });
+    expect(within(days).getByRole('row', { name: /10\/05/ }).textContent).toContain('6.67'); // cases planned that day
+    fireEvent.change(screen.getByRole('combobox', { name: 'Function' }), { target: { value: '7' } });
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ file: 7 }));
+    await waitFor(() => expect(asked.at(-1)).toBe('7'));
   });
 });

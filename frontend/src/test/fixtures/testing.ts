@@ -81,3 +81,12 @@ export const dailyView = {
   rows: [day(7, 'iPhone 15', '2026-10-05', 'Lan', 3), day(7, 'iPad Air', '2026-10-05', 'Huy', 2), day(7, 'iPhone 15', '2026-10-06', 'Huy', 4)],
   plan: ['2026-10-05', '2026-10-06', '2026-10-07'].map((date) => ({ file_id: 7, date, cases: 5 })),
 };
+
+const point = (date: string, plan_remaining: number, actual_remaining: number | null, off = false) => ({ date, off, plan_remaining, actual_remaining });
+export const burndownView = {
+  chart: {
+    total: 20, without_plan: ['[BookUI][LocalTask] ITA Create test case › Checkout'],
+    days: [point('2026-10-04', 20, 20), point('2026-10-05', 13.33, 15), point('2026-10-06', 6.67, 12), point('2026-10-07', 0, 12), point('2026-10-08', 0, null)],
+  },
+  linked: [functions[0]],
+};

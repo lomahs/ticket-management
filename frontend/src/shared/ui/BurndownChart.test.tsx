@@ -65,4 +65,11 @@ describe('BurndownChart', () => {
     const { container } = render(<BurndownChart b={chart([11, 9, 6, null])} today="2026-10-07" empty="none" />);
     expect(container.querySelector('polyline[data-line="baseline"]')).toBeNull();
   });
+
+  it('labels the axis in cases', () => {
+    const { container, getByText, queryByText } = render(<BurndownChart b={chart([11, 9, 6, null])} today="2026-10-07" empty="none" unit="cases" />);
+    expect(getByText('20')).toBeTruthy();
+    expect(queryByText('20.00h')).toBeNull();
+    expect(container.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Burndown: 4 cases planned and 6 cases actually remaining of 12 cases');
+  });
 });
