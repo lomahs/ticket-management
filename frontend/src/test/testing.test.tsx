@@ -150,3 +150,53 @@ describe('Testing › Tool', () => {
     expect(screen.queryByRole('button', { name: /Upload/ })).toBeNull();
   });
 });
+
+describe('Testing › Config', () => {
+  it('edits a status, saves it and shows the server error on an invalid config', async () => {
+    let stored = { ...testingConfig };
+    const saved: unknown[] = [];
+    server.use(
+      http.get(`${API}/config`, () => HttpResponse.json(stored)),
+      http.put(`${API}/config/:name`, async ({ request, params }) => {
+        const body = await request.json() as { statuses: { key: string }[] };
+        if (body.statuses.some((s) => !s.key)) {
+          return HttpResponse.json({ code: 'invalid', detail: 'result_status: status 1 has no key' }, { status: 422, headers: { 'Content-Type': 'application/problem+json' } });
+        }
+        saved.push(body);
+        stored = { ...stored, [params.name as string]: JSON.stringify(body) };
+        return HttpResponse.json(stored);
+      }),
+    );
+    renderApp('/testing/config?anken=PAY-1100');
+    const card = await screen.findByRole('region', { name: 'Result statuses' });
+    expect(within(card).queryByText('Unsaved')).toBeNull();
+    fireEvent.change(within(card).getByRole('textbox', { name: 'Label of NG' }), { target: { value: 'NG (bug)' } });
+    expect(within(card).getByText('Unsaved')).toBeTruthy();
+    fireEvent.click(within(card).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const body = saved[0] as { statuses: { key: string; label: string; badge?: string }[]; needs_reason: string[] };
+    expect(body.statuses[1]).toMatchObject({ key: 'NG', label: 'NG (bug)', badge: 'bg-danger' }); // fields the screen does not show are kept
+    expect(body.needs_reason).toEqual(['NG', 'NG-OK', 'Pending', 'Cancel']);
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Result statuses' })).queryByText('Unsaved')).toBeNull());
+
+    const again = screen.getByRole('region', { name: 'Result statuses' });
+    fireEvent.change(within(again).getByRole('textbox', { name: 'Key of OK' }), { target: { value: '' } });
+    fireEvent.click(within(again).getByRole('button', { name: 'Save' }));
+    expect((await within(again).findByRole('alert')).textContent).toContain('status 1 has no key');
+    fireEvent.click(within(again).getByRole('button', { name: 'Revert' }));
+    expect((within(screen.getByRole('region', { name: 'Result statuses' })).getByRole('textbox', { name: 'Key of OK' }) as HTMLInputElement).value).toBe('OK');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Device families' }));
+    const devices = await screen.findByRole('region', { name: 'Device families' });
+    expect((within(devices).getByRole('textbox', { name: 'Label of iPad' }) as HTMLInputElement).value).toBe('iPad');
+  });
+
+  it('is read-only for non-admins', async () => {
+    asReader();
+    renderApp('/testing/config?anken=PAY-1100');
+    const card = await screen.findByRole('region', { name: 'Result statuses' });
+    expect(within(card).getByRole('textbox', { name: 'Label of NG' }).matches(':disabled')).toBe(true);
+    expect(within(card).queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(within(card).getByText('Only admins change these settings.')).toBeTruthy();
+  });
+});

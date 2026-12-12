@@ -833,3 +833,15 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 .tc-select:disabled { color: var(--text-disabled); background: var(--color-primary-a04); cursor: not-allowed; }
 .tc-error { display: flex; align-items: center; gap: 6px; color: var(--hl-red-fg); font-size: 12px; font-weight: 600; }
 .tc-diff { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.tc-fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.tc-input {
+  width: 100%; min-width: 90px; box-sizing: border-box; height: 30px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 8px;
+  background: var(--surface-card); color: var(--text-body); font: 13px/1 var(--font-text);
+}
+.tc-input:disabled { color: var(--text-body); background: var(--surface-hover); border-color: var(--border-subtle); }
+.tc-form td { padding: 6px 8px; }
+.tc-form th { padding: 8px; }
+.tc-flag { text-align: center; }
+.tc-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; padding: 16px 20px; }
+.tc-form-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.tc-field { display: grid; grid-template-columns: 200px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 13px; color: var(--text-heading); }
