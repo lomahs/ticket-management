@@ -2825,6 +2825,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
+            phase: string | null;
             task: string | null;
         };
         FileRow: {
@@ -2840,7 +2841,9 @@ export interface components {
             /** Format: int64 */
             id: number | null;
             name: string;
+            phase: string | null;
             state: string;
+            suggestion: components["schemas"]["Suggestion"] | null;
             task: string | null;
             uploaded_at: string | null;
             uploaded_by: string | null;
@@ -3780,6 +3783,10 @@ export interface components {
             default_id: string | null;
             types: components["schemas"]["JiraIssueType"][];
         };
+        Suggestion: {
+            function: string;
+            task: string;
+        };
         SummaryRow: {
             counts: {
                 [key: string]: number;
@@ -3794,6 +3801,7 @@ export interface components {
         };
         SummaryView: {
             files: components["schemas"]["FileInfo"][];
+            phases: string[];
             rows: components["schemas"]["SummaryRow"][];
             scopes: components["schemas"]["Group"][];
             statuses: components["schemas"]["Status"][];
@@ -7223,6 +7231,7 @@ export interface operations {
         parameters: {
             query?: {
                 file?: number;
+                phase?: string;
             };
             header?: never;
             path: {

@@ -42,6 +42,7 @@ import tracker.domain.AnkenScope;
 import tracker.domain.RuleError;
 import tracker.domain.Viewer;
 import tracker.domain.testing.ResultStatuses.Status;
+import tracker.domain.testing.TestLinks;
 import tracker.domain.testing.ScopeGroups.Group;
 import tracker.domain.testing.SheetConfig;
 import tracker.domain.testing.TestCase;
@@ -95,7 +96,11 @@ public class TestingService {
      */
     public record FileRow(@Nullable Long id, String name, String state, boolean hasToolData, int blocks, int cases, int changed,
                           @Nullable String error, @Nullable String task, @Nullable String function, @Nullable String uploadedAt,
-                          @Nullable String uploadedBy) {
+                          @Nullable String uploadedBy, @Nullable String phase, @Nullable Suggestion suggestion) {
+    }
+
+    /** The Execute function a file's name suggests for a file not linked yet (spec 2026-12-13, rule 6). */
+    public record Suggestion(String task, String function) {
     }
 
     /** @param loadedAt when the folder was last loaded; null when it was not since the app started */
@@ -111,7 +116,7 @@ public class TestingService {
     }
 
     /**
-     * A function of the anken's Detail plan that a file can be linked to (R18).
+     * A function of the anken's Detail plan that a file can be linked to: one under an Execute Task (spec 2026-12-13, rule 5).
      *
      * @param task                the Task (sub-phase) it goes under, by name
      * @param createPlanEstimateH the Plan Estimation of its Create step (R15); 0 without one
@@ -122,10 +127,12 @@ public class TestingService {
                                  @Nullable FileCounts counts) {
     }
 
-    public record FileInfo(long id, String name, @Nullable String task, @Nullable String function) {
+    /** @param phase the phase of the Task it is linked to; null when not linked (spec 2026-12-13, rule 2) */
+    public record FileInfo(long id, String name, @Nullable String task, @Nullable String function, @Nullable String phase) {
     }
 
-    public record SummaryView(List<Status> statuses, List<Group> scopes, List<FileInfo> files, List<SummaryRow> rows) {
+    /** @param phases the anken's declared phases that have a linked file, in their order (spec 2026-12-13, rule 12) */
+    public record SummaryView(List<Status> statuses, List<Group> scopes, List<FileInfo> files, List<SummaryRow> rows, List<String> phases) {
     }
 
     /** The cases a linked file plans for a day (R14, R19). */
@@ -154,6 +161,11 @@ public class TestingService {
         Map<String, TestFile> stored = new TreeMap<>(TestingWorkspace.NAME_ORDER);
         repo.files(epic).forEach(f -> stored.put(f.name(), f));
         Map<Long, List<TestCase>> storedCases = repo.cases(epic);
+        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
+        Set<List<String>> taken = new HashSet<>();
+        stored.values().stream().filter(f -> f.taskName() != null).forEach(f -> taken.add(List.of(f.taskName(), f.functionName())));
+        List<TestLinks.Candidate> free = lines.entrySet().stream().filter(e -> TestLinks.isExecute(e.getKey().get(0)) && !taken.contains(e.getKey()))
+                .map(e -> new TestLinks.Candidate(e.getKey().get(0), e.getKey().get(1), e.getValue().get(0).phase())).toList();
         Set<String> names = new java.util.TreeSet<>(TestingWorkspace.NAME_ORDER);
         names.addAll(stored.keySet());
         if (p != null) names.addAll(p.files().keySet());
@@ -185,9 +197,12 @@ public class TestingService {
                 tool = r.hasToolData();
                 blocks = r.blocks().size();
             }
+            boolean linked = f != null && f.taskName() != null;
+            TestLinks.Candidate hint = linked ? null : TestLinks.suggest(name, free);
             rows.add(new FileRow(f == null ? null : f.id(), name, state, tool, blocks, cases, changed, l == null ? null : l.error(),
                     f == null ? null : f.taskName(), f == null ? null : f.functionName(), f == null ? null : f.uploadedAt(),
-                    f == null ? null : f.uploadedBy()));
+                    f == null ? null : f.uploadedBy(), linked ? phaseOf(lines, f) : null,
+                    hint == null ? null : new Suggestion(hint.task(), hint.function())));
         }
         return new SourceView(path, p == null ? null : p.loadedAt(), rows);
     }
@@ -270,6 +285,9 @@ public class TestingService {
         if (!known) {
             throw new Invalid(task + " › " + function + " is not a function of the anken", "function");
         }
+        if (!TestLinks.isExecute(task)) {
+            throw new Invalid(task + " is not an Execute Task: link the file to the function of the phase's Execute Task", "function");
+        }
         for (TestFile other : repo.files(epic)) {
             if (other.id() != file.id() && task.equals(other.taskName()) && function.equals(other.functionName())) {
                 throw new Invalid(task + " › " + function + " is already linked to " + other.name(), "function");
@@ -342,12 +360,22 @@ public class TestingService {
 
     /** Every function of the anken's Detail plan (Jira or not), with its Create Plan Estimation and linked file (R18). */
     public List<FunctionOption> functions(AnkenScope scope, String epic) {
+        return options(scope, epic, true);
+    }
+
+    /** Every linked function, an Execute one or one linked before only Execute functions could be. */
+    private List<FunctionOption> linkedOptions(AnkenScope scope, String epic) {
+        return options(scope, epic, false);
+    }
+
+    private List<FunctionOption> options(AnkenScope scope, String epic, boolean executeOnly) {
         TestingConfig c = config(repo.configs());
         Map<List<String>, TestFile> linked = new HashMap<>();
         repo.files(epic).stream().filter(f -> f.taskName() != null).forEach(f -> linked.put(List.of(f.taskName(), f.functionName()), f));
         Map<Long, List<TestCase>> cases = linked.isEmpty() ? Map.of() : repo.cases(epic);
         List<FunctionOption> out = new ArrayList<>();
         functionLines(scope, epic).forEach((k, lines) -> {
+            if (executeOnly && !TestLinks.isExecute(k.get(0))) return;
             TestFile f = linked.get(k);
             out.add(new FunctionOption(k.get(0), k.get(1), lines.get(0).phase(), createEstimate(lines), f == null ? null : f.id(),
                     f == null ? null : TestFigures.functionCounts(cases.getOrDefault(f.id(), List.of()), c)));
@@ -357,7 +385,11 @@ public class TestingService {
 
     public SummaryView summary(AnkenScope scope, String epic) {
         TestingConfig c = config(repo.configs());
-        return new SummaryView(c.statuses().statuses(), c.scopes().groups(), fileInfos(epic), TestFigures.summary(repo.cases(epic), c));
+        List<FileInfo> files = fileInfos(scope, epic);
+        Set<String> used = new HashSet<>();
+        files.forEach(f -> { if (f.phase() != null) used.add(f.phase()); });
+        List<String> phases = context.load(scope).settings.structureOf(epic).phases().stream().filter(used::contains).toList();
+        return new SummaryView(c.statuses().statuses(), c.scopes().groups(), files, TestFigures.summary(repo.cases(epic), c), phases);
     }
 
     /** Executed cases per file, device, day and PIC, with each linked file's plan of the day (R19). */
@@ -365,21 +397,21 @@ public class TestingService {
         TestingConfig c = config(repo.configs());
         Map<Long, List<TestCase>> cases = repo.cases(epic);
         List<PlanCell> plan = new ArrayList<>();
-        for (FunctionTests f : functionTests(scope, epic, c, cases, null)) {
+        for (FunctionTests f : functionTests(scope, epic, c, cases, null, null)) {
             f.planPerDay().forEach((d, n) -> plan.add(new PlanCell(f.fileId(), d, Numbers.round(n, 2))));
         }
         return new TestDailyView(TestFigures.daily(cases, c), plan);
     }
 
-    /** The burndown in cases of every linked file, or of one (R14–R17). */
-    public TestBurndownView burndown(AnkenScope scope, String epic, @Nullable Long fileId) {
+    /** The burndown in cases of every linked file, of one, or of one phase's (R14–R17; spec 2026-12-13, rule 11). */
+    public TestBurndownView burndown(AnkenScope scope, String epic, @Nullable Long fileId, @Nullable String phase) {
         TestingConfig c = config(repo.configs());
         Map<Long, List<TestCase>> cases = repo.cases(epic);
-        List<FunctionTests> fns = functionTests(scope, epic, c, cases, fileId);
+        List<FunctionTests> fns = functionTests(scope, epic, c, cases, fileId, phase);
         TrackerContext ctx = context.load(scope);
         Set<Long> ids = new HashSet<>();
         fns.forEach(f -> ids.add(f.fileId()));
-        List<FunctionOption> linked = functions(scope, epic).stream().filter(o -> o.fileId() != null && ids.contains(o.fileId())).toList();
+        List<FunctionOption> linked = linkedOptions(scope, epic).stream().filter(o -> o.fileId() != null && ids.contains(o.fileId())).toList();
         return new TestBurndownView(TestPlan.burndown(fns, ctx.today, ctx.cal::visible), linked);
     }
 
@@ -532,8 +564,16 @@ public class TestingService {
                 .orElseThrow(() -> new NotFound("Test case file " + fileId + " is not in the anken", "id"));
     }
 
-    private List<FileInfo> fileInfos(String epic) {
-        return repo.files(epic).stream().map(f -> new FileInfo(f.id(), f.name(), f.taskName(), f.functionName())).toList();
+    private List<FileInfo> fileInfos(AnkenScope scope, String epic) {
+        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
+        return repo.files(epic).stream().map(f -> new FileInfo(f.id(), f.name(), f.taskName(), f.functionName(), phaseOf(lines, f))).toList();
+    }
+
+    /** The phase of the function a file is linked to; null when it is not linked, or its function left the Detail plan. */
+    private static @Nullable String phaseOf(Map<List<String>, List<MatrixLine>> lines, TestFile f) {
+        if (f.taskName() == null) return null;
+        List<MatrixLine> fn = lines.get(List.of(f.taskName(), f.functionName()));
+        return fn == null || fn.isEmpty() || blank(fn.get(0).phase()) ? null : fn.get(0).phase();
     }
 
     /** Cases with any cell different between the upload and the file (result, date, PIC, scope, ticket, note…), rows added or gone included. */
@@ -566,12 +606,13 @@ public class TestingService {
 
     /** The linked files (or one) as the burndown needs them: In Scope cases, plan per day, worked per Test Date. */
     private List<FunctionTests> functionTests(AnkenScope scope, String epic, TestingConfig c, Map<Long, List<TestCase>> cases,
-                                              @Nullable Long only) {
-        List<TestFile> linked = repo.files(epic).stream().filter(f -> f.taskName() != null && (only == null || f.id() == only)).toList();
+                                              @Nullable Long only, @Nullable String phase) {
+        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
+        List<TestFile> linked = repo.files(epic).stream().filter(f -> f.taskName() != null && (only == null || f.id() == only)
+                && (blank(phase) || phase.equals(phaseOf(lines, f)))).toList();
         if (linked.isEmpty()) {
             return List.of();
         }
-        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
         List<FunctionTests> out = new ArrayList<>();
         for (TestFile f : linked) {
             List<MatrixLine> fn = lines.getOrDefault(List.of(f.taskName(), f.functionName()), List.of());

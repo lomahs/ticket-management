@@ -4068,6 +4068,13 @@
             "type" : "integer",
             "format" : "int64"
           }
+        }, {
+          "in" : "query",
+          "name" : "phase",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -7187,11 +7194,14 @@
           "name" : {
             "type" : "string"
           },
+          "phase" : {
+            "type" : [ "string", "null" ]
+          },
           "task" : {
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "function", "id", "name", "task" ]
+        "required" : [ "function", "id", "name", "phase", "task" ]
       },
       "FileRow" : {
         "type" : "object",
@@ -7224,8 +7234,18 @@
           "name" : {
             "type" : "string"
           },
+          "phase" : {
+            "type" : [ "string", "null" ]
+          },
           "state" : {
             "type" : "string"
+          },
+          "suggestion" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Suggestion"
+            }, {
+              "type" : "null"
+            } ]
           },
           "task" : {
             "type" : [ "string", "null" ]
@@ -7237,7 +7257,7 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "blocks", "cases", "changed", "error", "function", "has_tool_data", "id", "name", "state", "task", "uploaded_at", "uploaded_by" ]
+        "required" : [ "blocks", "cases", "changed", "error", "function", "has_tool_data", "id", "name", "phase", "state", "suggestion", "task", "uploaded_at", "uploaded_by" ]
       },
       "FilesIn" : {
         "type" : "object",
@@ -10034,6 +10054,18 @@
         },
         "required" : [ "default_id", "types" ]
       },
+      "Suggestion" : {
+        "type" : "object",
+        "properties" : {
+          "function" : {
+            "type" : "string"
+          },
+          "task" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "function", "task" ]
+      },
       "SummaryRow" : {
         "type" : "object",
         "properties" : {
@@ -10073,6 +10105,12 @@
               "$ref" : "#/components/schemas/FileInfo"
             }
           },
+          "phases" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
           "rows" : {
             "type" : "array",
             "items" : {
@@ -10092,7 +10130,7 @@
             }
           }
         },
-        "required" : [ "files", "rows", "scopes", "statuses" ]
+        "required" : [ "files", "phases", "rows", "scopes", "statuses" ]
       },
       "SyncIn" : {
         "type" : "object",

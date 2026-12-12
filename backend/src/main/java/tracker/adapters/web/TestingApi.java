@@ -157,11 +157,12 @@ public class TestingApi {
         return testing.daily(scope(viewer, epic), epic);
     }
 
-    /** @param file one linked file; none: every linked file */
+    /** @param file one linked file; none: every linked file; @param phase only the files of that phase */
     @Requires(feature = Feature.TESTING, level = Level.READ)
     @GetMapping("/{epic}/burndown")
-    public TestBurndownView burndown(@PathVariable String epic, @RequestParam(required = false) @Nullable Long file, Viewer viewer) {
-        return testing.burndown(scope(viewer, epic), epic, file);
+    public TestBurndownView burndown(@PathVariable String epic, @RequestParam(required = false) @Nullable Long file,
+                                     @RequestParam(required = false) @Nullable String phase, Viewer viewer) {
+        return testing.burndown(scope(viewer, epic), epic, file, phase);
     }
 
     /** @param status the statuses wanted; none: every case */

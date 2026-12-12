@@ -21,6 +21,11 @@ import org.springframework.test.annotation.DirtiesContext;
 
 import tracker.DemoTest;
 import tracker.application.AppError.Invalid;
+import tracker.application.ports.EstimationRepository;
+import tracker.application.service.EstimationService;
+import tracker.application.service.TicketService;
+import tracker.application.service.TicketService.NewTicket;
+import tracker.application.settings.SettingsStore;
 import tracker.application.ports.TestWorkbooks;
 import tracker.application.service.DetailPlanService;
 import tracker.application.service.DetailPlanService.DayHours;
@@ -45,6 +50,10 @@ class TestingServiceTest {
     @Autowired TestingService testing;
     @Autowired DetailPlanService details;
     @Autowired TestWorkbooks workbooks;
+    @Autowired TicketService tickets;
+    @Autowired EstimationService estimation;
+    @Autowired EstimationRepository estimationRows;
+    @Autowired SettingsStore store;
 
     @TempDir
     Path dir;
@@ -210,7 +219,81 @@ class TestingServiceTest {
         assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::name).containsExactly("TC_A.xlsx");
     }
 
+    /**
+     * Phases ITA and ITB on the anken, as a test plan has them: Login under ITA Create test case, Login and Pay under ITA
+     * Execute, Login under ITB Execute, each with Create hours planned on 2026-10-12 and 13.
+     */
+    void testPhases() {
+        if (!estimationRows.findByEpic(EPIC).isEmpty()) return;
+        DetailPlanningTest.declareItaAndItb(store, EPIC);
+        String create = task("ITA Create test case");
+        String ita = task("ITA Execute");
+        String itb = task("ITB Execute");
+        estimation.save(DetailPlanningTest.ALL, EPIC, List.of(DetailPlanningTest.row(0, 0, "Login", 3, 24).withTask(create),
+                DetailPlanningTest.row(0, 1, "Login", 3, 24).withTask(ita), DetailPlanningTest.row(0, 2, "Pay", 3, 16).withTask(ita),
+                DetailPlanningTest.row(0, 3, "Login", 3, 24).withTask(itb)));
+        List<DetailPlanService.CellIn> cells = new ArrayList<>();
+        estimationRows.findByEpic(EPIC).forEach(r -> {
+            cells.add(new DetailPlanService.CellIn(r.id() + ":create", "2026-10-12", 8));
+            cells.add(new DetailPlanService.CellIn(r.id() + ":create", "2026-10-13", 8));
+        });
+        details.saveCells(DetailPlanningTest.ALL, EPIC, cells);
+    }
+
+    String task(String name) {
+        return tickets.applyBatch(DetailPlanningTest.ADMIN, DetailPlanningTest.ALL, EPIC, List.of(),
+                List.of(new NewTicket("t", false, null, null, "[PAY] " + name, "an", null, null, null, null, List.of()))).created().get("t");
+    }
+
+    @Test
+    void onlyTheFunctionsOfAnExecuteTaskCanBeLinked() {
+        testPhases();
+        assertThat(testing.functions(SCOPE, EPIC)).extracting(FunctionOption::task, FunctionOption::function, FunctionOption::phase)
+                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple("ITA Execute", "Login", "ITA"),
+                        org.assertj.core.groups.Tuple.tuple("ITA Execute", "Pay", "ITA"),
+                        org.assertj.core.groups.Tuple.tuple("ITB Execute", "Login", "ITB"));
+        long a = uploaded("TC_A.xlsx", 2, 0);
+        assertThatThrownBy(() -> testing.link(SCOPE, EPIC, a, "ITA Create test case", "Login")).isInstanceOf(Invalid.class)
+                .hasMessageContaining("Execute");
+    }
+
+    @Test
+    void aFileHasThePhaseOfItsLinkAndANameSuggestion() {
+        testPhases();
+        long ita = uploaded("ITA-Execute_Login.xlsx", 2, 0);
+        long itb = uploaded("ITB-Execute_Login.xlsx", 2, 0);
+        uploaded("TC_Other.xlsx", 2, 0);
+        assertThat(rowOf("ITA-Execute_Login.xlsx")).extracting(FileRow::phase, FileRow::suggestion)
+                .containsExactly(null, new TestingService.Suggestion("ITA Execute", "Login"));
+        assertThat(rowOf("TC_Other.xlsx").suggestion()).isNull();
+        assertThat(testing.summary(SCOPE, EPIC).phases()).isEmpty();
+
+        testing.link(SCOPE, EPIC, ita, "ITA Execute", "Login");
+        assertThat(rowOf("ITA-Execute_Login.xlsx")).extracting(FileRow::phase, FileRow::suggestion).containsExactly("ITA", null);
+        assertThat(rowOf("ITB-Execute_Login.xlsx").suggestion()).isEqualTo(new TestingService.Suggestion("ITB Execute", "Login"));
+        assertThat(testing.summary(SCOPE, EPIC).phases()).containsExactly("ITA");
+        testing.link(SCOPE, EPIC, itb, "ITB Execute", "Login");
+        assertThat(testing.summary(SCOPE, EPIC).phases()).containsExactly("ITA", "ITB");
+        assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::name, TestingService.FileInfo::phase)
+                .contains(org.assertj.core.groups.Tuple.tuple("ITB-Execute_Login.xlsx", "ITB"),
+                        org.assertj.core.groups.Tuple.tuple("TC_Other.xlsx", null));
+    }
+
+    @Test
+    void theBurndownOfOnePhaseCountsOnlyItsFiles() {
+        testPhases();
+        long ita = uploaded("ITA-Execute_Login.xlsx", 10, 0);
+        long itb = uploaded("ITB-Execute_Login.xlsx", 6, 0);
+        testing.link(SCOPE, EPIC, ita, "ITA Execute", "Login");
+        testing.link(SCOPE, EPIC, itb, "ITB Execute", "Login");
+        assertThat(testing.burndown(SCOPE, EPIC, null, null).chart().total()).isEqualTo(16);
+        var one = testing.burndown(SCOPE, EPIC, null, "ITA");
+        assertThat(one.chart().total()).isEqualTo(10);
+        assertThat(one.linked()).extracting(FunctionOption::fileId).containsExactly(ita);
+    }
+
     FunctionOption plannedFunction() {
+        testPhases();
         return testing.functions(SCOPE, EPIC).stream().filter(f -> f.createPlanEstimateH() > 0 && createHours(f) > 0).findFirst()
                 .orElseThrow();
     }
@@ -257,7 +340,7 @@ class TestingServiceTest {
         FunctionOption f = plannedFunction();
         testing.link(SCOPE, EPIC, a, f.task(), f.function());
 
-        var view = testing.burndown(SCOPE, EPIC, null);
+        var view = testing.burndown(SCOPE, EPIC, null, null);
         assertThat(view.chart().total()).isEqualTo(10);
         double expected = Math.max(0, 10 - 10 / f.createPlanEstimateH() * createHours(f));
         var days = view.chart().days();
@@ -271,7 +354,7 @@ class TestingServiceTest {
     @Test
     void unlinkedFilesAreNotOnTheBurndown() {
         uploaded("TC_A.xlsx", 10, 3);
-        var view = testing.burndown(SCOPE, EPIC, null);
+        var view = testing.burndown(SCOPE, EPIC, null, null);
         assertThat(view.chart().total()).isZero();
         assertThat(view.chart().days()).isEmpty();
         assertThat(testing.summary(SCOPE, EPIC).rows()).isNotEmpty();
