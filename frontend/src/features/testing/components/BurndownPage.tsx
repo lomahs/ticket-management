@@ -73,7 +73,7 @@ function View({ b, today }: { b: Schemas['Burndown']; today: string }) {
         <div role="note" className="card" style={{ padding: '10px 14px', display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13 }}>
           <Icon name="triangle-alert" size={14} color="var(--hl-amber-fg)" style={{ marginTop: 2, flex: 'none' }} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <span className="heading" style={{ fontWeight: 600 }}>Linked without a Create plan: no plan line for these, their cases still count in the actual</span>
+            <span className="heading" style={{ fontWeight: 600 }}>Linked without a Create plan: left out of the burndown until their Create step has a Plan Estimation and planned days</span>
             <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               {b.without_plan.map((w) => {
                 const [t, fn] = w.split(' › ');
@@ -84,7 +84,7 @@ function View({ b, today }: { b: Schemas['Burndown']; today: string }) {
         </div>
       )}
       <div role="group" aria-label="Totals" className="tc-kpis">
-        {kpi('In scope', String(b.total), 'cases of the linked files')}
+        {kpi('In scope', String(b.total), 'cases of the planned functions')}
         {kpi('Worked', n2(b.total - lastActual), 'left the remaining pile')}
         {kpi('Remaining', n2(lastActual), 'not yet tested or pending')}
         {kpi('Plan remaining', n2(planToday), `by plan, end of ${dm(today)}`)}
