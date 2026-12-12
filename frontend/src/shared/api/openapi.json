@@ -4074,7 +4074,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/BurndownView"
+                  "$ref" : "#/components/schemas/TestBurndownView"
                 }
               }
             },
@@ -4178,7 +4178,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/DailyView"
+                  "$ref" : "#/components/schemas/TestDailyView"
                 }
               }
             },
@@ -5560,6 +5560,18 @@
         },
         "required" : [ "date", "rows", "today" ]
       },
+      "BurndownOption" : {
+        "type" : "object",
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "key", "label" ]
+      },
       "BurndownTicket" : {
         "type" : "object",
         "properties" : {
@@ -5611,17 +5623,57 @@
       "BurndownView" : {
         "type" : "object",
         "properties" : {
-          "chart" : {
-            "$ref" : "#/components/schemas/Burndown"
-          },
-          "linked" : {
+          "ankens" : {
             "type" : "array",
             "items" : {
-              "$ref" : "#/components/schemas/FunctionOption"
+              "$ref" : "#/components/schemas/BurndownOption"
             }
+          },
+          "burndown" : {
+            "$ref" : "#/components/schemas/BurndownChart"
+          },
+          "epic_key" : {
+            "type" : [ "string", "null" ]
+          },
+          "member" : {
+            "type" : [ "string", "null" ]
+          },
+          "members" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "phase" : {
+            "type" : [ "string", "null" ]
+          },
+          "phases" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "subtasks" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "task" : {
+            "type" : [ "string", "null" ]
+          },
+          "tasks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/BurndownOption"
+            }
+          },
+          "title" : {
+            "type" : "string"
+          },
+          "today" : {
+            "type" : "string"
           }
         },
-        "required" : [ "chart", "linked" ]
+        "required" : [ "ankens", "burndown", "epic_key", "member", "members", "phase", "phases", "subtasks", "task", "tasks", "title", "today" ]
       },
       "CalendarCell" : {
         "type" : "object",
@@ -6098,6 +6150,36 @@
           }
         },
         "required" : [ "actual_remain_h", "diff_h", "pct", "plan_remain_h" ]
+      },
+      "DailyRow" : {
+        "type" : "object",
+        "properties" : {
+          "counts" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          },
+          "date" : {
+            "type" : "string"
+          },
+          "device" : {
+            "type" : "string"
+          },
+          "executed" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "file_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "pic" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "counts", "date", "device", "executed", "file_id", "pic" ]
       },
       "DailyStep" : {
         "type" : "object",
@@ -9077,6 +9159,23 @@
         },
         "required" : [ "card", "color_step" ]
       },
+      "PlanCell" : {
+        "type" : "object",
+        "properties" : {
+          "cases" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "date" : {
+            "type" : "string"
+          },
+          "file_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "cases", "date", "file_id" ]
+      },
       "PlanChangeIn" : {
         "type" : "object",
         "properties" : {
@@ -10270,6 +10369,39 @@
           }
         },
         "required" : [ "anken_prefix", "task_rule", "tasks" ]
+      },
+      "TestBurndownView" : {
+        "type" : "object",
+        "properties" : {
+          "chart" : {
+            "$ref" : "#/components/schemas/Burndown"
+          },
+          "linked" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FunctionOption"
+            }
+          }
+        },
+        "required" : [ "chart", "linked" ]
+      },
+      "TestDailyView" : {
+        "type" : "object",
+        "properties" : {
+          "plan" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PlanCell"
+            }
+          },
+          "rows" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DailyRow"
+            }
+          }
+        },
+        "required" : [ "plan", "rows" ]
       },
       "Thresholds" : {
         "type" : "object",

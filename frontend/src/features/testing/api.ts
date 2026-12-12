@@ -1,0 +1,95 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { http, unwrap } from '../../shared/api/client';
+import type { Schemas } from '../../shared/api/types';
+
+/** Every query of one anken's test cases starts with this key: a write refreshes them all. */
+const key = (epic: string, ...rest: unknown[]) => ['testing', epic, ...rest] as const;
+const path = (epic: string) => ({ params: { path: { epic } } });
+
+/** The four settings, each the stored JSON text (or the default). */
+export const testingConfigQuery = {
+  queryKey: ['testing-config'] as const,
+  queryFn: () => unwrap(http.GET('/api/v1/testing/config')) as Promise<Record<string, string>>,
+  staleTime: 60_000,
+};
+
+export const sourceQuery = (epic: string) => ({
+  queryKey: key(epic, 'source'),
+  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/source', path(epic))),
+});
+
+export const functionsQuery = (epic: string) => ({
+  queryKey: key(epic, 'functions'),
+  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/functions', path(epic))),
+});
+
+export const summaryQuery = (epic: string) => ({
+  queryKey: key(epic, 'summary'),
+  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/summary', path(epic))),
+});
+
+export const dailyQuery = (epic: string) => ({
+  queryKey: key(epic, 'daily'),
+  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/daily', path(epic))),
+});
+
+export const burndownQuery = (epic: string, file?: number) => ({
+  queryKey: key(epic, 'burndown', file ?? null),
+  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/burndown', { params: { path: { epic }, query: file ? { file } : {} } })),
+});
+
+export const casesQuery = (epic: string, statuses: string[]) => ({
+  queryKey: key(epic, 'cases', statuses),
+  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/cases', { params: { path: { epic }, query: statuses.length ? { status: statuses } : {} } })),
+});
+
+/** A write of the anken's test cases: the answer is the new Tool view, and every Testing query of the anken is read again. */
+function useTestingWrite<A>(epic: string, fn: (args: A) => Promise<Schemas['SourceView']>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: (view) => {
+      qc.setQueryData(key(epic, 'source'), view);
+      return qc.invalidateQueries({ queryKey: key(epic) });
+    },
+  });
+}
+
+export const useSetFolder = (epic: string) =>
+  useTestingWrite(epic, (folder: string) => unwrap(http.PUT('/api/v1/testing/{epic}/source', { ...path(epic), body: { path: folder } })));
+
+/** Opens the machine's folder dialog; null when it was closed. */
+export const useBrowse = () =>
+  useMutation({ mutationFn: (initial: string | null) => unwrap(http.POST('/api/v1/testing/browse', { body: { path: initial } })) });
+
+export const useLoad = (epic: string) =>
+  useTestingWrite(epic, () => unwrap(http.POST('/api/v1/testing/{epic}/load', path(epic))));
+
+/** Create TOOL_DATA where a file has none, check it where it has; `apply` writes it. */
+export const useToolData = (epic: string) =>
+  useMutation({ mutationFn: (b: { files: string[]; apply: boolean }) => unwrap(http.POST('/api/v1/testing/{epic}/tool-data', { ...path(epic), body: b })) });
+
+/** Clears the results of the files, keeping the results of the `keep` status keys; `apply` writes it. */
+export const useClear = (epic: string) =>
+  useMutation({ mutationFn: (b: { files: string[]; keep: string[]; apply: boolean }) => unwrap(http.POST('/api/v1/testing/{epic}/clear', { ...path(epic), body: b })) });
+
+/** Sends the loaded results to the server; no names: every loaded file with TOOL_DATA. */
+export const useUpload = (epic: string) =>
+  useTestingWrite(epic, (files: string[]) => unwrap(http.POST('/api/v1/testing/{epic}/upload', { ...path(epic), body: { files } })));
+
+export const useRemoveFile = (epic: string) =>
+  useTestingWrite(epic, (id: number) => unwrap(http.DELETE('/api/v1/testing/{epic}/files/{id}', { params: { path: { epic, id } } })));
+
+/** Links a file to a function of the Detail plan; nulls unlink it. */
+export const useLinkFunction = (epic: string) =>
+  useTestingWrite(epic, ({ id, task, fn }: { id: number; task: string | null; fn: string | null }) =>
+    unwrap(http.PUT('/api/v1/testing/{epic}/files/{id}/function', { params: { path: { epic, id } }, body: { task, function: fn } })));
+
+export function useSaveConfig() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, json }: { name: string; json: unknown }) =>
+      unwrap(http.PUT('/api/v1/testing/config/{name}', { params: { path: { name } }, body: json as Schemas['JsonNode'] })),
+    onSuccess: () => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'testing' || q.queryKey[0] === 'testing-config' }),
+  });
+}

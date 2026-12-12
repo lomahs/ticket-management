@@ -2287,6 +2287,10 @@ export interface components {
             rows: components["schemas"]["BurndownTicket"][];
             today: string;
         };
+        BurndownOption: {
+            key: string;
+            label: string;
+        };
         BurndownTicket: {
             /** Format: double */
             actual_remaining_h: number | null;
@@ -2308,8 +2312,19 @@ export interface components {
             task_key: string;
         };
         BurndownView: {
-            chart: components["schemas"]["Burndown"];
-            linked: components["schemas"]["FunctionOption"][];
+            ankens: components["schemas"]["BurndownOption"][];
+            burndown: components["schemas"]["BurndownChart"];
+            epic_key: string | null;
+            member: string | null;
+            members: string[];
+            phase: string | null;
+            phases: string[];
+            /** Format: int32 */
+            subtasks: number;
+            task: string | null;
+            tasks: components["schemas"]["BurndownOption"][];
+            title: string;
+            today: string;
         };
         CalendarCell: {
             date: string;
@@ -2463,6 +2478,18 @@ export interface components {
             pct: number;
             /** Format: double */
             plan_remain_h: number;
+        };
+        DailyRow: {
+            counts: {
+                [key: string]: number;
+            };
+            date: string;
+            device: string;
+            /** Format: int32 */
+            executed: number;
+            /** Format: int64 */
+            file_id: number;
+            pic: string;
         };
         DailyStep: {
             assignee_id: string | null;
@@ -3459,6 +3486,13 @@ export interface components {
             card: components["schemas"]["TaskCard"];
             color_step: string;
         };
+        PlanCell: {
+            /** Format: double */
+            cases: number;
+            date: string;
+            /** Format: int64 */
+            file_id: number;
+        };
         PlanChangeIn: {
             key: string;
             member_id: string;
@@ -3862,6 +3896,14 @@ export interface components {
             anken_prefix: string;
             task_rule: string;
             tasks: components["schemas"]["TemplateTask"][];
+        };
+        TestBurndownView: {
+            chart: components["schemas"]["Burndown"];
+            linked: components["schemas"]["FunctionOption"][];
+        };
+        TestDailyView: {
+            plan: components["schemas"]["PlanCell"][];
+            rows: components["schemas"]["DailyRow"][];
         };
         Thresholds: {
             /** Format: double */
@@ -7196,7 +7238,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BurndownView"];
+                    "application/json": components["schemas"]["TestBurndownView"];
                 };
             };
         };
@@ -7268,7 +7310,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DailyView"];
+                    "application/json": components["schemas"]["TestDailyView"];
                 };
             };
         };

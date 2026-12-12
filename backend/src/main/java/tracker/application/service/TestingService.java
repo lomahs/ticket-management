@@ -129,11 +129,11 @@ public class TestingService {
     public record PlanCell(long fileId, String date, double cases) {
     }
 
-    public record DailyView(List<DailyRow> rows, List<PlanCell> plan) {
+    public record TestDailyView(List<DailyRow> rows, List<PlanCell> plan) {
     }
 
     /** @param linked the linked functions the chart is drawn for */
-    public record BurndownView(Burndown chart, List<FunctionOption> linked) {
+    public record TestBurndownView(Burndown chart, List<FunctionOption> linked) {
     }
 
     /** @param status the case's status by the config now; @param scopeGroup its scope group; @param family its device family */
@@ -358,18 +358,18 @@ public class TestingService {
     }
 
     /** Executed cases per file, device, day and PIC, with each linked file's plan of the day (R19). */
-    public DailyView daily(AnkenScope scope, String epic) {
+    public TestDailyView daily(AnkenScope scope, String epic) {
         TestingConfig c = config(repo.configs());
         Map<Long, List<TestCase>> cases = repo.cases(epic);
         List<PlanCell> plan = new ArrayList<>();
         for (FunctionTests f : functionTests(scope, epic, c, cases, null)) {
             f.planPerDay().forEach((d, n) -> plan.add(new PlanCell(f.fileId(), d, n)));
         }
-        return new DailyView(TestFigures.daily(cases, c), plan);
+        return new TestDailyView(TestFigures.daily(cases, c), plan);
     }
 
     /** The burndown in cases of every linked file, or of one (R14–R17). */
-    public BurndownView burndown(AnkenScope scope, String epic, @Nullable Long fileId) {
+    public TestBurndownView burndown(AnkenScope scope, String epic, @Nullable Long fileId) {
         TestingConfig c = config(repo.configs());
         Map<Long, List<TestCase>> cases = repo.cases(epic);
         List<FunctionTests> fns = functionTests(scope, epic, c, cases, fileId);
@@ -377,7 +377,7 @@ public class TestingService {
         Set<Long> ids = new HashSet<>();
         fns.forEach(f -> ids.add(f.fileId()));
         List<FunctionOption> linked = functions(scope, epic).stream().filter(o -> o.fileId() != null && ids.contains(o.fileId())).toList();
-        return new BurndownView(TestPlan.burndown(fns, ctx.today, ctx.cal::visible), linked);
+        return new TestBurndownView(TestPlan.burndown(fns, ctx.today, ctx.cal::visible), linked);
     }
 
     /** The cases whose status is one of {@code statuses} (all when none is given), classified by the config now. */

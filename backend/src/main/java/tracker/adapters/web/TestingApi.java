@@ -21,10 +21,10 @@ import tracker.adapters.web.auth.Open.Rule;
 import tracker.adapters.web.auth.Requires;
 import tracker.application.service.ScopeService;
 import tracker.application.service.TestingService;
-import tracker.application.service.TestingService.BurndownView;
+import tracker.application.service.TestingService.TestBurndownView;
 import tracker.application.service.TestingService.CaseRow;
 import tracker.application.service.TestingService.ClearResult;
-import tracker.application.service.TestingService.DailyView;
+import tracker.application.service.TestingService.TestDailyView;
 import tracker.application.service.TestingService.FunctionOption;
 import tracker.application.service.TestingService.SourceView;
 import tracker.application.service.TestingService.SummaryView;
@@ -153,14 +153,14 @@ public class TestingApi {
 
     @Requires(feature = Feature.TESTING, level = Level.READ)
     @GetMapping("/{epic}/daily")
-    public DailyView daily(@PathVariable String epic, Viewer viewer) {
+    public TestDailyView daily(@PathVariable String epic, Viewer viewer) {
         return testing.daily(scope(viewer, epic), epic);
     }
 
     /** @param file one linked file; none: every linked file */
     @Requires(feature = Feature.TESTING, level = Level.READ)
     @GetMapping("/{epic}/burndown")
-    public BurndownView burndown(@PathVariable String epic, @RequestParam(required = false) @Nullable Long file, Viewer viewer) {
+    public TestBurndownView burndown(@PathVariable String epic, @RequestParam(required = false) @Nullable Long file, Viewer viewer) {
         return testing.burndown(scope(viewer, epic), epic, file);
     }
 

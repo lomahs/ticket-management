@@ -13,7 +13,7 @@ import { RequestsSection } from './RequestsSection';
 
 const FEATURES: [Feature, string][] = [
   ['my_work', 'My Work'], ['overview', 'Overview'], ['matrix', 'Matrix'], ['ticket', 'Ticket'], ['planning', 'Planning'],
-  ['effort', 'Effort'], ['qa', 'Q&A'], ['calendar', 'Calendar'], ['members', 'Members'],
+  ['effort', 'Effort'], ['testing', 'Testing'], ['qa', 'Q&A'], ['calendar', 'Calendar'], ['members', 'Members'],
 ];
 const LEVELS = [{ value: 'none', label: 'None' }, { value: 'read', label: 'Read' }, { value: 'write', label: 'Write' }];
 /** Editing a ticket writes to Jira, which only admins do: Write is shown but cannot be picked. */

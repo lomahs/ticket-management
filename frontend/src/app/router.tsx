@@ -14,6 +14,7 @@ import { myWorkSearch } from '../features/my-work/search';
 import { UsersPage } from '../features/users';
 import { detailSearch, planningSearch } from '../features/planning/search';
 import { isSettingsTab, settingsSearch } from '../features/settings/search';
+import { summarySearch, testBurndownSearch, testConfigSearch, testDailySearch, testDetailSearch } from '../features/testing/search';
 import { ApiError } from '../shared/api/errors';
 import { SelectMenus } from '../shared/ui/SelectMenus';
 import { can, meQuery, visibleAnkenQuery } from '../shared/api/queries';
@@ -25,6 +26,7 @@ import { AppShell, NotFound } from './AppShell';
 const calendarPages = () => import('../features/calendar');
 const effortPages = () => import('../features/effort');
 const matrixPages = () => import('../features/matrix');
+const testingPages = () => import('../features/testing');
 
 interface Ctx { queryClient: QueryClient }
 
@@ -198,6 +200,13 @@ const burndown = createRoute({
   component: lazyRouteComponent(effortPages, 'BurndownPage'),
 });
 
+const testing = createRoute({ getParentRoute: () => app, path: 'testing', ...needsAnken('testing'), validateSearch: summarySearch, component: lazyRouteComponent(testingPages, 'TestSummaryPage') });
+const testingBurndown = createRoute({ getParentRoute: () => app, path: 'testing/burndown', ...needsAnken('testing'), validateSearch: testBurndownSearch, component: lazyRouteComponent(testingPages, 'TestBurndownPage') });
+const testingDaily = createRoute({ getParentRoute: () => app, path: 'testing/daily', ...needsAnken('testing'), validateSearch: testDailySearch, component: lazyRouteComponent(testingPages, 'TestDailyPage') });
+const testingDetail = createRoute({ getParentRoute: () => app, path: 'testing/detail', ...needsAnken('testing'), validateSearch: testDetailSearch, component: lazyRouteComponent(testingPages, 'TestDetailPage') });
+const testingTool = createRoute({ getParentRoute: () => app, path: 'testing/tool', ...needsAnken('testing'), component: lazyRouteComponent(testingPages, 'TestToolPage') });
+const testingConfig = createRoute({ getParentRoute: () => app, path: 'testing/config', ...needsAnken('testing'), validateSearch: testConfigSearch, component: lazyRouteComponent(testingPages, 'TestConfigPage') });
+
 const calendar = createRoute({ getParentRoute: () => app, path: 'calendar', ...needsAnken('calendar'), validateSearch: calendarSearch, component: lazyRouteComponent(calendarPages, 'CalendarPage') });
 const newLeave = createRoute({ getParentRoute: () => calendar, path: 'leave/new', validateSearch: newLeaveSearch, component: lazyRouteComponent(calendarPages, 'LeaveDialogRoute') });
 const editLeave = createRoute({ getParentRoute: () => calendar, path: 'leave/$id', component: lazyRouteComponent(calendarPages, 'LeaveDialogRoute') });
@@ -239,6 +248,7 @@ const routeTree = root.addChildren([
   login, noAccess,
   app.addChildren([
   index, myWork, matrixEntry, ticketsEntry, tickets, overview, ankenDetail, ticketList, matrix, addFunction, phaseSettings, daily, ticketCheck, planning, planningSchedule, planningDetail, onboarding, onboardingNew, onboardingStep, effort, timesheet, analysis, burndown,
+  testing, testingBurndown, testingDaily, testingDetail, testingTool, testingConfig,
   calendar.addChildren([newLeave, editLeave, importLeave]), settings, settingsTab, adminUsers,
   ]),
 ]);

@@ -1,0 +1,152 @@
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import meBa from './fixtures/me-ba.json';
+import { detected, functions, source, testingConfig } from './fixtures/testing';
+import { renderApp, server } from './renderApp';
+
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+afterEach(() => { cleanup(); server.resetHandlers(); localStorage.clear(); });
+afterAll(() => server.close());
+
+const API = '*/api/v1/testing';
+const reader = { ...meBa, permissions: { ...meBa.permissions, testing: 'read' } };
+/** The requests the screen sent, as "METHOD path" plus the JSON body. */
+let sent: { call: string; body: unknown }[] = [];
+
+beforeEach(() => {
+  sent = [];
+  const log = async (request: Request) => {
+    const body = request.method === 'GET' || request.method === 'DELETE' ? undefined : await request.clone().json().catch(() => undefined);
+    sent.push({ call: `${request.method} ${new URL(request.url).pathname.replace('/api/v1/testing', '')}`, body });
+  };
+  server.use(
+    http.get(`${API}/config`, () => HttpResponse.json(testingConfig)),
+    http.get(`${API}/PAY-1100/source`, () => HttpResponse.json(source)),
+    http.get(`${API}/PAY-1100/functions`, () => HttpResponse.json(functions)),
+    http.put(`${API}/PAY-1100/source`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
+    http.post(`${API}/PAY-1100/load`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
+    http.post(`${API}/PAY-1100/upload`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
+    http.delete(`${API}/PAY-1100/files/:id`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
+    http.put(`${API}/PAY-1100/files/:id/function`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
+  );
+});
+
+const asReader = () => server.use(http.get('*/api/v1/me', () => HttpResponse.json(reader)));
+const row = async (name: string) => screen.findByRole('row', { name: new RegExp(name.replace('.', '\\.')) });
+
+describe('Testing › Tool', () => {
+  it('shows the Testing tab to readers and opens Summary', async () => {
+    asReader();
+    renderApp('/testing?anken=PAY-1100');
+    const tab = await screen.findByRole('link', { name: 'Testing' });
+    expect(tab.getAttribute('aria-current')).toBeTruthy();
+    const tabs = await screen.findByRole('tablist', { name: 'Testing' });
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Summary', 'Burndown', 'Daily', 'Detail', 'Tool', 'Config']);
+    expect(within(tabs).getByRole('tab', { name: 'Summary' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('loads the folder and uploads the selected files', async () => {
+    renderApp('/testing/tool?anken=PAY-1100');
+    const folder = await screen.findByRole('textbox', { name: 'Test case folder' });
+    expect((folder as HTMLInputElement).value).toBe('/data/PAY-1100');
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    await waitFor(() => expect(sent.map((s) => s.call)).toEqual(['POST /PAY-1100/load']));
+    expect(screen.getByRole('button', { name: 'Upload all results' })).toBeTruthy();
+    fireEvent.click(within(await row('TC_Sample_01.xlsx')).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }));
+    await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'POST /PAY-1100/upload', body: { files: ['TC_Sample_01.xlsx'] } }));
+  });
+
+  it('saves a changed folder before loading it', async () => {
+    renderApp('/testing/tool?anken=PAY-1100');
+    const folder = await screen.findByRole('textbox', { name: 'Test case folder' });
+    await waitFor(() => expect((folder as HTMLInputElement).value).toBe('/data/PAY-1100'));
+    fireEvent.change(folder, { target: { value: '/data/other' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Load' }));
+    await waitFor(() => expect(sent).toEqual([{ call: 'PUT /PAY-1100/source', body: { path: '/data/other' } }, { call: 'POST /PAY-1100/load', body: undefined }]));
+  });
+
+  it('previews Create TOOL_DATA and applies it', async () => {
+    const asked: unknown[] = [];
+    server.use(http.post(`${API}/PAY-1100/tool-data`, async ({ request }) => {
+      const body = await request.json() as { apply: boolean };
+      asked.push(body);
+      return HttpResponse.json([{ file: 'TC_Sample_03.xlsx', action: 'create', detected, diff: [], changes: true, error: null }]);
+    }));
+    renderApp('/testing/tool?anken=PAY-1100');
+    const r = await row('TC_Sample_03.xlsx');
+    expect(within(r).getByText('Missing')).toBeTruthy();
+    fireEvent.click(within(r).getByRole('button', { name: 'Actions for TC_Sample_03.xlsx' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Create TOOL_DATA' }));
+    const preview = await screen.findByRole('region', { name: 'Create TOOL_DATA · TC_Sample_03.xlsx' });
+    expect(asked).toEqual([{ files: ['TC_Sample_03.xlsx'], apply: false }]);
+    expect(within(preview).getByText('Login')).toBeTruthy();
+    expect(within(preview).getByText('iPhone')).toBeTruthy();
+    expect(within(preview).getByText('3–42')).toBeTruthy();
+    fireEvent.click(within(preview).getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(asked).toEqual([{ files: ['TC_Sample_03.xlsx'], apply: false }, { files: ['TC_Sample_03.xlsx'], apply: true }]));
+    await waitFor(() => expect(sent.map((s) => s.call)).toContain('POST /PAY-1100/load'));
+    await waitFor(() => expect(screen.queryByRole('region', { name: /Create TOOL_DATA/ })).toBeNull());
+  });
+
+  it('previews Clear results keeping Cancel by default', async () => {
+    const asked: unknown[] = [];
+    server.use(http.post(`${API}/PAY-1100/clear`, async ({ request }) => {
+      asked.push(await request.json());
+      return HttpResponse.json([{ file: 'TC_Sample_01.xlsx', blocks: [{ sheet: 'Login', device: 'iPhone', rows: 30 }], rows: 30, error: null }]);
+    }));
+    renderApp('/testing/tool?anken=PAY-1100');
+    fireEvent.click(within(await row('TC_Sample_01.xlsx')).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear results…' }));
+    const keep = await screen.findByRole('group', { name: 'Keep these results' });
+    expect((within(keep).getByRole('checkbox', { name: 'Cancel (対象外)' }) as HTMLInputElement).checked).toBe(true);
+    expect((within(keep).getByRole('checkbox', { name: 'OK' }) as HTMLInputElement).checked).toBe(false);
+    fireEvent.click(within(keep).getByRole('checkbox', { name: 'Pending (保留)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    const preview = await screen.findByRole('region', { name: 'Clear results' });
+    expect(asked).toEqual([{ files: ['TC_Sample_01.xlsx'], keep: ['Pending', 'Cancel'], apply: false }]);
+    expect(within(preview).getByText('30 rows')).toBeTruthy();
+    fireEvent.click(within(preview).getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(asked.at(-1)).toEqual({ files: ['TC_Sample_01.xlsx'], keep: ['Pending', 'Cancel'], apply: true }));
+    expect(JSON.parse(localStorage.getItem('tt.testing.keep') ?? '[]')).toEqual(['Pending', 'Cancel']);
+  });
+
+  it('links a file to a function and disables it for the others', async () => {
+    renderApp('/testing/tool?anken=PAY-1100');
+    const picker = within(await row('TC_Sample_04.xlsx')).getByRole('combobox', { name: 'Function of TC_Sample_04.xlsx' }) as HTMLSelectElement;
+    const login = [...picker.options].find((o) => o.text.endsWith('Login'));
+    expect(login?.disabled).toBe(true);
+    const checkout = [...picker.options].find((o) => o.text.endsWith('Checkout'));
+    fireEvent.change(picker, { target: { value: checkout?.value } });
+    await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'PUT /PAY-1100/files/8/function', body: { task: '[BookUI][LocalTask] ITA Create test case', function: 'Checkout' } }));
+    // a file that is not on the server yet cannot be linked
+    expect((within(await row('TC_Sample_01.xlsx')).getByRole('combobox', { name: 'Function of TC_Sample_01.xlsx' }) as HTMLSelectElement).disabled).toBe(true);
+  });
+
+  it('marks a file not in the folder and removes it', async () => {
+    renderApp('/testing/tool?anken=PAY-1100');
+    const r = await row('Old.xlsx');
+    expect(within(r).getByText('Not in folder')).toBeTruthy();
+    fireEvent.click(within(r).getByRole('button', { name: 'Actions for Old.xlsx' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove Old.xlsx' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(sent.at(-1)?.call).toBe('DELETE /PAY-1100/files/9'));
+    // a file still in the folder offers no Remove
+    fireEvent.click(within(await row('TC_Sample_04.xlsx')).getByRole('button', { name: 'Actions for TC_Sample_04.xlsx' }));
+    expect(screen.queryByRole('menuitem', { name: 'Remove' })).toBeNull();
+  });
+
+  it('is read-only without testing write', async () => {
+    asReader();
+    renderApp('/testing/tool?anken=PAY-1100');
+    const r = await row('TC_Sample_02.xlsx');
+    expect(within(r).getByText(/ITA Create test case › Login/)).toBeTruthy();
+    expect(within(r).queryByRole('combobox')).toBeNull();
+    expect(within(r).queryByRole('checkbox')).toBeNull();
+    expect(within(r).queryByRole('button', { name: /Actions for/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Load' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Upload/ })).toBeNull();
+  });
+});

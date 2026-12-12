@@ -8,7 +8,7 @@ const withPerm = (perm: Me['permissions']): Me => ({ ...admin, admin: false, per
 
 describe('nav lists', () => {
   it('lists the tabs in the spec order', () => {
-    expect(visibleTabs(admin).map((n) => n.label)).toEqual(['Overview', 'Daily', 'Function matrix', 'Tickets', 'Ticket check', 'Planning', 'Effort']);
+    expect(visibleTabs(admin).map((n) => n.label)).toEqual(['Overview', 'Daily', 'Function matrix', 'Tickets', 'Ticket check', 'Planning', 'Effort', 'Testing']);
   });
 
   it('keeps My Work and Calendar out of the tabs', () => {

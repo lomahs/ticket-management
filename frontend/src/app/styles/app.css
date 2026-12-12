@@ -800,3 +800,36 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 .pm-daytip-r > b { flex: none; }
 .pm-daytip-load { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--text-heading); }
 .pm-daytip-load.over { color: var(--hl-amber-fg); }
+
+/* Testing (tc-): the Tool screen's files table, its inline panels and chips */
+.tc-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--border-subtle); }
+.tc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tc-table th {
+  padding: 8px 12px; background: var(--surface-hover); font-size: 11px; font-weight: 600; color: var(--text-muted);
+  text-align: left; white-space: nowrap;
+}
+.tc-table td { padding: 8px 12px; border-top: 1px solid var(--border-subtle); vertical-align: middle; }
+.tc-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.tc-table input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--control-checked); }
+.tc-mini { font-size: 12px; border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; border-collapse: separate; border-spacing: 0; }
+.tc-mini th, .tc-mini td { padding: 5px 10px; }
+.tc-preview-row > td { padding: 0 12px 12px; border-top: 0; }
+.tc-panel {
+  display: flex; flex-direction: column; gap: 10px; margin: 12px 16px; padding: 12px 14px; border: 1px solid var(--border-strong);
+  border-radius: 12px; background: var(--surface-card);
+}
+.tc-preview-row .tc-panel { margin: 0; }
+.tc-keep { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; border: 0; }
+.tc-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-body); cursor: pointer; }
+.tc-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--control-checked); }
+.tc-chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: var(--radius-pill);
+  font: 600 11.5px/1 var(--font-text); white-space: nowrap;
+}
+.tc-select {
+  width: 100%; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 8px;
+  background: var(--surface-card); color: var(--text-body); font: 13px/1 var(--font-text); text-overflow: ellipsis;
+}
+.tc-select:disabled { color: var(--text-disabled); background: var(--color-primary-a04); cursor: not-allowed; }
+.tc-error { display: flex; align-items: center; gap: 6px; color: var(--hl-red-fg); font-size: 12px; font-weight: 600; }
+.tc-diff { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
