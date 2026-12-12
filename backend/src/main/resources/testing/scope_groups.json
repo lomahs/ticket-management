@@ -1,0 +1,30 @@
+{
+  "fallback": {
+    "key": "Other",
+    "label": "Other"
+  },
+  "groups": [
+    {
+      "key": "FPT",
+      "label": "FPT",
+      "match": [
+        "FPT"
+      ]
+    },
+    {
+      "key": "JM",
+      "label": "JM Support",
+      "match": [
+        "FPT (JM Support)"
+      ]
+    },
+    {
+      "excluded": true,
+      "key": "JP",
+      "label": "JP",
+      "match": [
+        "JP"
+      ]
+    }
+  ]
+}
