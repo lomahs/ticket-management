@@ -1,0 +1,46 @@
+import type { ReactNode } from 'react';
+import type { Schemas } from '../../../shared/api/types';
+import { Icon } from '../../../shared/ds';
+import type { SortBy } from '../model/sort';
+import { toneOf } from '../model/tone';
+
+/**
+ * A header that sorts its table: the first click sorts numbers high to low and text A to Z, the next click turns it around.
+ * `color` paints a status column in its status colour.
+ */
+export function SortTh<K extends string>({ k, label, sort, onSort, num, color, colSpan }: {
+  k: K; label: ReactNode; sort: SortBy<K> | null; onSort: (s: SortBy<K>) => void; num?: boolean; color?: string; colSpan?: number;
+}) {
+  const dir = sort && sort.key === k ? sort.dir : null;
+  const next = dir ? (dir === 'asc' ? 'desc' : 'asc') : num ? 'desc' : 'asc';
+  return (
+    <th className={num ? 'num' : undefined} colSpan={colSpan} style={color ? { color } : undefined}
+      aria-sort={dir ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+      <button type="button" className="tc-sort" onClick={() => onSort({ key: k, dir: next })}>
+        {label}{dir && <Icon name={dir === 'asc' ? 'arrow-up' : 'arrow-down'} size={12} />}
+      </button>
+    </th>
+  );
+}
+
+/** Neutral and muted statuses (Cancel, NYS, Out Of Scope…) read grey in a table, as in the source tool. */
+const grey = (tone: string) => tone === 'neutral' || tone === 'muted';
+
+/** A status count in its status colour; grey for a neutral or muted status, and for 0. */
+export const countColor = (s: Schemas['Status'], n: number) => (n && !grey(s.tone) ? toneOf(s.tone).fg : 'var(--text-muted)');
+
+/** A thin bar of a row's results, a segment per status in the order of the setting; the label lists them. */
+export function StackBar({ counts, statuses }: { counts: Record<string, number>; statuses: Schemas['Status'][] }) {
+  const parts = statuses.filter((s) => (counts[s.key] ?? 0) > 0);
+  const total = parts.reduce((a, s) => a + (counts[s.key] ?? 0), 0);
+  return (
+    <span className="tc-stack" role="img" aria-label={parts.map((s) => `${s.label} ${counts[s.key]}`).join(', ') || 'No cases'}>
+      {parts.map((s) => (
+        <span key={s.key} style={{ width: `${((counts[s.key] ?? 0) / total) * 100}%`, background: grey(s.tone) ? 'var(--border-strong)' : toneOf(s.tone).fg }} />
+      ))}
+    </span>
+  );
+}
+
+/** "55%": a share as a whole percent. */
+export const pct = (part: number, whole: number) => `${whole ? Math.round((part / whole) * 100) : 0}%`;

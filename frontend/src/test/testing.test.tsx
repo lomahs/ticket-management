@@ -247,6 +247,22 @@ describe('Testing › Summary and Detail', () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ status: ['OK'], file: 7, scope: ['FPT'], device: 'iPad Air' }));
   });
 
+  it('formats each scope table like the source tool: total first, coloured counts, executed, a total row, sorting', async () => {
+    renderApp('/testing?anken=PAY-1100');
+    const fpt = await screen.findByRole('region', { name: 'FPT' });
+    const heads = within(fpt).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(heads).toEqual(['File · function', 'Total', 'OK', 'NG', 'NG-OK', 'Pending (保留)', 'Cancel (対象外)', 'NYS', 'Executed']); // all-zero excluded columns left out
+    expect((within(fpt).getByRole('link', { name: '2 NG in TC_Sample_02.xlsx' }) as HTMLElement).style.color).toBe('var(--hl-red-fg)');
+    const body = () => within(fpt).getAllByRole('row').filter((r) => r.parentElement?.tagName === 'TBODY').map((r) => r.textContent ?? '');
+    expect(body()[0]).toContain('60%'); // 18 executed of 30
+    expect(within(within(fpt).getByRole('row', { name: /^Total/ })).getByText('42')).toBeTruthy();
+    fireEvent.click(within(fpt).getByRole('button', { name: 'Total' }));
+    expect(within(fpt).getByRole('columnheader', { name: 'Total' }).getAttribute('aria-sort')).toBe('descending');
+    expect(body()[0]).toContain('TC_Sample_02.xlsx');
+    fireEvent.click(within(fpt).getByRole('button', { name: 'Total' }));
+    expect(body()[0]).toContain('TC_Sample_04.xlsx');
+  });
+
   it('defaults Detail to the review statuses', async () => {
     let asked: string[] = [];
     server.use(http.get(`${API}/PAY-1100/cases`, ({ request }) => { asked = new URL(request.url).searchParams.getAll('status'); return HttpResponse.json(cases); }));
@@ -276,22 +292,38 @@ describe('Testing › Summary and Detail', () => {
 });
 
 describe('Testing › Daily', () => {
-  it('filters Daily by PIC and hides the plan', async () => {
+  it('lists each day by file, device and PIC, sorts and hides the plan for one PIC', async () => {
     server.use(
       http.get(`${API}/PAY-1100/daily`, () => HttpResponse.json(dailyView)),
       http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json(summary)),
     );
     const { router } = renderApp('/testing/daily?anken=PAY-1100');
-    const ledger = await screen.findByRole('region', { name: 'Daily ledger' });
-    const file = within(ledger).getByRole('row', { name: /TC_Sample_02\.xlsx/ });
-    expect(within(file).getByText('5 / 5')).toBeTruthy(); // 3 + 2 on 10/05 against 5 planned
-    expect(within(file).getByText(/ITA Create test case › Login/)).toBeTruthy();
+    const table = await screen.findByRole('region', { name: 'Daily results' });
+    const dates = () => within(table).getAllByRole('row').filter((r) => r.classList.contains('tc-day')).map((r) => r.textContent ?? '');
+    expect(dates().map((t) => t.match(/\d{4}\/\d\d\/\d\d/)?.[0])).toEqual(['2026/10/07', '2026/10/06', '2026/10/05']); // newest first
+    const oct5 = within(table).getByRole('row', { name: /2026\/10\/05/ });
+    expect(within(oct5).getByText('100%')).toBeTruthy(); // 5 executed of 5 planned
+    expect(within(oct5).getByText('2')).toBeTruthy(); // PICs: Lan and Huy
+    const lan = within(table).getByRole('row', { name: /iPhone 15 Lan/ });
+    expect(within(lan).getAllByText('3')).toHaveLength(3); // total, OK, executed
+    expect(within(table).getAllByRole('row', { name: /TC_Sample_02\.xlsx/ })[0].textContent).toContain('ITA Create test case › Login');
+    expect(within(table).getByRole('columnheader', { name: 'OK' }).style.color).toBe('var(--hl-ok-fg)');
+    expect(within(within(table).getByRole('row', { name: /^Total/ })).getAllByText('9').length).toBeGreaterThan(0);
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Date' }));
+    await waitFor(() => expect(dates()[0]).toContain('2026/10/05'));
+    fireEvent.click(within(table).getByRole('button', { name: 'Collapse all' }));
+    expect(within(table).queryByRole('row', { name: /iPhone 15 Lan/ })).toBeNull();
+    fireEvent.click(within(table).getByRole('button', { name: 'Expand all' }));
+    expect(within(table).getByRole('row', { name: /iPhone 15 Lan/ })).toBeTruthy();
+
     expect(screen.getByRole('img', { name: /Executed per day/ }).querySelectorAll('[data-plan]')).toHaveLength(3);
     fireEvent.change(screen.getByRole('combobox', { name: 'PIC' }), { target: { value: 'Huy' } });
     await waitFor(() => expect(router.state.location.search).toMatchObject({ pic: 'Huy' }));
-    const again = within(screen.getByRole('region', { name: 'Daily ledger' })).getByRole('row', { name: /TC_Sample_02\.xlsx/ });
-    expect(within(again).queryByText(/\//)).toBeNull();
-    expect(within(again).getByText('6')).toBeTruthy(); // Huy's total: 2 + 4
+    const again = screen.getByRole('region', { name: 'Daily results' });
+    expect(within(again).queryByRole('row', { name: /Lan/ })).toBeNull();
+    expect(within(within(again).getByRole('row', { name: /^Total/ })).getAllByText('6').length).toBeGreaterThan(0); // Huy: 2 + 4
+    expect(within(again).queryByText('100%')).toBeNull();
     expect(screen.getByRole('img', { name: /Executed per day/ }).querySelectorAll('[data-plan]')).toHaveLength(0);
     expect(screen.getByText(/The plan is for each whole file, so it is hidden for one PIC/)).toBeTruthy();
   });

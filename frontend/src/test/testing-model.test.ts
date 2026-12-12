@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { filterCases, sortCases } from '../features/testing/model/detail';
-import { pivot } from '../features/testing/model/daily';
-import { groupRows } from '../features/testing/model/summary';
+import { pivot, sortDaily } from '../features/testing/model/daily';
+import { groupRows, sortSummary } from '../features/testing/model/summary';
+import { statuses } from './fixtures/testing';
 import type { Schemas } from '../shared/api/types';
 
 const sr = (file_id: number, device: string, family: string, counts: Record<string, number>, scope_group = 'FPT'): Schemas['SummaryRow'] =>
@@ -35,6 +36,16 @@ describe('Testing models', () => {
     expect(sums(combined)).toEqual(sums(rows));
   });
 
+  it('sorts Summary rows by a column, executed as a share of the total', () => {
+    const list = groupRows(rows, 'split').filter((r) => r.scope_group === 'FPT');
+    const name = (id: number) => (id === 1 ? 'B.xlsx' : 'A.xlsx');
+    const key = (l: Schemas['SummaryRow'][]) => l.map((r) => `${r.file_id}|${r.device}`);
+    expect(key(sortSummary(list, { key: 's:NG', dir: 'desc' }, name, statuses))).toEqual(['1|iPad Air', '1|iPhone 15', '1|iPhone SE', '2|iPhone 15']);
+    expect(key(sortSummary(list, { key: 'file', dir: 'asc' }, name, statuses))[0]).toBe('2|iPhone 15');
+    expect(key(sortSummary(list, { key: 'executed', dir: 'desc' }, name, statuses))).toEqual(['1|iPad Air', '2|iPhone 15', '1|iPhone 15', '1|iPhone SE']);
+    expect(key(sortSummary(list, null, name, statuses))).toEqual(key(list));
+  });
+
   const c = (over: Partial<Schemas['CaseRow']>): Schemas['CaseRow'] => ({
     file_id: 7, sheet: 'Login', device: 'iPhone 15', family: 'iPhone', row: 3, case_no: '1', scope: 'FPT', scope_group: 'FPT',
     status: 'NG', result: 'NG', test_date: '2026-10-05', pic: 'Lan', ticket_id: '', note: '', ...over,
@@ -64,25 +75,47 @@ describe('Testing models', () => {
     dr(8, 'iPhone 15', '2026-10-06', 'Lan', 1)];
   const plan = ['2026-10-05', '2026-10-06', '2026-10-07'].map((date) => ({ file_id: 7, date, cases: 5 }));
 
-  it('pivotSumsDevicesIntoTheFileRow', () => {
+  it('builds the Daily tree: date, file, then device and PIC', () => {
     const p = pivot(daily, plan, {});
     expect(p.days).toEqual(['2026-10-05', '2026-10-06', '2026-10-07']);
     expect(p.plan).toBe(true);
-    const f7 = p.groups.find((g) => g.fileId === 7)!;
-    expect(f7.byDay).toEqual({ '2026-10-05': 5, '2026-10-06': 4 });
-    expect(f7.total).toBe(9);
-    expect(f7.plan).toEqual({ '2026-10-05': 5, '2026-10-06': 5, '2026-10-07': 5 });
-    expect(f7.devices.map((d) => [d.device, d.total])).toEqual([['iPad Air', 2], ['iPhone 15', 7]]);
-    expect(p.groups.find((g) => g.fileId === 8)!.plan).toEqual({});
     expect(p.byDay).toEqual({ '2026-10-05': 5, '2026-10-06': 5 });
     expect(p.planByDay).toEqual({ '2026-10-05': 5, '2026-10-06': 5, '2026-10-07': 5 });
+    expect(p.dates.map((d) => [d.date, d.executed, d.plan, d.pics, d.cumulative])).toEqual([
+      ['2026-10-05', 5, 5, 1, 5], ['2026-10-06', 5, 5, 2, 10], ['2026-10-07', 0, 5, 0, 10]]);
+    const oct5 = p.dates[0];
+    expect(oct5.files.map((f) => [f.fileId, f.total, f.plan])).toEqual([[7, 5, 5]]);
+    expect(oct5.files[0].rows.map((r) => [r.device, r.pic, r.total])).toEqual([['iPad Air', 'Lan', 2], ['iPhone 15', 'Lan', 3]]);
+    expect(p.dates[1].files.map((f) => [f.fileId, f.plan])).toEqual([[7, 5], [8, undefined]]);
+    expect(p.dates[2].files.map((f) => [f.fileId, f.total, f.plan])).toEqual([[7, 0, 5]]);
+    expect(p.totals).toMatchObject({ total: 10, executed: 10, plan: 15, pics: 2 });
+  });
+
+  it('leaves planned days after today out of the tree and its totals, but not out of the bars', () => {
+    const p = pivot(daily, plan, {}, '2026-10-06');
+    expect(p.dates.map((d) => d.date)).toEqual(['2026-10-05', '2026-10-06']);
+    expect(p.totals.plan).toBe(10);
+    expect(p.days).toEqual(['2026-10-05', '2026-10-06', '2026-10-07']);
+  });
+
+  it('sorts the Daily tree: newest day first by default, numbers at every level', () => {
+    const p = pivot(daily, plan, {});
+    const name = (id: number) => `F${id}`;
+    expect(sortDaily(p.dates, { key: 'date', dir: 'desc' }, name).map((d) => d.date)).toEqual(['2026-10-07', '2026-10-06', '2026-10-05']);
+    const byExec = sortDaily(p.dates, { key: 'executed', dir: 'desc' }, name);
+    expect(byExec.map((d) => d.date)).toEqual(['2026-10-05', '2026-10-06', '2026-10-07']);
+    expect(byExec[1].files.map((f) => f.fileId)).toEqual([7, 8]);
+    const byPic = sortDaily(p.dates, { key: 'pic', dir: 'desc' }, name);
+    expect(byPic.find((d) => d.date === '2026-10-05')!.files[0].rows.map((r) => r.device)).toEqual(['iPad Air', 'iPhone 15']);
+    expect(sortDaily(p.dates, { key: 'device', dir: 'desc' }, name).find((d) => d.date === '2026-10-05')!.files[0].rows.map((r) => r.device))
+      .toEqual(['iPhone 15', 'iPad Air']);
   });
 
   it('drops the plan for one PIC and keeps the days in the range', () => {
     const p = pivot(daily, plan, { pic: 'Lan', from: '2026-10-05', to: '2026-10-06' });
     expect(p.plan).toBe(false);
     expect(p.days).toEqual(['2026-10-05', '2026-10-06']);
-    expect(p.groups.map((g) => [g.fileId, g.total])).toEqual([[7, 5], [8, 1]]);
+    expect(p.dates.map((d) => [d.date, d.total, d.plan])).toEqual([['2026-10-05', 5, undefined], ['2026-10-06', 1, undefined]]);
     expect(p.planByDay).toEqual({});
     expect(pivot(daily, plan, { file: 8 }).days).toEqual(['2026-10-06']);
   });

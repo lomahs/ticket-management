@@ -6,8 +6,10 @@ import { Icon, IconButton } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { summaryQuery } from '../api';
-import { groupRows, totals, type RowMode } from '../model/summary';
+import { executedOf, groupRows, sortSummary, totals, type RowMode, type SummaryKey } from '../model/summary';
+import type { SortBy } from '../model/sort';
 import { functionLabel, toneOf } from '../model/tone';
+import { countColor, pct, SortTh, StackBar } from './TableBits';
 import { TestingHead, WithAnken } from './TestingTabs';
 
 const route = getRouteApi('/app/testing');
@@ -92,17 +94,26 @@ function GroupTable({ epic, v, group, rows, mode }: {
   epic: string; v: Schemas['SummaryView']; group: Schemas['Group']; rows: Schemas['SummaryRow'][]; mode: RowMode;
 }) {
   const [open, setOpen] = useState<number[]>([]);
+  const [sort, setSort] = useState<SortBy<SummaryKey> | null>(null);
   const files = new Map(v.files.map((f) => [f.id, f]));
-  const list = groupRows(rows, mode);
-  const total = list.reduce((a, r) => a + r.total, 0);
-  const cols = v.statuses;
+  const nameOf = (id: number) => files.get(id)?.name ?? `File ${id}`;
+  const list = sortSummary(groupRows(rows, mode), sort, nameOf, v.statuses);
+  // A status left out of the total (Out Of Scope, Other) gets a column only when this table has some.
+  const cols = v.statuses.filter((s) => !s.excluded || rows.some((r) => (r.counts[s.key] ?? 0) > 0));
+  const counted = v.statuses.filter((s) => !s.excluded).map((s) => s.key);
+  const sum = { total: 0, counts: {} as Record<string, number> };
+  for (const r of rows) {
+    sum.total += r.total;
+    for (const [k, n] of Object.entries(r.counts)) sum.counts[k] = (sum.counts[k] ?? 0) + n;
+  }
+  const shownStatuses = v.statuses.filter((s) => !s.excluded);
   const row = (r: Schemas['SummaryRow'], m: RowMode, sub = false) => {
     const f = files.get(r.file_id);
-    const name = f?.name ?? `File ${r.file_id}`;
+    const name = nameOf(r.file_id);
     const where = m === 'split' ? { device: r.device } : m === 'family' ? { family: r.family } : {};
     const on = m === 'combined' ? '' : ` on ${r.device}`;
     const search = (status: string[]) => ({ anken: epic, status, file: r.file_id, scope: [group.key], ...where });
-    const expandable = m === 'combined' && !sub && rows.filter((x) => x.file_id === r.file_id).length > 0;
+    const expandable = m === 'combined' && !sub;
     const isOpen = open.includes(r.file_id);
     return (
       <tr key={`${r.file_id}|${r.device}|${sub}`} className={sub ? 'tc-sub' : undefined}>
@@ -121,34 +132,40 @@ function GroupTable({ epic, v, group, rows, mode }: {
           </span>
         </td>
         {mode !== 'combined' && <td>{r.device}</td>}
+        <td className="num mono" style={{ fontWeight: 700 }}>
+          <Link to="/testing/detail" search={search(counted)} aria-label={`${r.total} cases in ${name}${on}`} className="tc-count" style={{ color: 'var(--text-heading)' }}>{r.total}</Link>
+        </td>
         {cols.map((s) => {
           const n = r.counts[s.key] ?? 0;
           return (
-            <td key={s.key} className="num mono" style={s.excluded ? { color: 'var(--text-muted)' } : undefined}>
-              {n ? <Link to="/testing/detail" search={search([s.key])} aria-label={`${n} ${s.key} in ${name}${on}`} className="tc-count">{n}</Link> : <span className="muted">0</span>}
+            <td key={s.key} className="num mono">
+              {n ? <Link to="/testing/detail" search={search([s.key])} aria-label={`${n} ${s.key} in ${name}${on}`} className="tc-count" style={{ color: countColor(s, n) }}>{n}</Link>
+                : <span className="muted">0</span>}
             </td>
           );
         })}
-        <td className="num mono" style={{ fontWeight: 700 }}>
-          <Link to="/testing/detail" search={search(cols.filter((s) => !s.excluded).map((s) => s.key))} aria-label={`${r.total} cases in ${name}${on}`} className="tc-count">{r.total}</Link>
-        </td>
+        <td className="num"><span className="tc-exec"><StackBar counts={r.counts} statuses={shownStatuses} /><span className="mono">{pct(executedOf(r, v.statuses), r.total)}</span></span></td>
       </tr>
     );
   };
+  const th = (k: SummaryKey, label: string, num = false, color?: string) => <SortTh key={k} k={k} label={label} sort={sort} onSort={setSort} num={num} color={color} />;
   return (
     <section className="card" aria-label={group.label} style={{ minWidth: 0 }}>
       <div className="tc-bar">
         <span className="title">{group.label}</span>
         {group.excluded && <span className="tc-chip" style={{ background: 'var(--surface-hover)', color: 'var(--text-muted)' }}>Not in total</span>}
-        <span className="eyebrow">{total} case{total === 1 ? '' : 's'} counted</span>
+        <span className="eyebrow">{sum.total} case{sum.total === 1 ? '' : 's'} counted</span>
+        <span className="spacer" />
+        <span className="tc-exec eyebrow">{pct(executedOf(sum, v.statuses), sum.total)} executed<StackBar counts={sum.counts} statuses={shownStatuses} /></span>
       </div>
       <div style={{ overflowX: 'auto' }}>
         <table className="tc-table">
           <thead>
             <tr>
-              <th>File · function</th>{mode !== 'combined' && <th>{mode === 'split' ? 'Device' : 'Device type'}</th>}
-              {cols.map((s) => <th key={s.key} className="num" title={s.excluded ? 'Not counted in the total' : undefined}>{s.label}</th>)}
-              <th className="num">Total</th>
+              {th('file', 'File · function')}{mode !== 'combined' && th('device', mode === 'split' ? 'Device' : 'Device type')}
+              {th('total', 'Total', true)}
+              {cols.map((s) => th(`s:${s.key}`, s.label, true, countColor(s, 1)))}
+              {th('executed', 'Executed', true)}
             </tr>
           </thead>
           <tbody>
@@ -159,6 +176,14 @@ function GroupTable({ epic, v, group, rows, mode }: {
               </Fragment>
             ))}
           </tbody>
+          <tfoot>
+            <tr>
+              <td>Total</td>{mode !== 'combined' && <td />}
+              <td className="num mono">{sum.total}</td>
+              {cols.map((s) => <td key={s.key} className="num mono" style={{ color: countColor(s, sum.counts[s.key] ?? 0) }}>{sum.counts[s.key] ?? 0}</td>)}
+              <td className="num mono">{pct(executedOf(sum, v.statuses), sum.total)}</td>
+            </tr>
+          </tfoot>
         </table>
       </div>
     </section>

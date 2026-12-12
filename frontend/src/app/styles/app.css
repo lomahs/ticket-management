@@ -877,3 +877,8 @@ a.tc-kpi:hover { text-decoration: none; }
 .tc-ledger th.tc-sticky { background: var(--surface-hover); }
 .tc-sub .tc-sticky { background: var(--surface-page); }
 .tc-group td { font-weight: 600; }
+.tc-day td { background: var(--surface-hover); font-weight: 700; }
+.tc-table tfoot td { border-top: 1px solid var(--border-strong); font-weight: 700; }
+.tc-exec { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.tc-stack { display: inline-flex; flex: none; width: 72px; height: 6px; border-radius: var(--radius-pill); overflow: hidden; background: var(--surface-hover); }
+.tc-stack > span { height: 100%; }

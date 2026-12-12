@@ -1,4 +1,5 @@
 import type { Schemas } from '../../../shared/api/types';
+import { sortBy, type SortBy } from './sort';
 
 type Row = Schemas['SummaryRow'];
 type Status = Schemas['Status'];
@@ -45,4 +46,24 @@ export function totals(view: Schemas['SummaryView'], fileId?: number): Totals {
     review: sum((s) => counted(s) && s.review),
     issues: view.statuses.filter((s) => s.issue).map((s) => ({ status: s, count: sum((x) => x.key === s.key) })),
   };
+}
+
+/** The cases of a row with an executed status (OK, NG, NG-OK). */
+export const executedOf = (r: { counts: Record<string, number> }, statuses: Status[]) =>
+  statuses.filter((s) => s.executed).reduce((a, s) => a + (r.counts[s.key] ?? 0), 0);
+
+/** A Summary column: the file, the device, the total, a status (`s:` and its key) or the executed share. */
+export type SummaryKey = 'file' | 'device' | 'total' | 'executed' | `s:${string}`;
+
+/** The rows sorted by a column (as they come when unsorted); executed sorts by its share of the row's total. */
+export function sortSummary(rows: Row[], sort: SortBy<SummaryKey> | null, nameOf: (fileId: number) => string, statuses: Status[]): Row[] {
+  if (!sort) return rows;
+  const { key } = sort;
+  return sortBy(rows, (r) => {
+    if (key === 'file') return nameOf(r.file_id);
+    if (key === 'device') return r.device;
+    if (key === 'total') return r.total;
+    if (key === 'executed') return r.total ? executedOf(r, statuses) / r.total : 0;
+    return r.counts[key.slice(2)] ?? 0;
+  }, sort.dir);
 }
