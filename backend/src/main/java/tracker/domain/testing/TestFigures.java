@@ -1,0 +1,88 @@
+package tracker.domain.testing;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** The counts of Summary, Daily and a function's test chip, classified with the config of the moment (not of the upload). */
+public final class TestFigures {
+    private TestFigures() {
+    }
+
+    /**
+     * @param counts every status key, zero included
+     * @param total  the counted (not excluded) statuses only
+     */
+    public record SummaryRow(String scopeGroup, long fileId, String device, String family, Map<String, Integer> counts, int total) {
+    }
+
+    /** @param counts the statuses of the day's cases; @param executed the executed ones (R12) */
+    public record DailyRow(long fileId, String device, String date, String pic, Map<String, Integer> counts, int executed) {
+    }
+
+    /** @param total In Scope cases (R16); @param worked of them, worked (R11); @param issues of them, an {@code issue} status */
+    public record FileCounts(int total, int worked, int issues) {
+    }
+
+    /** A row per (scope group, file, device): groups in config order, then files by id, devices as they come. */
+    public static List<SummaryRow> summary(Map<Long, List<TestCase>> byFile, TestingConfig c) {
+        ResultStatuses st = c.statuses();
+        Map<List<Object>, Map<String, Integer>> rows = new LinkedHashMap<>();
+        byFile.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
+            for (TestCase tc : e.getValue()) {
+                String group = c.scopes().groupOf(tc.scope());
+                Map<String, Integer> counts = rows.computeIfAbsent(List.of(group, e.getKey(), tc.device()), k -> zeros(st));
+                counts.merge(st.classify(tc.result(), tc.pic()), 1, Integer::sum);
+            }
+        });
+        List<String> order = c.scopes().groups().stream().map(ScopeGroups.Group::key).toList();
+        List<SummaryRow> out = new ArrayList<>();
+        rows.forEach((k, counts) -> {
+            int total = counts.entrySet().stream().filter(x -> st.counted(x.getKey())).mapToInt(Map.Entry::getValue).sum();
+            String device = (String) k.get(2);
+            out.add(new SummaryRow((String) k.get(0), (Long) k.get(1), device, c.devices().familyOf(device), counts, total));
+        });
+        out.sort(Comparator.comparingInt((SummaryRow r) -> order.indexOf(r.scopeGroup())).thenComparingLong(SummaryRow::fileId));
+        return out;
+    }
+
+    /** A row per (file, device, date, PIC) of the dated cases of groups that are not excluded. */
+    public static List<DailyRow> daily(Map<Long, List<TestCase>> byFile, TestingConfig c) {
+        ResultStatuses st = c.statuses();
+        Map<List<Object>, Map<String, Integer>> rows = new LinkedHashMap<>();
+        byFile.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
+            for (TestCase tc : e.getValue()) {
+                if (tc.testDate() == null || c.scopes().excluded(c.scopes().groupOf(tc.scope()))) continue;
+                rows.computeIfAbsent(List.of(e.getKey(), tc.device(), tc.testDate(), tc.pic()), k -> new LinkedHashMap<>())
+                        .merge(st.classify(tc.result(), tc.pic()), 1, Integer::sum);
+            }
+        });
+        List<DailyRow> out = new ArrayList<>();
+        rows.forEach((k, counts) -> out.add(new DailyRow((Long) k.get(0), (String) k.get(1), (String) k.get(2), (String) k.get(3),
+                Map.copyOf(counts), counts.entrySet().stream().filter(x -> st.executed(x.getKey())).mapToInt(Map.Entry::getValue).sum())));
+        out.sort(Comparator.comparingLong(DailyRow::fileId).thenComparing(DailyRow::date).thenComparing(DailyRow::pic));
+        return out;
+    }
+
+    public static FileCounts functionCounts(List<TestCase> cases, TestingConfig c) {
+        int total = 0;
+        int worked = 0;
+        int issues = 0;
+        for (TestCase tc : cases) {
+            String key = c.statuses().classify(tc.result(), tc.pic());
+            if (!c.inScope(key, tc.scope())) continue;
+            total++;
+            if (c.statuses().worked(key)) worked++;
+            if (c.statuses().issue(key)) issues++;
+        }
+        return new FileCounts(total, worked, issues);
+    }
+
+    private static Map<String, Integer> zeros(ResultStatuses st) {
+        Map<String, Integer> m = new LinkedHashMap<>();
+        st.keys().forEach(k -> m.put(k, 0));
+        return m;
+    }
+}
