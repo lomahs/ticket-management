@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import meBa from './fixtures/me-ba.json';
-import { detected, functions, source, testingConfig } from './fixtures/testing';
+import { cases, detected, functions, source, summary, testingConfig } from './fixtures/testing';
 import { renderApp, server } from './renderApp';
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -198,5 +198,52 @@ describe('Testing › Config', () => {
     expect(within(card).getByRole('textbox', { name: 'Label of NG' }).matches(':disabled')).toBe(true);
     expect(within(card).queryByRole('button', { name: 'Save' })).toBeNull();
     expect(within(card).getByText('Only admins change these settings.')).toBeTruthy();
+  });
+});
+
+describe('Testing › Summary and Detail', () => {
+  beforeEach(() => server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json(summary))));
+
+  it('opens Detail on a count with its filters', async () => {
+    server.use(http.get(`${API}/PAY-1100/cases`, () => HttpResponse.json(cases)));
+    const { router } = renderApp('/testing?anken=PAY-1100');
+    const kpis = await screen.findByRole('group', { name: 'Totals' });
+    expect(within(kpis).getByText('42')).toBeTruthy(); // the JP group is not in the total
+    const fpt = screen.getByRole('region', { name: 'FPT' });
+    expect(within(screen.getByRole('region', { name: 'JP' })).getByText('Not in total')).toBeTruthy();
+    expect(within(fpt).getByText(/ITA Create test case › Login/)).toBeTruthy();
+    fireEvent.click(within(fpt).getByRole('link', { name: '2 NG in TC_Sample_02.xlsx' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/testing/detail'));
+    expect(router.state.location.search).toMatchObject({ status: ['NG'], file: 7, scope: ['FPT'] });
+
+    await router.navigate({ to: '/testing', search: { anken: 'PAY-1100', rows: 'split' } });
+    const split = await screen.findByRole('region', { name: 'FPT' });
+    fireEvent.click(within(split).getByRole('link', { name: '5 OK in TC_Sample_02.xlsx on iPad Air' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ status: ['OK'], file: 7, scope: ['FPT'], device: 'iPad Air' }));
+  });
+
+  it('defaults Detail to the review statuses', async () => {
+    let asked: string[] = [];
+    server.use(http.get(`${API}/PAY-1100/cases`, ({ request }) => { asked = new URL(request.url).searchParams.getAll('status'); return HttpResponse.json(cases); }));
+    renderApp('/testing/detail?anken=PAY-1100');
+    const list = await screen.findByRole('region', { name: 'Test cases' });
+    await waitFor(() => expect(asked).toEqual(['NG', 'NG-OK', 'Pending', 'Cancel']));
+    const chips = screen.getByRole('group', { name: 'Statuses' });
+    expect(within(chips).getByRole('button', { name: 'NG' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(chips).getByRole('button', { name: 'OK' }).getAttribute('aria-pressed')).toBe('false');
+    await within(list).findByText('Button does nothing');
+    expect(within(list).queryByText('9')).toBeNull(); // the JP case: its group is not counted
+    fireEvent.click(within(chips).getByRole('button', { name: 'All' }));
+    await waitFor(() => expect(asked).toEqual([]));
+  });
+
+  it('opens a Jira ticket id', async () => {
+    server.use(http.get(`${API}/PAY-1100/cases`, () => HttpResponse.json(cases)));
+    const { router } = renderApp('/testing/detail?anken=PAY-1100');
+    const list = await screen.findByRole('region', { name: 'Test cases' });
+    fireEvent.click(await within(list).findByRole('button', { name: 'PAY-1213' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ ticket: 'PAY-1213' }));
+    expect(within(list).getByText('see #12')).toBeTruthy();
+    expect(within(list).queryByRole('button', { name: 'see #12' })).toBeNull();
   });
 });

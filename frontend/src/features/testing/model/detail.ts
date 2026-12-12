@@ -1,0 +1,38 @@
+import type { Schemas } from '../../../shared/api/types';
+
+type Case = Schemas['CaseRow'];
+
+/** The Detail filters besides the statuses (those are asked of the server). Unset: no filter. `scopes`: the groups shown. */
+export interface CaseFilter {
+  scopes?: string[] | null; file?: number; device?: string; family?: string; pic?: string; from?: string; to?: string; q?: string;
+}
+
+export function filterCases(cases: Case[], f: CaseFilter): Case[] {
+  const q = f.q?.trim().toLowerCase();
+  return cases.filter((c) =>
+    (!f.scopes || f.scopes.includes(c.scope_group))
+    && (f.file == null || c.file_id === f.file)
+    && (!f.device || c.device === f.device)
+    && (!f.family || c.family === f.family)
+    && (!f.pic || c.pic === f.pic)
+    && (!f.from || (!!c.test_date && c.test_date >= f.from))
+    && (!f.to || (!!c.test_date && c.test_date <= f.to))
+    && (!q || [c.case_no, c.sheet, c.device, c.scope, c.result, c.pic, c.ticket_id, c.note].some((v) => v.toLowerCase().includes(q))));
+}
+
+export type CaseKey = 'file_id' | 'sheet' | 'device' | 'case_no' | 'scope' | 'status' | 'test_date' | 'pic' | 'ticket_id' | 'note';
+
+/** Sorted on one column, numbers in number order ("2" before "10"); blanks last either way; ties keep their order. */
+export function sortCases(cases: Case[], key: CaseKey, dir: 'asc' | 'desc'): Case[] {
+  const text = (c: Case) => {
+    const v = c[key];
+    return v == null ? '' : String(v);
+  };
+  const sign = dir === 'asc' ? 1 : -1;
+  return [...cases].sort((a, b) => {
+    const x = text(a);
+    const y = text(b);
+    if (!x || !y) return x === y ? 0 : x ? -1 : 1;
+    return sign * x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' });
+  });
+}

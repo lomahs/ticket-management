@@ -38,3 +38,40 @@ export const functions = [
 export const detected = [
   { sheet: 'Login', device: 'iPhone', start_row: 3, end_row: 42, test_no_col: 'A', scope_col: 'C', result_col: 'D', test_date_col: 'E', pic_col: 'F', ticket_id_col: 'G', note_col: '' },
 ];
+
+type Flags = { executed?: boolean; remaining?: boolean; issue?: boolean; review?: boolean; excluded?: boolean; empty?: boolean; fallback?: boolean };
+type StatusJson = Flags & { key: string; label: string; match?: string[]; tone: string; derive?: { from: string; when: string } };
+type GroupJson = { key: string; label: string; match?: string[]; excluded?: boolean };
+
+/** The Summary's statuses and scope groups, as the backend sends the default config. */
+export const statuses = (resultStatus.statuses as StatusJson[]).map((s) => ({
+  key: s.key, label: s.label, match: s.match ?? [], tone: s.tone, derive: s.derive ?? null, executed: !!s.executed, remaining: !!s.remaining,
+  issue: !!s.issue, review: !!s.review, excluded: !!s.excluded, empty: !!s.empty, fallback: !!s.fallback,
+}));
+export const scopes = [
+  ...(scopeGroups.groups as GroupJson[]).map((g) => ({ key: g.key, label: g.label, match: g.match ?? [], excluded: !!g.excluded, fallback: false })),
+  { key: scopeGroups.fallback.key, label: scopeGroups.fallback.label, match: [], excluded: true, fallback: true },
+];
+
+const zero = Object.fromEntries(statuses.map((s) => [s.key, 0]));
+const counts = (c: Record<string, number>) => ({ ...zero, ...c });
+export const summary = {
+  statuses, scopes,
+  files: [{ id: 7, name: 'TC_Sample_02.xlsx', task: TASK, function: 'Login' }, { id: 8, name: 'TC_Sample_04.xlsx', task: null, function: null }],
+  rows: [
+    { scope_group: 'FPT', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: counts({ OK: 10, NG: 2, 'NG-OK': 1, Pending: 1, NYS: 6 }), total: 20 },
+    { scope_group: 'FPT', file_id: 7, device: 'iPad Air', family: 'iPad', counts: counts({ OK: 5, NYS: 5 }), total: 10 },
+    { scope_group: 'FPT', file_id: 8, device: 'iPhone 15', family: 'iPhone', counts: counts({ OK: 12 }), total: 12 },
+    { scope_group: 'JP', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: counts({ OK: 3 }), total: 3 },
+  ],
+};
+
+const kase = (over: Record<string, unknown>) => ({
+  file_id: 7, sheet: 'Login', device: 'iPhone 15', family: 'iPhone', row: 3, case_no: '1', scope: 'FPT', scope_group: 'FPT',
+  status: 'NG', result: 'NG', test_date: '2026-10-05', pic: 'Lan', ticket_id: '', note: '', ...over,
+});
+export const cases = [
+  kase({ case_no: '4', ticket_id: 'PAY-1213', note: 'Button does nothing' }),
+  kase({ case_no: '5', row: 7, status: 'Pending', result: '保留', ticket_id: 'see #12' }),
+  kase({ case_no: '9', row: 11, scope: 'JP', scope_group: 'JP' }),
+];

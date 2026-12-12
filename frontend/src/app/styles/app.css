@@ -845,3 +845,23 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 .tc-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; padding: 16px 20px; }
 .tc-form-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .tc-field { display: grid; grid-template-columns: 200px minmax(0, 1fr); align-items: center; gap: 12px; font-size: 13px; color: var(--text-heading); }
+.tc-kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.tc-kpi {
+  display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 12px;
+  background: var(--surface-card); color: inherit; text-decoration: none;
+}
+a.tc-kpi:hover { text-decoration: none; }
+.tc-kpi-v { font: 700 22px/1.1 var(--font-display); color: var(--text-heading); font-variant-numeric: tabular-nums; }
+.tc-kpi-l { font-size: 12px; font-weight: 600; color: var(--text-heading); }
+.tc-count { color: var(--text-link); text-decoration: none; }
+.tc-count:hover { text-decoration: underline; }
+.tc-sub td { background: var(--surface-page); }
+.tc-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tc-chips-l { width: 56px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.tc-filter {
+  height: 26px; padding: 0 11px; border: 1px solid var(--border-strong); border-radius: var(--radius-pill); background: transparent;
+  color: var(--text-body); font: 600 12px/1 var(--font-text); cursor: pointer;
+}
+.tc-filter:hover { background: var(--surface-hover); }
+.tc-filter[aria-pressed="true"]:hover { filter: brightness(0.97); }
+.tc-sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
