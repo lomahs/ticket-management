@@ -17,6 +17,8 @@ const FEATURES: [Feature, string][] = [
 ];
 const LEVELS = [{ value: 'none', label: 'None' }, { value: 'read', label: 'Read' }, { value: 'write', label: 'Write' }];
 /** Editing a ticket writes to Jira, which only admins do: Write is shown but cannot be picked. */
+/** Only a PIM (and admins) writes Testing: links test case files and uploads results. */
+const TESTING_LEVELS = [{ value: 'none', label: 'None' }, { value: 'read', label: 'Read' }, { value: 'write', label: 'Write · PIM and admins only', disabled: true }];
 const TICKET_LEVELS = [{ value: 'none', label: 'None' }, { value: 'read', label: 'Read' }, { value: 'write', label: 'Write · admins only', disabled: true }];
 const ROLES = [...['PM', 'PIM', 'BAL', 'BA', 'JM'].map((r) => ({ value: r, label: r })), { value: '', label: 'No role' }];
 const ACCESS = [{ value: 'active', label: 'Active' }, { value: 'disabled', label: 'Disabled' }];
@@ -88,8 +90,8 @@ function UserLine({ u, users, update }: { u: Schemas['UserRow']; users: Schemas[
         const over = u.overrides[f] !== undefined;
         return (
           <span key={f} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-            <Select aria-label={aria} value={u.effective[f] ?? 'none'} options={f === 'ticket' ? TICKET_LEVELS : LEVELS} style={{ flex: 1, minWidth: 0 }}
-              title={f === 'ticket' ? 'Only admins write tickets to Jira' : undefined}
+            <Select aria-label={aria} value={u.effective[f] ?? 'none'} options={f === 'ticket' ? TICKET_LEVELS : f === 'testing' && m.role !== 'PIM' ? TESTING_LEVELS : LEVELS} style={{ flex: 1, minWidth: 0 }}
+              title={f === 'ticket' ? 'Only admins write tickets to Jira' : f === 'testing' && m.role !== 'PIM' ? 'Only a PIM or an admin uploads test results and links files' : undefined}
               onChange={(v) => update(id, { overrides: { [f]: v as 'read' } })} />
             {over && (
               <>

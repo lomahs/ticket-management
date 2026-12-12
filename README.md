@@ -235,6 +235,8 @@ that had the old Admin flag become real admins once they are activated. When nob
 | PM, PIM | read and write | read and write |
 | BAL, BA, or no role | read only | none |
 
+Testing is the exception: only a PIM (and admins) writes it, a PM reads it, and an override cannot give write to another role.
+
 In this phase every active user sees every anken.
 
 ## Testing (test case files)
@@ -250,7 +252,7 @@ machine's folder dialog (macOS and Windows; elsewhere, type the path).
    Burndown, Daily and Detail. Link a file to a function of the Detail plan to put it on the Burndown and on the Function
    matrix.
 
-Admins and PIMs load, link and upload (feature `testing`, write); BA and BAL read; only admins change **Config** (how a
+Admins and PIMs load, link and upload (feature `testing`, write); PM, BA and BAL read; only admins change **Config** (how a
 sheet is read). The demo copies three sample workbooks next to the demo database for PAY-1100.
 
 ## Architecture
