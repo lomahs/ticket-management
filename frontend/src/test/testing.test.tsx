@@ -245,6 +245,8 @@ describe('Testing › Summary and Detail', () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ ticket: 'PAY-1213' }));
     expect(within(list).getByText('see #12')).toBeTruthy();
     expect(within(list).queryByRole('button', { name: 'see #12' })).toBeNull();
+    expect(within(list).getByText('BUG-77')).toBeTruthy(); // a bug tracker's id, not a synced Jira project
+    expect(within(list).queryByRole('button', { name: 'BUG-77' })).toBeNull();
   });
 });
 

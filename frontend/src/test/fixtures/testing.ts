@@ -74,6 +74,7 @@ export const cases = [
   kase({ case_no: '4', ticket_id: 'PAY-1213', note: 'Button does nothing' }),
   kase({ case_no: '5', row: 7, status: 'Pending', result: '保留', ticket_id: 'see #12' }),
   kase({ case_no: '9', row: 11, scope: 'JP', scope_group: 'JP' }),
+  kase({ case_no: '12', row: 15, ticket_id: 'BUG-77' }),
 ];
 
 const day = (file_id: number, device: string, date: string, pic: string, executed: number) => ({ file_id, device, date, pic, executed, counts: { OK: executed } });

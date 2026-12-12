@@ -188,7 +188,9 @@ function ToolView({ epic, view, functions, statuses, write }: {
           </table>
           {!files.length && (
             <div className="empty-row">
-              {view.path ? 'No .xlsx file in the folder yet. Load it again after adding test case files.' : 'Pick the folder of this anken’s test case files, then Load.'}
+              {!view.path ? 'Pick the folder of this anken’s test case files, then Load.'
+                : !view.loaded_at ? 'Load the folder to read its test case files.'
+                  : 'No .xlsx file in the folder yet. Load it again after adding test case files.'}
             </div>
           )}
         </div>

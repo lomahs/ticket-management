@@ -4,6 +4,7 @@ import { useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, DateRangeField, Icon, TextField } from '../../../shared/ds';
 import { ymd } from '../../../shared/format/dates';
+import { useMeta } from '../../../shared/api/queries';
 import { useOpenTicket } from '../../../shared/state/ticket';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { casesQuery, summaryQuery } from '../api';
@@ -13,8 +14,8 @@ import { TestingHead, WithAnken } from './TestingTabs';
 
 const route = getRouteApi('/app/testing/detail');
 const PAGE = 50;
-/** A ticket id that is a Jira key opens the ticket. */
-const JIRA_KEY = /^[A-Z][A-Z0-9]+-\d+$/;
+/** A ticket id that is a Jira key of a synced project opens the ticket (a bug tracker's own ids look the same). */
+const JIRA_KEY = /^([A-Z][A-Z0-9]+)-\d+$/;
 
 export function DetailPage() {
   return (
@@ -135,14 +136,14 @@ function Detail({ epic, v }: { epic: string; v: Schemas['SummaryView'] }) {
                 {shown.slice(at * PAGE, (at + 1) * PAGE).map((c) => (
                   <tr key={`${c.file_id}|${c.sheet}|${c.device}|${c.row}`}>
                     <td className="ellipsis" style={{ maxWidth: 200 }} title={files.get(c.file_id)}>{files.get(c.file_id) ?? c.file_id}</td>
-                    <td>{c.sheet} <span className="muted mono">· {c.row}</span></td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{c.sheet} <span className="muted mono">· {c.row}</span></td>
                     <td>{c.device}</td>
                     <td className="mono">{c.case_no}</td>
                     <td>{c.scope}</td>
                     <td><StatusChip status={byKey.get(c.status)} fallback={c.status} /></td>
                     <td className="mono">{c.test_date ? ymd(c.test_date) : <span className="muted">—</span>}</td>
                     <td>{c.pic || <span className="muted">—</span>}</td>
-                    <td><TicketIds text={c.ticket_id} /></td>
+                    <td style={{ whiteSpace: 'nowrap' }}><TicketIds text={c.ticket_id} /></td>
                     <td style={{ minWidth: 200, overflowWrap: 'anywhere' }}>{c.note}</td>
                   </tr>
                 ))}
@@ -156,14 +157,19 @@ function Detail({ epic, v }: { epic: string; v: Schemas['SummaryView'] }) {
   );
 }
 
-/** The ticket cell: each Jira key in it opens the ticket; anything else stays text. */
+/** The ticket cell: each Jira key of a synced project in it opens the ticket; anything else stays text. */
 function TicketIds({ text }: { text: string }) {
   const open = useOpenTicket();
+  const projects = useMeta().data?.projects ?? [];
+  const isKey = (p: string) => {
+    const m = JIRA_KEY.exec(p);
+    return !!m && projects.includes(m[1]);
+  };
   const parts = text.split(/([\s,、;]+)/);
-  if (!parts.some((p) => JIRA_KEY.test(p))) return <>{text}</>;
+  if (!parts.some(isKey)) return <>{text}</>;
   return (
     <>
-      {parts.map((p, i) => (JIRA_KEY.test(p)
+      {parts.map((p, i) => (isKey(p)
         ? <button key={i} type="button" className="key hv-underline row-btn" onClick={() => open(p)}>{p}</button>
         : <span key={i}>{p}</span>))}
     </>
