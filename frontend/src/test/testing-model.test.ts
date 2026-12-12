@@ -86,4 +86,10 @@ describe('Testing models', () => {
     expect(p.planByDay).toEqual({});
     expect(pivot(daily, plan, { file: 8 }).days).toEqual(['2026-10-06']);
   });
+
+  it('drops the plan for one device, since the plan is per file', () => {
+    const p = pivot(daily, plan, { device: 'iPhone' });
+    expect(p.plan).toBe(false);
+    expect(p.planByDay).toEqual({});
+  });
 });

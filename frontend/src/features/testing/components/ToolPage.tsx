@@ -333,7 +333,12 @@ function PreviewPanel({ epic, preview, close, applied }: { epic: string; preview
     ? preview.results.filter((r) => !r.error && r.rows > 0).map((r) => r.file)
     : preview.results.filter((r) => !r.error && r.changes).map((r) => r.file);
   const apply = () => {
-    const done = () => { toast(preview.kind === 'clear' ? 'Results cleared' : 'TOOL_DATA written', 'success'); applied(); };
+    const done = (results: { file: string; error?: string | null }[]) => {
+      const failed = results.filter((r) => r.error);
+      if (failed.length) toast(failed.map((r) => r.error).join(' · '), true);
+      else toast(preview.kind === 'clear' ? 'Results cleared' : 'TOOL_DATA written', 'success');
+      applied();
+    };
     const fail = (e: unknown) => toast(errorMessage(e), true);
     if (preview.kind === 'clear') clear.mutateAsync({ files: toApply, keep: preview.keep, apply: true }).then(done, fail);
     else toolData.mutateAsync({ files: toApply, apply: true }).then(done, fail);

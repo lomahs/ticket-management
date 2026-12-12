@@ -301,6 +301,9 @@ public class PoiTestWorkbooks implements TestWorkbooks {
 
     /** Loads the file, changes it, saves to a temp file beside it, then moves that over the file. */
     private static void rewrite(Path file, Change change) {
+        if (Files.exists(file.resolveSibling("~$" + file.getFileName()))) {
+            throw new Failed(file.getFileName() + " is open in Excel: close it, then apply again");
+        }
         Path tmp = null;
         try {
             XSSFWorkbook wb;

@@ -66,9 +66,15 @@ final class ExcelCells {
             if (v < 1 || v > MAX_SERIAL) {
                 return null;
             }
-            return iso(DateUtil.getLocalDateTime(v));
+            boolean date1904 = cell.getSheet().getWorkbook() instanceof org.apache.poi.xssf.usermodel.XSSFWorkbook wb && wb.isDate1904();
+            return plausible(iso(DateUtil.getLocalDateTime(v, date1904)));
         }
-        return isoText(text(cell));
+        return plausible(isoText(text(cell)));
+    }
+
+    /** A test date from 2000 to 2099; anything else is a typo (a bare day number, a mistyped year), so no date. */
+    private static @Nullable String plausible(@Nullable String iso) {
+        return iso != null && iso.compareTo("2000-01-01") >= 0 && iso.compareTo("2100-01-01") < 0 ? iso : null;
     }
 
     static @Nullable String isoText(String text) {

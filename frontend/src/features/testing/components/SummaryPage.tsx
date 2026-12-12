@@ -62,6 +62,8 @@ function Kpis({ v, file, epic }: { v: Schemas['SummaryView']; file?: number; epi
   const t = totals(v, file);
   const pct = t.total ? Math.round((t.worked / t.total) * 100) : 0;
   const review = v.statuses.filter((s) => s.review && !s.excluded).map((s) => s.key);
+  const counted = v.statuses.filter((s) => !s.excluded).map((s) => s.key);
+  const inScope = v.scopes.filter((g) => !g.excluded).map((g) => g.key);
   const kpi = (label: string, value: string, sub?: string, search?: Record<string, unknown>, fg?: string) => {
     const body = (
       <>
@@ -76,7 +78,7 @@ function Kpis({ v, file, epic }: { v: Schemas['SummaryView']; file?: number; epi
   };
   return (
     <div role="group" aria-label="Totals" className="tc-kpis">
-      {kpi('In scope', String(t.total), 'cases counted', { status: [] })}
+      {kpi('In scope', String(t.total), 'cases counted', { status: counted, scope: inScope })}
       {kpi('Worked', `${pct}%`, `${t.worked} of ${t.total}`)}
       {kpi('Executed', String(t.executed), 'OK, NG, NG-OK')}
       {t.issues.map(({ status, count }) => kpi(status.label, String(count), undefined, { status: [status.key] }, count ? toneOf(status.tone).fg : undefined))}
@@ -128,7 +130,7 @@ function GroupTable({ epic, v, group, rows, mode }: {
           );
         })}
         <td className="num mono" style={{ fontWeight: 700 }}>
-          <Link to="/testing/detail" search={search([])} aria-label={`${r.total} cases in ${name}${on}`} className="tc-count">{r.total}</Link>
+          <Link to="/testing/detail" search={search(cols.filter((s) => !s.excluded).map((s) => s.key))} aria-label={`${r.total} cases in ${name}${on}`} className="tc-count">{r.total}</Link>
         </td>
       </tr>
     );

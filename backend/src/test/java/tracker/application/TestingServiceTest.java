@@ -98,6 +98,33 @@ class TestingServiceTest {
     }
 
     @Test
+    void aScopeOrTicketChangeCountsAsChanged() {
+        file("TC_A.xlsx", 3, 0);
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        testing.load(SCOPE, EPIC);
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
+        workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "JP"), row(2, "FPT"), row(3, "FPT"), row(4, "JP", "OK", "2026-10-07", "an"))))
+                .toolData(List.of(row("Login", "iPhone", 3, 6, "A", "B", "C", "D", "E", "F", "G")))
+                .write(dir, "TC_A.xlsx");
+        testing.load(SCOPE, EPIC);
+        assertThat(rowOf("TC_A.xlsx")).extracting(FileRow::state, FileRow::changed).containsExactly("changed", 1);
+    }
+
+    @Test
+    void anUnreadableSubfolderIsSkipped() throws IOException {
+        file("TC_A.xlsx", 3, 0);
+        Path locked = Files.createDirectory(dir.resolve("locked"));
+        Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("---------"));
+        try {
+            testing.setFolder(SCOPE, EPIC, dir.toString());
+            testing.load(SCOPE, EPIC);
+            assertThat(rowOf("TC_A.xlsx").state()).isEqualTo("new");
+        } finally {
+            Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+        }
+    }
+
+    @Test
     void aFileGoneFromTheFolderStaysUntilRemoved() throws IOException {
         Path a = file("TC_A.xlsx", 3, 1);
         testing.setFolder(SCOPE, EPIC, dir.toString());

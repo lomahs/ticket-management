@@ -37,7 +37,7 @@ public final class TestPlan {
     public record Burndown(int total, List<Point> days, List<String> withoutPlan) {
     }
 
-    /** Cases to test per day: total cases ÷ Plan Estimation × that day's Create hours; nothing when the estimate is not above 0. */
+    /** Cases to test per day: total cases ÷ Plan Estimation × that day's Create hours, unrounded so the days add up; nothing when the estimate is not above 0. */
     public static Map<String, Double> casesPerDay(int totalCases, double createPlanEstimateH, Map<String, Double> createHoursByDay) {
         Map<String, Double> out = new TreeMap<>();
         if (createPlanEstimateH <= 0) {
@@ -45,7 +45,7 @@ public final class TestPlan {
         }
         double rate = totalCases / createPlanEstimateH;
         createHoursByDay.forEach((day, h) -> {
-            if (h > 0) out.put(day, Numbers.round(rate * h, 2));
+            if (h > 0) out.put(day, rate * h);
         });
         return out;
     }

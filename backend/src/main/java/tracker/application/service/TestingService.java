@@ -1,9 +1,12 @@
 package tracker.application.service;
 
 import java.io.IOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -16,11 +19,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
+import tracker.domain.Numbers;
 import tracker.application.AppError.Invalid;
 import tracker.application.AppError.NotFound;
 import tracker.application.TrackerContext;
@@ -363,7 +366,7 @@ public class TestingService {
         Map<Long, List<TestCase>> cases = repo.cases(epic);
         List<PlanCell> plan = new ArrayList<>();
         for (FunctionTests f : functionTests(scope, epic, c, cases, null)) {
-            f.planPerDay().forEach((d, n) -> plan.add(new PlanCell(f.fileId(), d, n)));
+            f.planPerDay().forEach((d, n) -> plan.add(new PlanCell(f.fileId(), d, Numbers.round(n, 2))));
         }
         return new TestDailyView(TestFigures.daily(cases, c), plan);
     }
@@ -487,14 +490,29 @@ public class TestingService {
 
     /** The .xlsx files of the folder and its subfolders, as {@code test-management} found them: lock files (~$) and hidden ones left out. */
     private static List<Path> list(Path dir) {
-        try (Stream<Path> s = Files.walk(dir)) {
-            return s.filter(Files::isRegularFile).filter(f -> {
-                String n = f.getFileName().toString();
-                return n.toLowerCase().endsWith(".xlsx") && !n.startsWith("~$") && !n.startsWith(".");
-            }).toList();
+        List<Path> out = new ArrayList<>();
+        try {
+            Files.walkFileTree(dir, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path f, BasicFileAttributes attrs) {
+                    String n = f.getFileName().toString();
+                    if (attrs.isRegularFile() && n.toLowerCase().endsWith(".xlsx") && !n.startsWith("~$") && !n.startsWith(".")) {
+                        out.add(f);
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFileFailed(Path f, IOException e) throws IOException {
+                    if (f.equals(dir)) throw e;
+                    return FileVisitResult.CONTINUE; // a subfolder that cannot be read is left out
+                }
+            });
         } catch (IOException e) {
             throw new Invalid("The folder cannot be read: " + e.getMessage(), "path");
         }
+        out.sort(null);
+        return out;
     }
 
     private static String nameOf(Path dir, Path file) {
@@ -518,15 +536,14 @@ public class TestingService {
         return repo.files(epic).stream().map(f -> new FileInfo(f.id(), f.name(), f.taskName(), f.functionName())).toList();
     }
 
-    /** Cases whose result, test date or PIC differ between the upload and the file, rows added or gone included. */
+    /** Cases with any cell different between the upload and the file (result, date, PIC, scope, ticket, note…), rows added or gone included. */
     private static int changes(List<TestCase> before, List<TestCase> now) {
         Map<List<Object>, TestCase> was = new HashMap<>();
         before.forEach(c -> was.put(List.of(c.sheet(), c.device(), c.row()), c));
         int n = 0;
         for (TestCase c : now) {
             TestCase old = was.remove(List.of(c.sheet(), c.device(), c.row()));
-            if (old == null || !old.result().equals(c.result()) || !Objects.equals(old.testDate(), c.testDate())
-                    || !old.pic().equals(c.pic())) {
+            if (!c.equals(old)) {
                 n++;
             }
         }

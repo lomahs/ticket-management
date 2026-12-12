@@ -10,11 +10,11 @@ const add = (m: Record<string, number>, k: string, n: number) => { m[k] = (m[k] 
 
 /**
  * Executed cases per file × device × day, a file's row adding up its devices. The plan of the day (cases to test, per file) is
- * kept except for one PIC, since the plan is not per person. Days: every day with a count or a plan, in the range.
+ * kept except for one PIC or one device, since the plan is per file. Days: every day with a count or a plan, in the range.
  */
 export function pivot(rows: Schemas['DailyRow'][], plan: Schemas['PlanCell'][], f: DailyFilter) {
   const inRange = (d: string) => (!f.from || d >= f.from) && (!f.to || d <= f.to);
-  const shownPlan = !f.pic;
+  const shownPlan = !f.pic && !f.device;
   const kept = rows.filter((r) => (f.file == null || r.file_id === f.file) && (!f.device || r.device === f.device) && (!f.pic || r.pic === f.pic) && inRange(r.date));
   const cells = shownPlan ? plan.filter((p) => (f.file == null || p.file_id === f.file) && inRange(p.date) && p.cases > 0) : [];
   const groups = new Map<number, DailyGroup>();

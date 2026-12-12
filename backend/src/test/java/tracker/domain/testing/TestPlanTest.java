@@ -39,6 +39,14 @@ class TestPlanTest {
     }
 
     @Test
+    void planReachesZeroWhenDaysSplitUnevenly() {
+        var perDay = TestPlan.casesPerDay(100, 30, Map.of("2026-10-05", 10.0, "2026-10-06", 10.0, "2026-10-07", 10.0));
+        Burndown b = TestPlan.burndown(List.of(new FunctionTests("ITA Execute", "Login", 1, 100, perDay, Map.of(), 0)),
+                "2026-10-01", d -> true);
+        assertThat(b.days()).extracting(Point::planRemaining).containsExactly(100.0, 66.67, 33.33, 0.0);
+    }
+
+    @Test
     void aFunctionWithoutCreateHoursHasNoPlan() {
         assertThat(TestPlan.casesPerDay(120, 0, THREE_DAYS)).isEmpty();
         Burndown b = TestPlan.burndown(List.of(new FunctionTests("ITA Execute", "Login", 1, 120, Map.of(), Map.of("2026-10-05", 3), 0)),

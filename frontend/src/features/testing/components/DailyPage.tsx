@@ -52,7 +52,7 @@ function Daily({ epic }: { epic: string }) {
           {pics.map((x) => <option key={x} value={x}>{x}</option>)}
         </select>
         <DateRangeField size="sm" from={f.from ?? ''} to={f.to ?? ''} onChange={(r) => set({ from: r.from || undefined, to: r.to || undefined })} />
-        {f.pic && <span className="eyebrow" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon name="info" size={12} />The plan is for the whole team, so it is hidden for one PIC.</span>}
+        {(f.pic || f.device) && <span className="eyebrow" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon name="info" size={12} />The plan is for each whole file, so it is hidden for one {f.pic ? 'PIC' : 'device'}.</span>}
       </section>
       {!p.days.length ? (
         <div className="card" style={{ padding: 20, color: 'var(--text-muted)' }}>No case was executed on a dated day{f.file || f.device || f.pic || f.from || f.to ? ' with these filters' : ' yet'}.</div>

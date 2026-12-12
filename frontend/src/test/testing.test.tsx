@@ -112,6 +112,22 @@ describe('Testing › Tool', () => {
     expect(JSON.parse(localStorage.getItem('tt.testing.keep') ?? '[]')).toEqual(['Pending', 'Cancel']);
   });
 
+  it('says which file Apply could not write', async () => {
+    server.use(http.post(`${API}/PAY-1100/clear`, async ({ request }) => {
+      const body = await request.json() as { apply: boolean };
+      return HttpResponse.json([{ file: 'TC_Sample_01.xlsx', blocks: [{ sheet: 'Login', device: 'iPhone', rows: 30 }], rows: 30,
+        error: body.apply ? 'TC_Sample_01.xlsx is open in Excel: close it, then apply again' : null }]);
+    }));
+    renderApp('/testing/tool?anken=PAY-1100');
+    fireEvent.click(within(await row('TC_Sample_01.xlsx')).getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear results…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview' }));
+    const preview = await screen.findByRole('region', { name: 'Clear results' });
+    fireEvent.click(within(preview).getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByText(/TC_Sample_01\.xlsx is open in Excel/)).toBeTruthy();
+    expect(screen.queryByText('Results cleared')).toBeNull();
+  });
+
   it('links a file to a function and disables it for the others', async () => {
     renderApp('/testing/tool?anken=PAY-1100');
     const picker = within(await row('TC_Sample_04.xlsx')).getByRole('combobox', { name: 'Function of TC_Sample_04.xlsx' }) as HTMLSelectElement;
@@ -216,6 +232,15 @@ describe('Testing › Summary and Detail', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/testing/detail'));
     expect(router.state.location.search).toMatchObject({ status: ['NG'], file: 7, scope: ['FPT'] });
 
+    const counted = ['OK', 'NG', 'NG-OK', 'Pending', 'Cancel', 'NYS'];
+    await router.navigate({ to: '/testing', search: { anken: 'PAY-1100' } });
+    const total = within(await screen.findByRole('region', { name: 'FPT' })).getAllByRole('link', { name: /cases in TC_Sample_02\.xlsx/ })[0];
+    fireEvent.click(total);
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ status: counted, file: 7, scope: ['FPT'] }));
+    await router.navigate({ to: '/testing', search: { anken: 'PAY-1100' } });
+    fireEvent.click(within(await screen.findByRole('group', { name: 'Totals' })).getByRole('link', { name: /In scope/ }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ status: counted, scope: ['FPT', 'JM'] }));
+
     await router.navigate({ to: '/testing', search: { anken: 'PAY-1100', rows: 'split' } });
     const split = await screen.findByRole('region', { name: 'FPT' });
     fireEvent.click(within(split).getByRole('link', { name: '5 OK in TC_Sample_02.xlsx on iPad Air' }));
@@ -268,7 +293,7 @@ describe('Testing › Daily', () => {
     expect(within(again).queryByText(/\//)).toBeNull();
     expect(within(again).getByText('6')).toBeTruthy(); // Huy's total: 2 + 4
     expect(screen.getByRole('img', { name: /Executed per day/ }).querySelectorAll('[data-plan]')).toHaveLength(0);
-    expect(screen.getByText(/The plan is for the whole team/)).toBeTruthy();
+    expect(screen.getByText(/The plan is for each whole file, so it is hidden for one PIC/)).toBeTruthy();
   });
 });
 

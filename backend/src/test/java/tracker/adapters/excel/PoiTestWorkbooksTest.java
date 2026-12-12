@@ -127,11 +127,27 @@ class PoiTestWorkbooksTest {
                         row(3, "FPT", "OK", "2026-10-07"),
                         row(4, "FPT", "OK", null),
                         row(5, "FPT", "OK", "abc"),
-                        row(6, "FPT", "OK", "2026-10-07 00:00:00"))))
-                .toolData(List.of(row("Login", "iPhone", 3, 8, "A", "B", "C", "D", "E", "F", "G")))
+                        row(6, "FPT", "OK", "2026-10-07 00:00:00"),
+                        row(7, "FPT", "OK", 7),
+                        row(8, "FPT", "OK", "1026/10/07"))))
+                .toolData(List.of(row("Login", "iPhone", 3, 10, "A", "B", "C", "D", "E", "F", "G")))
                 .write(dir, "TC_E.xlsx");
         assertThat(workbooks.read(file).cases()).extracting(TestCase::testDate)
-                .containsExactly("2026-10-07", "2026-10-07", "2026-10-07", null, null, "2026-10-07");
+                .containsExactly("2026-10-07", "2026-10-07", "2026-10-07", null, null, "2026-10-07", null, null);
+    }
+
+    @Test
+    void aWorkbookOpenInExcelIsNotWritten() throws IOException {
+        Path file = sampleWithToolData();
+        Files.writeString(file.resolveSibling("~$" + file.getFileName()), "lock");
+        byte[] before = Files.readAllBytes(file);
+        assertThatThrownBy(() -> workbooks.applyClear(file, config.statuses(), Set.of()))
+                .isInstanceOf(TestWorkbooks.Failed.class)
+                .hasMessageContaining("open in Excel");
+        assertThatThrownBy(() -> workbooks.writeToolData(file, List.of()))
+                .isInstanceOf(TestWorkbooks.Failed.class)
+                .hasMessageContaining("open in Excel");
+        assertThat(Files.readAllBytes(file)).isEqualTo(before);
     }
 
     @Test
