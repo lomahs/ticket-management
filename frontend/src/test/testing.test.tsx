@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import meBa from './fixtures/me-ba.json';
-import { cases, detected, functions, source, summary, testingConfig } from './fixtures/testing';
+import { cases, dailyView, detected, functions, source, summary, testingConfig } from './fixtures/testing';
 import { renderApp, server } from './renderApp';
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -245,5 +245,27 @@ describe('Testing › Summary and Detail', () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ ticket: 'PAY-1213' }));
     expect(within(list).getByText('see #12')).toBeTruthy();
     expect(within(list).queryByRole('button', { name: 'see #12' })).toBeNull();
+  });
+});
+
+describe('Testing › Daily', () => {
+  it('filters Daily by PIC and hides the plan', async () => {
+    server.use(
+      http.get(`${API}/PAY-1100/daily`, () => HttpResponse.json(dailyView)),
+      http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json(summary)),
+    );
+    const { router } = renderApp('/testing/daily?anken=PAY-1100');
+    const ledger = await screen.findByRole('region', { name: 'Daily ledger' });
+    const file = within(ledger).getByRole('row', { name: /TC_Sample_02\.xlsx/ });
+    expect(within(file).getByText('5 / 5')).toBeTruthy(); // 3 + 2 on 10/05 against 5 planned
+    expect(within(file).getByText(/ITA Create test case › Login/)).toBeTruthy();
+    expect(screen.getByRole('img', { name: /Executed per day/ }).querySelectorAll('[data-plan]')).toHaveLength(3);
+    fireEvent.change(screen.getByRole('combobox', { name: 'PIC' }), { target: { value: 'Huy' } });
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ pic: 'Huy' }));
+    const again = within(screen.getByRole('region', { name: 'Daily ledger' })).getByRole('row', { name: /TC_Sample_02\.xlsx/ });
+    expect(within(again).queryByText(/\//)).toBeNull();
+    expect(within(again).getByText('6')).toBeTruthy(); // Huy's total: 2 + 4
+    expect(screen.getByRole('img', { name: /Executed per day/ }).querySelectorAll('[data-plan]')).toHaveLength(0);
+    expect(screen.getByText(/The plan is for the whole team/)).toBeTruthy();
   });
 });

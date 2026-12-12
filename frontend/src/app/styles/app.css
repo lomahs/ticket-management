@@ -865,3 +865,15 @@ a.tc-kpi:hover { text-decoration: none; }
 .tc-filter:hover { background: var(--surface-hover); }
 .tc-filter[aria-pressed="true"]:hover { filter: brightness(0.97); }
 .tc-sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.tc-bars { display: flex; align-items: stretch; gap: 4px; height: 180px; overflow-x: auto; padding-top: 4px; }
+.tc-bar-col { flex: 1 0 28px; max-width: 56px; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 28px; }
+.tc-bar-track { position: relative; flex: 1; width: 100%; border-bottom: 1px solid var(--border-strong); }
+.tc-bar-fill { position: absolute; left: 20%; right: 20%; bottom: 0; border-radius: 3px 3px 0 0; background: var(--st-wip); }
+.tc-bar-plan { position: absolute; left: 8%; right: 8%; height: 0; border-top: 2px solid var(--text-heading); }
+.tc-bar-n { font: 600 11px/1 var(--font-mono); color: var(--text-heading); min-height: 11px; }
+.tc-bar-d { font: 500 10px/1 var(--font-mono); color: var(--text-muted); white-space: nowrap; }
+.tc-ledger th, .tc-ledger td { white-space: nowrap; }
+.tc-sticky { position: sticky; left: 0; z-index: 1; background: var(--surface-card); min-width: 240px; }
+.tc-ledger th.tc-sticky { background: var(--surface-hover); }
+.tc-sub .tc-sticky { background: var(--surface-page); }
+.tc-group td { font-weight: 600; }

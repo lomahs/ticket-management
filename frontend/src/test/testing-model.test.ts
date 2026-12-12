@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filterCases, sortCases } from '../features/testing/model/detail';
+import { pivot } from '../features/testing/model/daily';
 import { groupRows } from '../features/testing/model/summary';
 import type { Schemas } from '../shared/api/types';
 
@@ -55,5 +56,34 @@ describe('Testing models', () => {
     expect(sortCases(cases, 'case_no', 'asc').map((x) => x.case_no)).toEqual(['1', '2', '10']);
     expect(sortCases(cases, 'test_date', 'asc').map((x) => x.case_no)).toEqual(['10', '2', '1']);
     expect(sortCases(cases, 'case_no', 'desc').map((x) => x.case_no)).toEqual(['10', '2', '1']);
+  });
+
+  const dr = (file_id: number, device: string, date: string, pic: string, executed: number): Schemas['DailyRow'] =>
+    ({ file_id, device, date, pic, executed, counts: { OK: executed } });
+  const daily = [dr(7, 'iPhone 15', '2026-10-05', 'Lan', 3), dr(7, 'iPad Air', '2026-10-05', 'Lan', 2), dr(7, 'iPhone 15', '2026-10-06', 'Huy', 4),
+    dr(8, 'iPhone 15', '2026-10-06', 'Lan', 1)];
+  const plan = ['2026-10-05', '2026-10-06', '2026-10-07'].map((date) => ({ file_id: 7, date, cases: 5 }));
+
+  it('pivotSumsDevicesIntoTheFileRow', () => {
+    const p = pivot(daily, plan, {});
+    expect(p.days).toEqual(['2026-10-05', '2026-10-06', '2026-10-07']);
+    expect(p.plan).toBe(true);
+    const f7 = p.groups.find((g) => g.fileId === 7)!;
+    expect(f7.byDay).toEqual({ '2026-10-05': 5, '2026-10-06': 4 });
+    expect(f7.total).toBe(9);
+    expect(f7.plan).toEqual({ '2026-10-05': 5, '2026-10-06': 5, '2026-10-07': 5 });
+    expect(f7.devices.map((d) => [d.device, d.total])).toEqual([['iPad Air', 2], ['iPhone 15', 7]]);
+    expect(p.groups.find((g) => g.fileId === 8)!.plan).toEqual({});
+    expect(p.byDay).toEqual({ '2026-10-05': 5, '2026-10-06': 5 });
+    expect(p.planByDay).toEqual({ '2026-10-05': 5, '2026-10-06': 5, '2026-10-07': 5 });
+  });
+
+  it('drops the plan for one PIC and keeps the days in the range', () => {
+    const p = pivot(daily, plan, { pic: 'Lan', from: '2026-10-05', to: '2026-10-06' });
+    expect(p.plan).toBe(false);
+    expect(p.days).toEqual(['2026-10-05', '2026-10-06']);
+    expect(p.groups.map((g) => [g.fileId, g.total])).toEqual([[7, 5], [8, 1]]);
+    expect(p.planByDay).toEqual({});
+    expect(pivot(daily, plan, { file: 8 }).days).toEqual(['2026-10-06']);
   });
 });

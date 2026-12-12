@@ -75,3 +75,9 @@ export const cases = [
   kase({ case_no: '5', row: 7, status: 'Pending', result: '保留', ticket_id: 'see #12' }),
   kase({ case_no: '9', row: 11, scope: 'JP', scope_group: 'JP' }),
 ];
+
+const day = (file_id: number, device: string, date: string, pic: string, executed: number) => ({ file_id, device, date, pic, executed, counts: { OK: executed } });
+export const dailyView = {
+  rows: [day(7, 'iPhone 15', '2026-10-05', 'Lan', 3), day(7, 'iPad Air', '2026-10-05', 'Huy', 2), day(7, 'iPhone 15', '2026-10-06', 'Huy', 4)],
+  plan: ['2026-10-05', '2026-10-06', '2026-10-07'].map((date) => ({ file_id: 7, date, cases: 5 })),
+};
