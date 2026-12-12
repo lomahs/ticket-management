@@ -1,0 +1,584 @@
+package tracker.application.service;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Stream;
+
+import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Service;
+
+import tracker.application.AppError.Invalid;
+import tracker.application.AppError.NotFound;
+import tracker.application.TrackerContext;
+import tracker.application.TrackerContextLoader;
+import tracker.application.ports.FolderDialog;
+import tracker.application.ports.TestWorkbooks;
+import tracker.application.ports.TestWorkbooks.ClearBlock;
+import tracker.application.ports.TestWorkbooks.Read;
+import tracker.application.ports.TestingRepository;
+import tracker.application.ports.TestingRepository.TestFile;
+import tracker.application.service.DetailPlanService.DayHours;
+import tracker.application.service.DetailPlanService.MatrixLine;
+import tracker.application.service.TestingWorkspace.Loaded;
+import tracker.application.service.TestingWorkspace.Preview;
+import tracker.domain.AnkenScope;
+import tracker.domain.RuleError;
+import tracker.domain.Viewer;
+import tracker.domain.testing.ResultStatuses.Status;
+import tracker.domain.testing.ScopeGroups.Group;
+import tracker.domain.testing.SheetConfig;
+import tracker.domain.testing.TestCase;
+import tracker.domain.testing.TestFigures;
+import tracker.domain.testing.TestFigures.DailyRow;
+import tracker.domain.testing.TestFigures.FileCounts;
+import tracker.domain.testing.TestFigures.SummaryRow;
+import tracker.domain.testing.TestPlan;
+import tracker.domain.testing.TestPlan.Burndown;
+import tracker.domain.testing.TestPlan.FunctionTests;
+import tracker.domain.testing.TestingConfig;
+import tracker.domain.testing.ToolDataDiff;
+import tracker.domain.testing.ToolDataDiff.BlockDiff;
+
+/**
+ * Test case management (spec 2026-12-12): the anken's folder of Excel test case files is loaded into a preview (R3, R4),
+ * uploaded to the database, linked one file per function (R13), and counted for Summary, Daily, Detail and the burndown,
+ * whose plan line comes from the linked function's Create step (R14–R17).
+ */
+@Service
+public class TestingService {
+    private static final String CREATE = "create";
+
+    private final TestingRepository repo;
+    private final TestWorkbooks workbooks;
+    private final TestingWorkspace workspace;
+    private final FolderDialog dialog;
+    private final DetailPlanService details;
+    private final TrackerContextLoader context;
+    private final Clock clock;
+
+    public TestingService(TestingRepository repo, TestWorkbooks workbooks, TestingWorkspace workspace, FolderDialog dialog,
+                          DetailPlanService details, TrackerContextLoader context, Clock clock) {
+        this.repo = repo;
+        this.workbooks = workbooks;
+        this.workspace = workspace;
+        this.dialog = dialog;
+        this.details = details;
+        this.context = context;
+        this.clock = clock;
+    }
+
+    /**
+     * A file of the Tool screen.
+     *
+     * @param id      the uploaded file; null before its first upload
+     * @param state   new (not uploaded), changed (differs from the upload), same, missing (uploaded, not in the folder any
+     *                more: R5), error (cannot be read), uploaded (on the server, the folder not loaded since the app started)
+     * @param cases   In Scope cases (R16), of the loaded file or else of the upload
+     * @param changed cases whose result, test date or PIC differ from the upload, rows added or gone included
+     */
+    public record FileRow(@Nullable Long id, String name, String state, boolean hasToolData, int blocks, int cases, int changed,
+                          @Nullable String error, @Nullable String task, @Nullable String function, @Nullable String uploadedAt,
+                          @Nullable String uploadedBy) {
+    }
+
+    /** @param loadedAt when the folder was last loaded; null when it was not since the app started */
+    public record SourceView(@Nullable String path, @Nullable String loadedAt, List<FileRow> files) {
+    }
+
+    /** @param action create (no TOOL_DATA) or check; @param changes whether Apply would change the file */
+    public record ToolDataResult(String file, String action, List<SheetConfig> detected, List<BlockDiff> diff, boolean changes,
+                                 @Nullable String error) {
+    }
+
+    public record ClearResult(String file, List<ClearBlock> blocks, int rows, @Nullable String error) {
+    }
+
+    /**
+     * A function of the anken's Detail plan that a file can be linked to (R18).
+     *
+     * @param task                the Task (sub-phase) it goes under, by name
+     * @param createPlanEstimateH the Plan Estimation of its Create step (R15); 0 without one
+     * @param fileId              the file linked to it
+     * @param counts              that file's In Scope counts
+     */
+    public record FunctionOption(String task, String function, String phase, double createPlanEstimateH, @Nullable Long fileId,
+                                 @Nullable FileCounts counts) {
+    }
+
+    public record FileInfo(long id, String name, @Nullable String task, @Nullable String function) {
+    }
+
+    public record SummaryView(List<Status> statuses, List<Group> scopes, List<FileInfo> files, List<SummaryRow> rows) {
+    }
+
+    /** The cases a linked file plans for a day (R14, R19). */
+    public record PlanCell(long fileId, String date, double cases) {
+    }
+
+    public record DailyView(List<DailyRow> rows, List<PlanCell> plan) {
+    }
+
+    /** @param linked the linked functions the chart is drawn for */
+    public record BurndownView(Burndown chart, List<FunctionOption> linked) {
+    }
+
+    /** @param status the case's status by the config now; @param scopeGroup its scope group; @param family its device family */
+    public record CaseRow(long fileId, String sheet, String device, int row, String caseNo, String scope, String scopeGroup,
+                          String family, String status, String result, @Nullable String testDate, String pic, String ticketId,
+                          String note) {
+    }
+
+    // ---- Source: folder, Load, Upload ----
+
+    public SourceView source(AnkenScope scope, String epic) {
+        String path = repo.folder(epic);
+        Preview p = preview(epic, path);
+        TestingConfig c = config(repo.configs());
+        Map<String, TestFile> stored = new TreeMap<>(TestingWorkspace.NAME_ORDER);
+        repo.files(epic).forEach(f -> stored.put(f.name(), f));
+        Map<Long, List<TestCase>> storedCases = repo.cases(epic);
+        Set<String> names = new java.util.TreeSet<>(TestingWorkspace.NAME_ORDER);
+        names.addAll(stored.keySet());
+        if (p != null) names.addAll(p.files().keySet());
+        List<FileRow> rows = new ArrayList<>();
+        for (String name : names) {
+            TestFile f = stored.get(name);
+            Loaded l = p == null ? null : p.files().get(name);
+            List<TestCase> up = f == null ? List.of() : storedCases.getOrDefault(f.id(), List.of());
+            String state;
+            int changed = 0;
+            int cases;
+            boolean tool;
+            int blocks;
+            if (l == null) {
+                state = p == null ? "uploaded" : "missing";
+                cases = TestFigures.functionCounts(up, c).total();
+                tool = f != null && f.blocks() > 0;
+                blocks = f == null ? 0 : f.blocks();
+            } else if (l.read() == null) {
+                state = "error";
+                cases = 0;
+                tool = false;
+                blocks = 0;
+            } else {
+                Read r = l.read();
+                changed = f == null ? 0 : changes(up, r.cases());
+                state = f == null ? "new" : changed > 0 || f.blocks() != r.blocks().size() ? "changed" : "same";
+                cases = TestFigures.functionCounts(r.cases(), c).total();
+                tool = r.hasToolData();
+                blocks = r.blocks().size();
+            }
+            rows.add(new FileRow(f == null ? null : f.id(), name, state, tool, blocks, cases, changed, l == null ? null : l.error(),
+                    f == null ? null : f.taskName(), f == null ? null : f.functionName(), f == null ? null : f.uploadedAt(),
+                    f == null ? null : f.uploadedBy()));
+        }
+        return new SourceView(path, p == null ? null : p.loadedAt(), rows);
+    }
+
+    /** The folder of the anken's test case files: an existing directory on this machine (R1, R6). */
+    public SourceView setFolder(AnkenScope scope, String epic, String path) {
+        Path dir = directory(path);
+        String kept = dir.toString();
+        if (!kept.equals(repo.folder(epic))) {
+            workspace.drop(epic);
+        }
+        repo.saveFolder(epic, kept);
+        return source(scope, epic);
+    }
+
+    public @Nullable String browse(@Nullable String initial) {
+        return dialog.choose(initial);
+    }
+
+    /** Reads every .xlsx of the folder and its subfolders into the preview (R3, R4); a file that fails is reported alone. */
+    public SourceView load(AnkenScope scope, String epic) {
+        String path = repo.folder(epic);
+        if (path == null) {
+            throw new Invalid("Set the folder of the test case files first", "path");
+        }
+        Path dir = directory(path);
+        Map<String, Loaded> files = new TreeMap<>(TestingWorkspace.NAME_ORDER);
+        for (Path file : list(dir)) {
+            files.put(nameOf(dir, file), read(file));
+        }
+        workspace.put(epic, new Preview(path, Instant.now(clock).toString(), files));
+        return source(scope, epic);
+    }
+
+    /** Stores the loaded files named, every loaded one with TOOL_DATA when none is named (R3); a file's link is kept. */
+    public SourceView upload(AnkenScope scope, String epic, List<String> files, Viewer by) {
+        Preview p = requirePreview(epic);
+        List<String> names = files == null || files.isEmpty() ? null : files;
+        String at = Instant.now(clock).toString();
+        Map<String, Read> chosen = new LinkedHashMap<>();
+        for (Map.Entry<String, Loaded> e : p.files().entrySet()) {
+            if (names != null && !names.contains(e.getKey())) continue;
+            Read r = e.getValue().read();
+            if (r == null || !r.hasToolData()) {
+                if (names != null) {
+                    throw new Invalid(e.getKey() + " has no results to upload: "
+                            + (r == null ? e.getValue().error() : "it has no TOOL_DATA sheet"), "files");
+                }
+                continue;
+            }
+            chosen.put(e.getKey(), r);
+        }
+        if (names != null) {
+            for (String n : names) {
+                if (!p.files().containsKey(n)) throw new Invalid(n + " is not in the folder loaded", "files");
+            }
+        }
+        chosen.forEach((name, r) -> repo.upload(epic, name, r.blocks().size(), r.cases(), by.name(), at));
+        return source(scope, epic);
+    }
+
+    /** Removes an uploaded file, its cases and its link (R5). */
+    public SourceView remove(AnkenScope scope, String epic, long fileId) {
+        fileOf(epic, fileId);
+        repo.remove(fileId);
+        return source(scope, epic);
+    }
+
+    /** Links a file to a function of the anken (R13, R18); nulls unlink it. */
+    public SourceView link(AnkenScope scope, String epic, long fileId, @Nullable String task, @Nullable String function) {
+        TestFile file = fileOf(epic, fileId);
+        if (blank(task) && blank(function)) {
+            repo.link(fileId, null, null);
+            return source(scope, epic);
+        }
+        if (blank(task) || blank(function)) {
+            throw new Invalid("Pick a function", "function");
+        }
+        boolean known = functionLines(scope, epic).keySet().stream().anyMatch(k -> k.get(0).equals(task) && k.get(1).equals(function));
+        if (!known) {
+            throw new Invalid(task + " › " + function + " is not a function of the anken", "function");
+        }
+        for (TestFile other : repo.files(epic)) {
+            if (other.id() != file.id() && task.equals(other.taskName()) && function.equals(other.functionName())) {
+                throw new Invalid(task + " › " + function + " is already linked to " + other.name(), "function");
+            }
+        }
+        repo.link(fileId, task, function);
+        return source(scope, epic);
+    }
+
+    // ---- Tool: TOOL_DATA and Clear results ----
+
+    /** Create TOOL_DATA for a file without it, Check it for a file with it; written only on {@code apply} (R7). */
+    public List<ToolDataResult> toolData(AnkenScope scope, String epic, List<String> files, boolean apply) {
+        Preview p = requirePreview(epic);
+        TestingConfig c = config(repo.configs());
+        List<ToolDataResult> out = new ArrayList<>();
+        for (String name : names(p, files)) {
+            Path file = resolve(p, name);
+            Read r = p.files().get(name).read();
+            try {
+                List<SheetConfig> detected = workbooks.detect(file, c.labels());
+                boolean check = r != null && r.hasToolData();
+                List<BlockDiff> diff = check ? ToolDataDiff.diff(r.blocks(), detected) : List.of();
+                boolean changes = !detected.isEmpty() && (check ? !diff.isEmpty() : true);
+                if (apply && changes) {
+                    workbooks.writeToolData(file, detected);
+                    workspace.update(epic, name, read(file));
+                }
+                out.add(new ToolDataResult(name, check ? "check" : "create", detected, diff, changes,
+                        detected.isEmpty() ? "No test case layout found by the sheet labels" : null));
+            } catch (TestWorkbooks.Failed e) {
+                out.add(new ToolDataResult(name, r != null && r.hasToolData() ? "check" : "create", List.of(), List.of(), false,
+                        e.getMessage()));
+            }
+        }
+        return out;
+    }
+
+    /** Empties the result cells of the rows whose status is not kept; written only on {@code apply} (R7). */
+    public List<ClearResult> clear(AnkenScope scope, String epic, List<String> files, List<String> keep, boolean apply) {
+        Preview p = requirePreview(epic);
+        TestingConfig c = config(repo.configs());
+        Set<String> kept = new LinkedHashSet<>(keep == null ? List.of() : keep);
+        for (String k : kept) {
+            if (!c.statuses().known(k)) throw new Invalid("Unknown status " + k, "keep");
+        }
+        List<ClearResult> out = new ArrayList<>();
+        for (String name : names(p, files)) {
+            Path file = resolve(p, name);
+            Read r = p.files().get(name).read();
+            if (r == null || !r.hasToolData()) {
+                out.add(new ClearResult(name, List.of(), 0, r == null ? p.files().get(name).error() : "No TOOL_DATA sheet"));
+                continue;
+            }
+            try {
+                TestWorkbooks.ClearPlan plan = workbooks.planClear(file, c.statuses(), kept);
+                if (apply && plan.rows() > 0) {
+                    workbooks.applyClear(file, c.statuses(), kept);
+                    workspace.update(epic, name, read(file));
+                }
+                out.add(new ClearResult(name, plan.blocks(), plan.rows(), null));
+            } catch (TestWorkbooks.Failed e) {
+                out.add(new ClearResult(name, List.of(), 0, e.getMessage()));
+            }
+        }
+        return out;
+    }
+
+    // ---- Figures ----
+
+    /** Every function of the anken's Detail plan (Jira or not), with its Create Plan Estimation and linked file (R18). */
+    public List<FunctionOption> functions(AnkenScope scope, String epic) {
+        TestingConfig c = config(repo.configs());
+        Map<List<String>, TestFile> linked = new HashMap<>();
+        repo.files(epic).stream().filter(f -> f.taskName() != null).forEach(f -> linked.put(List.of(f.taskName(), f.functionName()), f));
+        Map<Long, List<TestCase>> cases = linked.isEmpty() ? Map.of() : repo.cases(epic);
+        List<FunctionOption> out = new ArrayList<>();
+        functionLines(scope, epic).forEach((k, lines) -> {
+            TestFile f = linked.get(k);
+            out.add(new FunctionOption(k.get(0), k.get(1), lines.get(0).phase(), createEstimate(lines), f == null ? null : f.id(),
+                    f == null ? null : TestFigures.functionCounts(cases.getOrDefault(f.id(), List.of()), c)));
+        });
+        return out;
+    }
+
+    public SummaryView summary(AnkenScope scope, String epic) {
+        TestingConfig c = config(repo.configs());
+        return new SummaryView(c.statuses().statuses(), c.scopes().groups(), fileInfos(epic), TestFigures.summary(repo.cases(epic), c));
+    }
+
+    /** Executed cases per file, device, day and PIC, with each linked file's plan of the day (R19). */
+    public DailyView daily(AnkenScope scope, String epic) {
+        TestingConfig c = config(repo.configs());
+        Map<Long, List<TestCase>> cases = repo.cases(epic);
+        List<PlanCell> plan = new ArrayList<>();
+        for (FunctionTests f : functionTests(scope, epic, c, cases, null)) {
+            f.planPerDay().forEach((d, n) -> plan.add(new PlanCell(f.fileId(), d, n)));
+        }
+        return new DailyView(TestFigures.daily(cases, c), plan);
+    }
+
+    /** The burndown in cases of every linked file, or of one (R14–R17). */
+    public BurndownView burndown(AnkenScope scope, String epic, @Nullable Long fileId) {
+        TestingConfig c = config(repo.configs());
+        Map<Long, List<TestCase>> cases = repo.cases(epic);
+        List<FunctionTests> fns = functionTests(scope, epic, c, cases, fileId);
+        TrackerContext ctx = context.load(scope);
+        Set<Long> ids = new HashSet<>();
+        fns.forEach(f -> ids.add(f.fileId()));
+        List<FunctionOption> linked = functions(scope, epic).stream().filter(o -> o.fileId() != null && ids.contains(o.fileId())).toList();
+        return new BurndownView(TestPlan.burndown(fns, ctx.today, ctx.cal::visible), linked);
+    }
+
+    /** The cases whose status is one of {@code statuses} (all when none is given), classified by the config now. */
+    public List<CaseRow> cases(AnkenScope scope, String epic, List<String> statuses) {
+        TestingConfig c = config(repo.configs());
+        Set<String> wanted = statuses == null ? Set.of() : new HashSet<>(statuses);
+        List<CaseRow> out = new ArrayList<>();
+        repo.cases(epic).forEach((id, list) -> {
+            for (TestCase tc : list) {
+                String status = c.statuses().classify(tc.result(), tc.pic());
+                if (!wanted.isEmpty() && !wanted.contains(status)) continue;
+                out.add(new CaseRow(id, tc.sheet(), tc.device(), tc.row(), tc.caseNo(), tc.scope(), c.scopes().groupOf(tc.scope()),
+                        c.devices().familyOf(tc.device()), status, tc.result(), tc.testDate(), tc.pic(), tc.ticketId(), tc.note()));
+            }
+        });
+        return out;
+    }
+
+    // ---- Config (R8, R9) ----
+
+    /** The four configs by name: the saved one, else the shipped default. */
+    public Map<String, String> config() {
+        Map<String, String> stored = repo.configs();
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String name : TestingConfig.NAMES) {
+            out.put(name, stored.getOrDefault(name, TestingConfig.defaultJson(name)));
+        }
+        return out;
+    }
+
+    /** Saves a config after checking it as {@code test-management} did; an invalid one is refused with the reason. */
+    public Map<String, String> saveConfig(String name, String json, Viewer by) {
+        if (!TestingConfig.NAMES.contains(name)) {
+            throw new NotFound("No testing config " + name, "name");
+        }
+        try {
+            TestingConfig.validate(name, json);
+        } catch (RuleError e) {
+            throw new Invalid(e.getMessage(), "json");
+        }
+        repo.saveConfig(name, json, by.name(), Instant.now(clock).toString());
+        return config();
+    }
+
+    // ---- helpers ----
+
+    private static TestingConfig config(Map<String, String> stored) {
+        return TestingConfig.of(stored);
+    }
+
+    private @Nullable Preview preview(String epic, @Nullable String path) {
+        Preview p = workspace.get(epic);
+        return p != null && Objects.equals(p.path(), path) ? p : null;
+    }
+
+    private Preview requirePreview(String epic) {
+        Preview p = preview(epic, repo.folder(epic));
+        if (p == null) {
+            throw new Invalid("Load the folder first", "files");
+        }
+        return p;
+    }
+
+    /** The names asked for, each one of the preview; every file of the preview when none is asked for. */
+    private static List<String> names(Preview p, List<String> files) {
+        if (files == null || files.isEmpty()) {
+            return new ArrayList<>(p.files().keySet());
+        }
+        for (String n : files) {
+            if (!p.files().containsKey(n)) {
+                throw new Invalid(n + " is not in the folder loaded", "files");
+            }
+        }
+        return files;
+    }
+
+    /** The path of a file of the preview, which must be inside the folder (Review Focus 4). */
+    private static Path resolve(Preview p, String name) {
+        Path dir = Path.of(p.path()).toAbsolutePath().normalize();
+        Path file;
+        try {
+            file = dir.resolve(name).normalize();
+        } catch (InvalidPathException e) {
+            throw new Invalid(name + " is not in the folder loaded", "files");
+        }
+        if (!file.startsWith(dir) || file.equals(dir)) {
+            throw new Invalid(name + " is not in the folder loaded", "files");
+        }
+        return file;
+    }
+
+    private static Path directory(String path) {
+        if (path == null || path.isBlank()) {
+            throw new Invalid("Type the folder path", "path");
+        }
+        Path dir;
+        try {
+            dir = Path.of(path.strip()).toAbsolutePath().normalize();
+        } catch (InvalidPathException e) {
+            throw new Invalid("Not a folder path: " + path, "path");
+        }
+        if (!Files.isDirectory(dir)) {
+            throw new Invalid("No folder at " + dir, "path");
+        }
+        return dir;
+    }
+
+    /** The .xlsx files of the folder and its subfolders, as {@code test-management} found them: lock files (~$) and hidden ones left out. */
+    private static List<Path> list(Path dir) {
+        try (Stream<Path> s = Files.walk(dir)) {
+            return s.filter(Files::isRegularFile).filter(f -> {
+                String n = f.getFileName().toString();
+                return n.toLowerCase().endsWith(".xlsx") && !n.startsWith("~$") && !n.startsWith(".");
+            }).toList();
+        } catch (IOException e) {
+            throw new Invalid("The folder cannot be read: " + e.getMessage(), "path");
+        }
+    }
+
+    private static String nameOf(Path dir, Path file) {
+        return dir.relativize(file).toString().replace('\\', '/');
+    }
+
+    private Loaded read(Path file) {
+        try {
+            return new Loaded(workbooks.read(file), null);
+        } catch (TestWorkbooks.Failed e) {
+            return new Loaded(null, e.getMessage());
+        }
+    }
+
+    private TestFile fileOf(String epic, long fileId) {
+        return repo.files(epic).stream().filter(f -> f.id() == fileId).findFirst()
+                .orElseThrow(() -> new NotFound("Test case file " + fileId + " is not in the anken", "id"));
+    }
+
+    private List<FileInfo> fileInfos(String epic) {
+        return repo.files(epic).stream().map(f -> new FileInfo(f.id(), f.name(), f.taskName(), f.functionName())).toList();
+    }
+
+    /** Cases whose result, test date or PIC differ between the upload and the file, rows added or gone included. */
+    private static int changes(List<TestCase> before, List<TestCase> now) {
+        Map<List<Object>, TestCase> was = new HashMap<>();
+        before.forEach(c -> was.put(List.of(c.sheet(), c.device(), c.row()), c));
+        int n = 0;
+        for (TestCase c : now) {
+            TestCase old = was.remove(List.of(c.sheet(), c.device(), c.row()));
+            if (old == null || !old.result().equals(c.result()) || !Objects.equals(old.testDate(), c.testDate())
+                    || !old.pic().equals(c.pic())) {
+                n++;
+            }
+        }
+        return n + was.size();
+    }
+
+    /** The lines of each function of the Detail plan (steps only, removed ones left out), by (Task name, function). */
+    private Map<List<String>, List<MatrixLine>> functionLines(AnkenScope scope, String epic) {
+        Map<List<String>, List<MatrixLine>> out = new LinkedHashMap<>();
+        for (MatrixLine l : details.view(scope, epic).lines()) {
+            if (l.step() == null || l.removed() || blank(l.subphase()) || blank(l.function())) continue;
+            out.computeIfAbsent(List.of(l.subphase(), l.function()), k -> new ArrayList<>()).add(l);
+        }
+        return out;
+    }
+
+    private static double createEstimate(List<MatrixLine> lines) {
+        return lines.stream().filter(l -> CREATE.equals(l.step())).mapToDouble(MatrixLine::planEstimateH).sum();
+    }
+
+    /** The linked files (or one) as the burndown needs them: In Scope cases, plan per day, worked per Test Date. */
+    private List<FunctionTests> functionTests(AnkenScope scope, String epic, TestingConfig c, Map<Long, List<TestCase>> cases,
+                                              @Nullable Long only) {
+        List<TestFile> linked = repo.files(epic).stream().filter(f -> f.taskName() != null && (only == null || f.id() == only)).toList();
+        if (linked.isEmpty()) {
+            return List.of();
+        }
+        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
+        List<FunctionTests> out = new ArrayList<>();
+        for (TestFile f : linked) {
+            List<MatrixLine> fn = lines.getOrDefault(List.of(f.taskName(), f.functionName()), List.of());
+            Map<String, Double> hours = new TreeMap<>();
+            fn.stream().filter(l -> CREATE.equals(l.step())).flatMap(l -> l.cells().stream())
+                    .forEach((DayHours d) -> hours.merge(d.day(), d.hours(), Double::sum));
+            int total = 0;
+            int undated = 0;
+            Map<String, Integer> worked = new TreeMap<>();
+            for (TestCase tc : cases.getOrDefault(f.id(), List.of())) {
+                String key = c.statuses().classify(tc.result(), tc.pic());
+                if (!c.inScope(key, tc.scope())) continue;
+                total++;
+                if (!c.statuses().worked(key)) continue;
+                if (tc.testDate() == null) undated++;
+                else worked.merge(tc.testDate(), 1, Integer::sum);
+            }
+            out.add(new FunctionTests(f.taskName(), f.functionName(), f.id(), total, TestPlan.casesPerDay(total, createEstimate(fn), hours),
+                    worked, undated));
+        }
+        return out;
+    }
+
+    private static boolean blank(@Nullable String s) {
+        return s == null || s.isBlank();
+    }
+}
