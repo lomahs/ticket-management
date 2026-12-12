@@ -84,7 +84,8 @@ class ApiTestingTest extends ApiTestSupport {
         assertThat(call(get(BASE + "/PAY-1100/summary").with(as(AN))).json().get("rows")).isNotEmpty();
         assertThat(call(get(BASE + "/PAY-1100/daily").with(as(AN))).json().get("rows")).isNotEmpty();
         assertThat(call(get(BASE + "/PAY-1100/cases?status=OK").with(as(AN))).json()).isNotEmpty();
-        assertThat(call(get(BASE + "/PAY-1100/functions").with(as(AN))).json()).isNotEmpty();
+        // only the functions of an Execute Task can be linked, and the tests' demo has no test phase (tracker.demo.test-phase)
+        assertThat(call(get(BASE + "/PAY-1100/functions").with(as(AN))).json()).isEmpty();
         assertThat(call(get(BASE + "/PAY-1100/burndown").with(as(AN))).json().get("chart").get("total").asInt()).isZero();
     }
 

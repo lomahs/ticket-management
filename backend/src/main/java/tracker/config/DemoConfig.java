@@ -14,6 +14,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.springframework.beans.factory.SmartInitializingSingleton;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
 import org.springframework.context.annotation.Bean;
@@ -38,6 +39,16 @@ import tracker.application.ports.MemberRepository;
 import tracker.application.ports.SecretBox;
 import tracker.application.ports.SettingsRepository;
 import tracker.application.ports.TestingRepository;
+import tracker.application.ports.EstimationRepository;
+import tracker.application.ports.PlanCellRepository;
+import tracker.application.service.EstimationService;
+import tracker.application.service.TicketService;
+import tracker.application.service.TicketService.NewTicket;
+import tracker.application.settings.SettingsStore;
+import tracker.domain.AnkenScope;
+import tracker.domain.EstimationRow;
+import tracker.domain.Permissions;
+import tracker.domain.Viewer;
 import tracker.application.ports.TicketNoteRepository;
 import tracker.application.service.SystemService.Mode;
 import tracker.application.settings.TrackerSettings;
@@ -67,8 +78,16 @@ public class DemoConfig {
         return new Mode("demo");
     }
 
-    /** The demo test case files Testing loads for PAY-1100, as {@code test-management}'s samples. */
-    static final List<String> DEMO_TEST_FILES = List.of("TC_Sample_01.xlsx", "TC_Sample_02.xlsx", "TC_Sample_04.xlsx");
+    /**
+     * The demo test case files Testing loads for PAY-1100, {@code test-management}'s samples: shipped name → the Execute
+     * function of phase ITA each one tests.
+     */
+    static final Map<String, String> DEMO_TEST_FILES = new java.util.LinkedHashMap<>(Map.of(
+            "TC_Sample_01.xlsx", "Payment gateway timeout handling",
+            "TC_Sample_02.xlsx", "Payment result notification",
+            "TC_Sample_04.xlsx", "Partial refund"));
+    /** The days the demo plans the Create step of each ITA Execute function, 4 h each: around the samples' Test Dates. */
+    static final List<String> DEMO_EXECUTE_DAYS = List.of("2026-09-03", "2026-09-04", "2026-09-07", "2026-09-08", "2026-09-09", "2026-09-10");
 
     /**
      * Gives PAY-1100 a folder of test case files: the samples are copied next to the database ({@code <database file>-testing/
@@ -76,8 +95,15 @@ public class DemoConfig {
      */
     @Bean
     @Order(Ordered.LOWEST_PRECEDENCE)
-    public ApplicationRunner demoTestCases(TestingRepository testing, SeedRepository seeds, DataSourceProperties db, Clock clock) {
+    public ApplicationRunner demoTestCases(TestingRepository testing, SeedRepository seeds, DataSourceProperties db, Clock clock,
+                                           SettingsStore store, TicketService tickets, EstimationService estimation,
+                                           EstimationRepository estimationRows, PlanCellRepository cells,
+                                           @Value("${tracker.demo.test-phase:true}") boolean testPhase) {
         return args -> {
+            if (testPhase && !seeds.done("demo_testing_phase")) {
+                demoTestPhase(store, tickets, estimation, estimationRows, cells);
+                seeds.markDone("demo_testing_phase", Instant.now(clock).toString());
+            }
             if (seeds.done("demo_testing_folder")) {
                 return;
             }
@@ -87,16 +113,52 @@ public class DemoConfig {
                     : Path.of(url.substring("jdbc:sqlite:".length()).split("\\?", 2)[0] + "-testing");
             Path folder = base.resolve("PAY-1100").toAbsolutePath().normalize();
             Files.createDirectories(folder);
-            for (String name : DEMO_TEST_FILES) {
-                try (InputStream in = DemoConfig.class.getResourceAsStream("/demo/testing/" + name)) {
+            Files.createDirectories(folder.resolve("ITA"));
+            for (Map.Entry<String, String> f : DEMO_TEST_FILES.entrySet()) {
+                try (InputStream in = DemoConfig.class.getResourceAsStream("/demo/testing/" + f.getKey())) {
                     if (in != null) {
-                        Files.copy(in, folder.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+                        Files.copy(in, folder.resolve("ITA").resolve("ITA-Execute_" + f.getValue() + ".xlsx"), StandardCopyOption.REPLACE_EXISTING);
                     }
                 }
             }
             testing.saveFolder("PAY-1100", folder.toString());
             seeds.markDone("demo_testing_folder", Instant.now(clock).toString());
         };
+    }
+
+    /**
+     * Phase ITA on PAY-1100, as a test plan has it: Tasks ITA Create test case and ITA Execute in Jira, and on the Detail plan
+     * the demo files' three functions under each, the Execute ones with their Create step planned on {@link #DEMO_EXECUTE_DAYS}.
+     */
+    static void demoTestPhase(SettingsStore store, TicketService tickets, EstimationService estimation, EstimationRepository estimationRows,
+                              PlanCellRepository cells) {
+        String epic = "PAY-1100";
+        store.update(s -> {
+            WorkStructure st = s.structureOf(epic);
+            if (st.phases().contains("ITA")) return;
+            s.anken.get(epic).structure = new WorkStructure(Stream.concat(st.phases().stream(), Stream.of("ITA")).toList(),
+                    Stream.concat(st.tasks().stream(), Stream.of(new TaskTemplate("[*] ITA *", "ITA", "PAY"))).toList(), st.daily());
+        });
+        AnkenScope scope = new AnkenScope(Set.of(epic));
+        Viewer admin = new Viewer("minh.hoang@acme.vn", "Minh", "minh", Role.BAL, true, AccessStatus.ACTIVE, Permissions.defaults(Role.BAL));
+        Map<String, String> created = tickets.applyBatch(admin, scope, epic, List.of(), List.of(
+                new NewTicket("create", false, null, null, "[PAY] ITA Create test case", "minh", null, null, null, null, List.of()),
+                new NewTicket("execute", false, null, null, "[PAY] ITA Execute", "minh", null, null, null, null, List.of()))).created();
+        List<EstimationRow> rows = new java.util.ArrayList<>();
+        int pos = 0;
+        for (String fn : DEMO_TEST_FILES.values()) {
+            rows.add(new EstimationRow(0, epic, pos++, "", "", fn, 3, 16, null, null, null, created.get("create"), null));
+        }
+        for (String fn : DEMO_TEST_FILES.values()) {
+            rows.add(new EstimationRow(0, epic, pos++, "", "", fn, 3, 24, null, null, null, created.get("execute"), null));
+        }
+        List<EstimationRow> kept = new java.util.ArrayList<>(estimationRows.findByEpic(epic));
+        kept.addAll(rows);
+        estimation.save(scope, epic, kept);
+        List<PlanCellRepository.Cell> typed = new java.util.ArrayList<>();
+        estimationRows.findByEpic(epic).stream().filter(r -> created.get("execute").equals(r.taskKey()))
+                .forEach(r -> DEMO_EXECUTE_DAYS.forEach(d -> typed.add(new PlanCellRepository.Cell(r.id() + ":create", d, 4, false))));
+        cells.saveRowCells(typed);
     }
 
     /** Kept in {@code <database file>-jira.json}, so each database has its own site; an in-memory database keeps it in memory. */
