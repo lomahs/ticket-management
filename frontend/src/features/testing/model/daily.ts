@@ -2,7 +2,7 @@ import type { Schemas } from '../../../shared/api/types';
 import { sortBy, type SortBy } from './sort';
 
 /** Daily's filters; unset: no filter. Dates are ISO and inclusive. */
-export interface DailyFilter { file?: number; device?: string; pic?: string; from?: string; to?: string }
+export interface DailyFilter { phase?: string; file?: number; device?: string; pic?: string; from?: string; to?: string }
 
 /** Cases of a row by status, all of them (total) and those executed (OK, NG, NG-OK). */
 export interface DailyCounts { counts: Record<string, number>; total: number; executed: number }

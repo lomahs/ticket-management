@@ -4,6 +4,17 @@ import { sortBy, type SortBy } from './sort';
 type Row = Schemas['SummaryRow'];
 type Status = Schemas['Status'];
 
+/** The ids of the files of one phase; null for every phase (spec 2026-12-13, rules 2 and 9). */
+export function filesOfPhase(files: Schemas['FileInfo'][], phase: string | undefined): Set<number> | null {
+  return phase ? new Set(files.filter((f) => f.phase === phase).map((f) => f.id)) : null;
+}
+
+/** The Summary of one phase: its files and their rows only; the whole Summary for every phase. */
+export function ofPhase(v: Schemas['SummaryView'], phase: string | undefined): Schemas['SummaryView'] {
+  const ids = filesOfPhase(v.files, phase);
+  return ids ? { ...v, files: v.files.filter((f) => ids.has(f.id)), rows: v.rows.filter((r) => ids.has(r.file_id)) } : v;
+}
+
 /** How the Summary lists a file: one row per device, per device type (family) or one row for the whole file. */
 export type RowMode = 'split' | 'family' | 'combined';
 

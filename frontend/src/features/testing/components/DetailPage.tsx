@@ -8,6 +8,8 @@ import { useMeta } from '../../../shared/api/queries';
 import { useOpenTicket } from '../../../shared/state/ticket';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { casesQuery, summaryQuery } from '../api';
+import { PhasePicker } from './TableBits';
+import { filesOfPhase, ofPhase } from '../model/summary';
 import { filterCases, sortCases, type CaseKey } from '../model/detail';
 import { FilterChip, StatusChip } from './StatusCells';
 import { TestingHead, WithAnken } from './TestingTabs';
@@ -39,8 +41,10 @@ const COLUMNS: [CaseKey, string][] = [
   ['test_date', 'Date'], ['pic', 'PIC'], ['ticket_id', 'Ticket'], ['note', 'Note'],
 ];
 
-function Detail({ epic, v }: { epic: string; v: Schemas['SummaryView'] }) {
+function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] }) {
   const search = route.useSearch();
+  const v = ofPhase(whole, search.phase);
+  const ids = filesOfPhase(whole.files, search.phase);
   const navigate = route.useNavigate();
   const review = v.statuses.filter((s) => s.review).map((s) => s.key);
   const counting = v.scopes.filter((g) => !g.excluded).map((g) => g.key);
@@ -57,7 +61,7 @@ function Detail({ epic, v }: { epic: string; v: Schemas['SummaryView'] }) {
   const set = (patch: Partial<typeof search>) => { setPage(0); void navigate({ search: (s) => ({ ...s, ...patch }) }); };
   const toggle = (list: string[], k: string) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
   const files = new Map(v.files.map((f) => [f.id, f.name]));
-  const all = cases.data ?? [];
+  const all = (cases.data ?? []).filter((c) => ids == null || ids.has(c.file_id));
   const devices = [...new Set(all.map((c) => c.device))].sort();
   const families = [...new Set(all.map((c) => c.family))].sort();
   const pics = [...new Set(all.map((c) => c.pic).filter(Boolean))].sort();
@@ -82,6 +86,7 @@ function Detail({ epic, v }: { epic: string; v: Schemas['SummaryView'] }) {
           {v.scopes.map((g) => <FilterChip key={g.key} label={g.excluded ? `${g.label} (not counted)` : g.label} pressed={scopes.includes(g.key)} onClick={() => set({ scope: toggle(scopes, g.key) })} />)}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <PhasePicker phases={whole.phases} value={search.phase} onChange={(p) => set({ phase: p, file: undefined })} />
           <select className="tc-select" aria-label="File" value={search.file ?? ''} style={{ width: 200 }}
             onChange={(e) => set({ file: e.target.value ? Number(e.target.value) : undefined })}>
             <option value="">Every file</option>
@@ -120,7 +125,7 @@ function Detail({ epic, v }: { epic: string; v: Schemas['SummaryView'] }) {
         </div>
         {cases.isError ? <QueryError error={cases.error} /> : cases.isPending ? <Loading /> : (
           <div style={{ overflowX: 'auto' }}>
-            <table className="tc-table">
+            <table className="tc-table" aria-label="Cases">
               <thead>
                 <tr>
                   {COLUMNS.map(([k, l]) => (

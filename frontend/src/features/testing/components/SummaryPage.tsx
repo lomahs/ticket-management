@@ -6,10 +6,10 @@ import { Icon, IconButton } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { summaryQuery } from '../api';
-import { executedOf, groupRows, sortSummary, totals, type RowMode, type SummaryKey } from '../model/summary';
+import { executedOf, groupRows, sortSummary, totals, type RowMode, type SummaryKey, ofPhase } from '../model/summary';
 import type { SortBy } from '../model/sort';
 import { functionLabel, toneOf } from '../model/tone';
-import { countColor, pct, SortTh, StackBar } from './TableBits';
+import { countColor, pct, SortTh, StackBar, PhasePicker } from './TableBits';
 import { TestingHead, WithAnken } from './TestingTabs';
 
 const route = getRouteApi('/app/testing');
@@ -18,7 +18,7 @@ const MODES: [RowMode, string][] = [['combined', 'Combined'], ['family', 'By dev
 
 /** The uploaded results of the anken: totals, then one table per scope group; every count opens those cases in Detail. */
 export function SummaryPage() {
-  const { rows = 'combined', file } = route.useSearch();
+  const { rows = 'combined', file, phase } = route.useSearch();
   const navigate = route.useNavigate();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%', minWidth: 0 }}>
@@ -26,23 +26,36 @@ export function SummaryPage() {
         <span className="eyebrow">Rows</span>
         <Seg outline items={MODES} value={rows} onPick={(m) => void navigate({ search: (s) => ({ ...s, rows: m === 'combined' ? undefined : m }) })} />
       </TestingHead>
-      <WithAnken>{(epic) => <Summary epic={epic} mode={rows} file={file} clearFile={() => void navigate({ search: (s) => ({ ...s, file: undefined }) })} />}</WithAnken>
+      <WithAnken>{(epic) => <Summary epic={epic} mode={rows} file={file} phase={phase} clearFile={() => void navigate({ search: (s) => ({ ...s, file: undefined }) })}
+        setPhase={(p) => void navigate({ search: (s) => ({ ...s, phase: p }) })} />}</WithAnken>
     </div>
   );
 }
 
-function Summary({ epic, mode, file, clearFile }: { epic: string; mode: RowMode; file?: number; clearFile: () => void }) {
+function Summary({ epic, mode, file, phase, clearFile, setPhase }: {
+  epic: string; mode: RowMode; file?: number; phase?: string; clearFile: () => void; setPhase: (phase: string | undefined) => void;
+}) {
   const q = useQuery(summaryQuery(epic));
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
-  const v = q.data;
-  if (!v.rows.length) {
+  if (!q.data.rows.length) {
     return <div className="card" style={{ padding: 20, color: 'var(--text-muted)' }}>No results uploaded yet. Load the folder in Tool, then Upload results.</div>;
+  }
+  const v = ofPhase(q.data, phase);
+  const picker = (
+    <section className="card" aria-label="Filters" style={{ padding: '12px 16px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      <PhasePicker phases={q.data.phases} value={phase} onChange={setPhase} />
+      <span className="eyebrow">A file belongs to the phase of the Execute Task its function is under.</span>
+    </section>
+  );
+  if (!v.rows.length) {
+    return <>{picker}<div className="card" style={{ padding: 20, color: 'var(--text-muted)' }}>No results uploaded in phase {phase} yet.</div></>;
   }
   const shown = file == null ? v.rows : v.rows.filter((r) => r.file_id === file);
   const one = file == null ? null : v.files.find((f) => f.id === file);
   return (
     <>
+      {picker}
       {one && (
         <div className="eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <Icon name="file-spreadsheet" size={14} />Only {one.name}

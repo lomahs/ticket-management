@@ -8,10 +8,11 @@ import { Legend } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { useMeta } from '../../../shared/api/queries';
 import { dailyQuery, summaryQuery } from '../api';
+import { filesOfPhase } from '../model/summary';
 import { attain, pivot, sortDaily, type DailyCounts, type DailyFilter, type DailyKey } from '../model/daily';
 import type { SortBy } from '../model/sort';
 import { functionLabel } from '../model/tone';
-import { countColor, SortTh } from './TableBits';
+import { countColor, SortTh, PhasePicker } from './TableBits';
 import { TestingHead, WithAnken } from './TestingTabs';
 
 const route = getRouteApi('/app/testing/daily');
@@ -36,16 +37,20 @@ function Daily({ epic }: { epic: string }) {
   if (daily.isError) return <QueryError error={daily.error} />;
   if (meta.isError) return <QueryError error={meta.error} />;
   const set = (patch: Partial<DailyFilter>) => void navigate({ search: (s) => ({ ...s, ...patch }) });
-  const rows = daily.data.rows;
+  const ids = filesOfPhase(meta.data.files, f.phase);
+  const rows = daily.data.rows.filter((r) => ids == null || ids.has(r.file_id));
+  const plan = daily.data.plan.filter((c) => ids == null || ids.has(c.file_id));
+  const files = meta.data.files.filter((x) => ids == null || ids.has(x.id));
   const devices = [...new Set(rows.map((r) => r.device))].sort();
   const pics = [...new Set(rows.map((r) => r.pic).filter(Boolean))].sort();
-  const p = pivot(rows, daily.data.plan, f, today);
+  const p = pivot(rows, plan, f, today);
   return (
     <>
       <section className="card" aria-label="Filters" style={{ padding: '12px 16px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <PhasePicker phases={meta.data.phases} value={f.phase} onChange={(p) => set({ phase: p, file: undefined })} />
         <select className="tc-select" aria-label="File" value={f.file ?? ''} style={{ width: 200 }} onChange={(e) => set({ file: e.target.value ? Number(e.target.value) : undefined })}>
           <option value="">Every file</option>
-          {meta.data.files.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          {files.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
         </select>
         <select className="tc-select" aria-label="Device" value={f.device ?? ''} style={{ width: 180 }} onChange={(e) => set({ device: e.target.value || undefined })}>
           <option value="">Every device</option>

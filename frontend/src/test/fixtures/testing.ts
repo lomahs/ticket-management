@@ -4,7 +4,7 @@ import scopeGroups from '../../../../backend/src/main/resources/testing/scope_gr
 import deviceGroups from '../../../../backend/src/main/resources/testing/device_groups.json';
 import sheetLabels from '../../../../backend/src/main/resources/testing/sheet_labels.json';
 
-const TASK = '[BookUI][LocalTask] ITA Create test case';
+const TASK = '[BookUI][LocalTask] ITA Execute';
 
 export const testingConfig = {
   result_status: JSON.stringify(resultStatus),
@@ -15,7 +15,7 @@ export const testingConfig = {
 
 const file = (over: Record<string, unknown>) => ({
   id: null, name: '', state: 'new', has_tool_data: true, blocks: 1, cases: 0, changed: 0, error: null,
-  task: null, function: null, uploaded_at: null, uploaded_by: null, ...over,
+  task: null, function: null, uploaded_at: null, uploaded_by: null, phase: null, suggestion: null, ...over,
 });
 
 export const source = {
@@ -23,9 +23,9 @@ export const source = {
   loaded_at: '2026-10-07T09:00:00Z',
   files: [
     file({ name: 'TC_Sample_01.xlsx', blocks: 2, cases: 40 }),
-    file({ id: 7, name: 'TC_Sample_02.xlsx', state: 'changed', cases: 20, changed: 3, task: TASK, function: 'Login', uploaded_at: '2026-10-06T10:00:00Z', uploaded_by: 'Minh' }),
+    file({ id: 7, name: 'TC_Sample_02.xlsx', state: 'changed', cases: 20, changed: 3, task: TASK, function: 'Login', uploaded_at: '2026-10-06T10:00:00Z', uploaded_by: 'Minh', phase: 'ITA' }),
     file({ name: 'TC_Sample_03.xlsx', has_tool_data: false, blocks: 0 }),
-    file({ id: 8, name: 'TC_Sample_04.xlsx', state: 'same', cases: 12, uploaded_at: '2026-10-06T10:00:00Z', uploaded_by: 'Minh' }),
+    file({ id: 8, name: 'TC_Sample_04.xlsx', state: 'same', cases: 12, uploaded_at: '2026-10-06T10:00:00Z', uploaded_by: 'Minh', suggestion: { task: TASK, function: 'Checkout' } }),
     file({ id: 9, name: 'Old.xlsx', state: 'missing', cases: 5, uploaded_at: '2026-10-01T10:00:00Z', uploaded_by: 'Minh' }),
   ],
 };
@@ -57,7 +57,8 @@ const zero = Object.fromEntries(statuses.map((s) => [s.key, 0]));
 const counts = (c: Record<string, number>) => ({ ...zero, ...c });
 export const summary = {
   statuses, scopes,
-  files: [{ id: 7, name: 'TC_Sample_02.xlsx', task: TASK, function: 'Login' }, { id: 8, name: 'TC_Sample_04.xlsx', task: null, function: null }],
+  files: [{ id: 7, name: 'TC_Sample_02.xlsx', task: TASK, function: 'Login', phase: 'ITA' }, { id: 8, name: 'TC_Sample_04.xlsx', task: null, function: null, phase: null }],
+  phases: ['ITA'],
   rows: [
     { scope_group: 'FPT', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: counts({ OK: 10, NG: 2, 'NG-OK': 1, Pending: 1, NYS: 6 }), total: 20 },
     { scope_group: 'FPT', file_id: 7, device: 'iPad Air', family: 'iPad', counts: counts({ OK: 5, NYS: 5 }), total: 10 },
@@ -77,7 +78,7 @@ export const cases = [
   kase({ case_no: '12', row: 15, ticket_id: 'BUG-77' }),
 ];
 
-const day = (file_id: number, device: string, date: string, pic: string, executed: number) => ({ file_id, device, date, pic, executed, counts: { OK: executed } });
+export const day = (file_id: number, device: string, date: string, pic: string, executed: number) => ({ file_id, device, date, pic, executed, counts: { OK: executed } });
 export const dailyView = {
   rows: [day(7, 'iPhone 15', '2026-10-05', 'Lan', 3), day(7, 'iPad Air', '2026-10-05', 'Huy', 2), day(7, 'iPhone 15', '2026-10-06', 'Huy', 4)],
   plan: ['2026-10-05', '2026-10-06', '2026-10-07'].map((date) => ({ file_id: 7, date, cases: 5 })),
@@ -86,7 +87,7 @@ export const dailyView = {
 const point = (date: string, plan_remaining: number, actual_remaining: number | null, off = false) => ({ date, off, plan_remaining, actual_remaining });
 export const burndownView = {
   chart: {
-    total: 20, without_plan: ['[BookUI][LocalTask] ITA Create test case › Checkout'],
+    total: 20, without_plan: ['[BookUI][LocalTask] ITA Execute › Checkout'],
     days: [point('2026-10-04', 20, 20), point('2026-10-05', 13.33, 15), point('2026-10-06', 6.67, 12), point('2026-10-07', 0, 12), point('2026-10-08', 0, null)],
   },
   linked: [functions[0]],

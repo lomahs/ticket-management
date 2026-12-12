@@ -33,9 +33,9 @@ export const dailyQuery = (epic: string) => ({
   queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/daily', path(epic))),
 });
 
-export const burndownQuery = (epic: string, file?: number) => ({
-  queryKey: key(epic, 'burndown', file ?? null),
-  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/burndown', { params: { path: { epic }, query: file ? { file } : {} } })),
+export const burndownQuery = (epic: string, file?: number, phase?: string) => ({
+  queryKey: key(epic, 'burndown', file ?? null, phase ?? null),
+  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/burndown', { params: { path: { epic }, query: { ...(file ? { file } : {}), ...(phase ? { phase } : {}) } } })),
 });
 
 export const casesQuery = (epic: string, statuses: string[]) => ({

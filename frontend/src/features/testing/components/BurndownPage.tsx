@@ -6,7 +6,8 @@ import { Icon } from '../../../shared/ds';
 import { D, dm, WDN } from '../../../shared/format/dates';
 import { BurndownChart } from '../../../shared/ui/BurndownChart';
 import { Loading, QueryError } from '../../../shared/ui/states';
-import { burndownQuery, functionsQuery } from '../api';
+import { burndownQuery, functionsQuery, summaryQuery } from '../api';
+import { PhasePicker } from './TableBits';
 import { functionLabel } from '../model/tone';
 import { TestingHead, WithAnken } from './TestingTabs';
 
@@ -24,15 +25,17 @@ export function BurndownPage() {
 }
 
 function Burndown({ epic }: { epic: string }) {
-  const { file } = route.useSearch();
+  const { file, phase } = route.useSearch();
   const navigate = route.useNavigate();
   const today = useMeta().data?.today;
   const fns = useQuery(functionsQuery(epic));
-  const q = useQuery({ ...burndownQuery(epic, file), placeholderData: keepPreviousData });
-  const linked = (fns.data ?? []).filter((f) => f.file_id != null);
+  const meta = useQuery(summaryQuery(epic));
+  const q = useQuery({ ...burndownQuery(epic, file, phase), placeholderData: keepPreviousData });
+  const linked = (fns.data ?? []).filter((f) => f.file_id != null && (!phase || f.phase === phase));
   return (
     <>
       <section className="card" aria-label="Filters" style={{ padding: '12px 16px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        <PhasePicker phases={meta.data?.phases ?? []} value={phase} onChange={(p) => void navigate({ search: (s) => ({ ...s, phase: p, file: undefined }) })} />
         <select className="tc-select" aria-label="Function" value={file ?? ''} style={{ width: 340 }}
           onChange={(e) => void navigate({ search: (s) => ({ ...s, file: e.target.value ? Number(e.target.value) : undefined }) })}>
           <option value="">Every linked function</option>

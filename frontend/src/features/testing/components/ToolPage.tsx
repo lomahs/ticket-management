@@ -14,7 +14,7 @@ import {
   functionsQuery, sourceQuery, testingConfigQuery, useBrowse, useClear, useLinkFunction, useLoad, useRemoveFile, useSetFolder,
   useToolData, useUpload,
 } from '../api';
-import { statusesOf, type StatusDef } from '../model/tone';
+import { functionLabel, statusesOf, type StatusDef } from '../model/tone';
 import { FunctionPicker } from './FunctionPicker';
 import { TestingHead, WithAnken } from './TestingTabs';
 
@@ -77,6 +77,9 @@ function ToolView({ epic, view, functions, statuses, write }: {
   const [clearing, setClearing] = useState(false);
   const [removing, setRemoving] = useState<FileRow | null>(null);
   const files = view.files;
+  // phases in the Detail plan's order (the functions come in it), then *No phase* (spec 2026-12-13, rule 10)
+  const order = [...new Set([...functions.map((f) => f.phase), ...files.map((f) => f.phase).filter((p): p is string => !!p).sort()])];
+  const groups = [...order, null].map((phase) => ({ phase, files: files.filter((f) => (f.phase ?? null) === phase) })).filter((g) => g.files.length);
   const selectable = files.filter(usable).map((f) => f.name);
   const chosen = picked.filter((n) => selectable.includes(n));
   const lastUpload = files.filter((f) => f.uploaded_at).sort((a, b) => (b.uploaded_at ?? '').localeCompare(a.uploaded_at ?? ''))[0];
@@ -139,7 +142,17 @@ function ToolView({ epic, view, functions, statuses, write }: {
               </tr>
             </thead>
             <tbody>
-              {files.map((f) => (
+              {groups.map((g) => (
+                <Fragment key={g.phase ?? ''}>
+                  <tr className="tc-phase">
+                    <td colSpan={write ? 7 : 5}>
+                      {g.phase ?? 'No phase'}{' '}
+                      <span className="eyebrow" style={{ fontWeight: 400, marginLeft: 4 }}>
+                        · {g.files.length} file{g.files.length === 1 ? '' : 's'}{g.phase == null ? ' · not linked to the function of an Execute Task' : ''}
+                      </span>
+                    </td>
+                  </tr>
+              {g.files.map((f) => (
                 <Fragment key={f.name}>
                   <tr>
                     {write && (
@@ -158,6 +171,10 @@ function ToolView({ epic, view, functions, statuses, write }: {
                     <td style={{ maxWidth: 0 }}>
                       <FunctionPicker file={f} functions={functions} editable={write} busy={link.isPending}
                         onPick={(task, fn) => { if (f.id != null) link.mutateAsync({ id: f.id, task, fn }).catch(fail); }} />
+                      {write && !f.task && f.suggestion && (
+                        <Suggestion file={f} suggestion={f.suggestion} busy={link.isPending}
+                          onLink={(s) => { if (f.id != null) link.mutateAsync({ id: f.id, task: s.task, fn: s.function }).catch(fail); }} />
+                      )}
                     </td>
                     <td className="num mono">{f.cases}</td>
                     <td>
@@ -182,6 +199,8 @@ function ToolView({ epic, view, functions, statuses, write }: {
                       </td>
                     </tr>
                   )}
+                </Fragment>
+              ))}
                 </Fragment>
               ))}
             </tbody>
@@ -422,6 +441,22 @@ function RemoveDialog({ f, busy, close, confirm }: { f: FileRow; busy: boolean; 
           <Button disabled={busy} onClick={confirm}>Remove</Button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The Execute function the file name suggests (spec 2026-12-13, rule 6): the PIM confirms it with Link, or picks another. */
+function Suggestion({ file, suggestion, busy, onLink }: {
+  file: FileRow; suggestion: Schemas['Suggestion']; busy: boolean; onLink: (s: Schemas['Suggestion']) => void;
+}) {
+  const label = functionLabel(suggestion.task, suggestion.function);
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, minWidth: 0 }}>
+      <span className="eyebrow" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>Suggested: {label}</span>
+      <Button appearance="subtle" size="sm" iconBefore="link" aria-label={`Link ${file.name} to ${label}`} disabled={file.id == null || busy}
+        title={file.id == null ? 'Upload the file first' : undefined} onClick={() => onLink(suggestion)}>
+        Link
+      </Button>
     </div>
   );
 }
