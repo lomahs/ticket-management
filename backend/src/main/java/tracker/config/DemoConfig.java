@@ -1,6 +1,9 @@
 package tracker.config;
 
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -34,6 +37,7 @@ import tracker.application.ports.JiraReaderFactory;
 import tracker.application.ports.MemberRepository;
 import tracker.application.ports.SecretBox;
 import tracker.application.ports.SettingsRepository;
+import tracker.application.ports.TestingRepository;
 import tracker.application.ports.TicketNoteRepository;
 import tracker.application.service.SystemService.Mode;
 import tracker.application.settings.TrackerSettings;
@@ -61,6 +65,38 @@ public class DemoConfig {
     @Bean
     public Mode mode() {
         return new Mode("demo");
+    }
+
+    /** The demo test case files Testing loads for PAY-1100, as {@code test-management}'s samples. */
+    static final List<String> DEMO_TEST_FILES = List.of("TC_Sample_01.xlsx", "TC_Sample_02.xlsx", "TC_Sample_04.xlsx");
+
+    /**
+     * Gives PAY-1100 a folder of test case files: the samples are copied next to the database ({@code <database file>-testing/
+     * PAY-1100}), so Create TOOL_DATA and Clear results write a copy, never the files shipped. Runs once, like the seed.
+     */
+    @Bean
+    @Order(Ordered.LOWEST_PRECEDENCE)
+    public ApplicationRunner demoTestCases(TestingRepository testing, SeedRepository seeds, DataSourceProperties db, Clock clock) {
+        return args -> {
+            if (seeds.done("demo_testing_folder")) {
+                return;
+            }
+            String url = db.determineUrl();
+            Path base = url == null || !url.startsWith("jdbc:sqlite:") || url.contains(":memory:")
+                    ? Files.createTempDirectory("tracker-demo-testing")
+                    : Path.of(url.substring("jdbc:sqlite:".length()).split("\\?", 2)[0] + "-testing");
+            Path folder = base.resolve("PAY-1100").toAbsolutePath().normalize();
+            Files.createDirectories(folder);
+            for (String name : DEMO_TEST_FILES) {
+                try (InputStream in = DemoConfig.class.getResourceAsStream("/demo/testing/" + name)) {
+                    if (in != null) {
+                        Files.copy(in, folder.resolve(name), StandardCopyOption.REPLACE_EXISTING);
+                    }
+                }
+            }
+            testing.saveFolder("PAY-1100", folder.toString());
+            seeds.markDone("demo_testing_folder", Instant.now(clock).toString());
+        };
     }
 
     /** Kept in {@code <database file>-jira.json}, so each database has its own site; an in-memory database keeps it in memory. */

@@ -1,0 +1,177 @@
+package tracker.adapters.web;
+
+import java.util.List;
+import java.util.Map;
+
+import org.jspecify.annotations.Nullable;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import tracker.adapters.web.auth.Open;
+import tracker.adapters.web.auth.Open.Rule;
+import tracker.adapters.web.auth.Requires;
+import tracker.application.service.ScopeService;
+import tracker.application.service.TestingService;
+import tracker.application.service.TestingService.BurndownView;
+import tracker.application.service.TestingService.CaseRow;
+import tracker.application.service.TestingService.ClearResult;
+import tracker.application.service.TestingService.DailyView;
+import tracker.application.service.TestingService.FunctionOption;
+import tracker.application.service.TestingService.SourceView;
+import tracker.application.service.TestingService.SummaryView;
+import tracker.application.service.TestingService.ToolDataResult;
+import tracker.domain.AnkenScope;
+import tracker.domain.Feature;
+import tracker.domain.Level;
+import tracker.domain.Viewer;
+
+/** Testing: the test case files of an anken (Tool), their figures (Summary, Daily, Detail, Burndown) and the config. */
+@RestController
+@RequestMapping("/api/v1/testing")
+public class TestingApi {
+    private final TestingService testing;
+    private final ScopeService scopes;
+
+    public TestingApi(TestingService testing, ScopeService scopes) {
+        this.testing = testing;
+        this.scopes = scopes;
+    }
+
+    public record PathIn(@Nullable String path) {
+    }
+
+    public record PathOut(@Nullable String path) {
+    }
+
+    /** @param files names as Tool lists them; none: every file loaded */
+    public record FilesIn(@Nullable List<String> files) {
+    }
+
+    public record ToolDataIn(@Nullable List<String> files, boolean apply) {
+    }
+
+    /** @param keep the statuses whose rows keep their results */
+    public record ClearIn(@Nullable List<String> files, @Nullable List<String> keep, boolean apply) {
+    }
+
+    /** Both null to unlink. */
+    public record LinkIn(@Nullable String task, @Nullable String function) {
+    }
+
+    private AnkenScope scope(Viewer v, String epic) {
+        return scopes.scope(v, epic);
+    }
+
+    /** The four configs, each as its JSON text. */
+    @Requires(feature = Feature.TESTING, level = Level.READ)
+    @GetMapping("/config")
+    public Map<String, String> config() {
+        return testing.config();
+    }
+
+    @Open(Rule.ADMIN)
+    @PutMapping("/config/{name}")
+    public Map<String, String> saveConfig(@PathVariable String name, @RequestBody JsonNode body, Viewer viewer) {
+        return testing.saveConfig(name, body.toString(), viewer);
+    }
+
+    /** Opens the folder dialog on the machine that runs Team Tracker. */
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PostMapping("/browse")
+    public PathOut browse(@RequestBody PathIn body) {
+        return new PathOut(testing.browse(body.path()));
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.READ)
+    @GetMapping("/{epic}/source")
+    public SourceView source(@PathVariable String epic, Viewer viewer) {
+        return testing.source(scope(viewer, epic), epic);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PutMapping("/{epic}/source")
+    public SourceView setFolder(@PathVariable String epic, @RequestBody PathIn body, Viewer viewer) {
+        return testing.setFolder(scope(viewer, epic), epic, body.path());
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PostMapping("/{epic}/load")
+    public SourceView load(@PathVariable String epic, Viewer viewer) {
+        return testing.load(scope(viewer, epic), epic);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PostMapping("/{epic}/tool-data")
+    public List<ToolDataResult> toolData(@PathVariable String epic, @RequestBody ToolDataIn body, Viewer viewer) {
+        return testing.toolData(scope(viewer, epic), epic, orEmpty(body.files()), body.apply());
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PostMapping("/{epic}/clear")
+    public List<ClearResult> clear(@PathVariable String epic, @RequestBody ClearIn body, Viewer viewer) {
+        return testing.clear(scope(viewer, epic), epic, orEmpty(body.files()), orEmpty(body.keep()), body.apply());
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PostMapping("/{epic}/upload")
+    public SourceView upload(@PathVariable String epic, @RequestBody FilesIn body, Viewer viewer) {
+        return testing.upload(scope(viewer, epic), epic, orEmpty(body.files()), viewer);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @DeleteMapping("/{epic}/files/{id}")
+    public SourceView remove(@PathVariable String epic, @PathVariable long id, Viewer viewer) {
+        return testing.remove(scope(viewer, epic), epic, id);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PutMapping("/{epic}/files/{id}/function")
+    public SourceView link(@PathVariable String epic, @PathVariable long id, @RequestBody LinkIn body, Viewer viewer) {
+        return testing.link(scope(viewer, epic), epic, id, body.task(), body.function());
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.READ)
+    @GetMapping("/{epic}/functions")
+    public List<FunctionOption> functions(@PathVariable String epic, Viewer viewer) {
+        return testing.functions(scope(viewer, epic), epic);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.READ)
+    @GetMapping("/{epic}/summary")
+    public SummaryView summary(@PathVariable String epic, Viewer viewer) {
+        return testing.summary(scope(viewer, epic), epic);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.READ)
+    @GetMapping("/{epic}/daily")
+    public DailyView daily(@PathVariable String epic, Viewer viewer) {
+        return testing.daily(scope(viewer, epic), epic);
+    }
+
+    /** @param file one linked file; none: every linked file */
+    @Requires(feature = Feature.TESTING, level = Level.READ)
+    @GetMapping("/{epic}/burndown")
+    public BurndownView burndown(@PathVariable String epic, @RequestParam(required = false) @Nullable Long file, Viewer viewer) {
+        return testing.burndown(scope(viewer, epic), epic, file);
+    }
+
+    /** @param status the statuses wanted; none: every case */
+    @Requires(feature = Feature.TESTING, level = Level.READ)
+    @GetMapping("/{epic}/cases")
+    public List<CaseRow> cases(@PathVariable String epic, @RequestParam(required = false) @Nullable List<String> status, Viewer viewer) {
+        return testing.cases(scope(viewer, epic), epic, orEmpty(status));
+    }
+
+    private static List<String> orEmpty(@Nullable List<String> l) {
+        return l == null ? List.of() : l;
+    }
+}

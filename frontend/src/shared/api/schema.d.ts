@@ -222,7 +222,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete: operations["remove"];
+        delete: operations["remove_1"];
         options?: never;
         head?: never;
         patch?: never;
@@ -379,7 +379,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["burndown"];
+        get: operations["burndown_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -765,7 +765,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: operations["link"];
+        post: operations["link_1"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1652,6 +1652,246 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/testing/browse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["browse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["config"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/config/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["saveConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/burndown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["burndown"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["cases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["clear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["daily"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["remove"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/files/{id}/function": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["link"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/functions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["functions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["load"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["source"];
+        put: operations["setFolder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/tool-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["toolData"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["upload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ticket-check": {
         parameters: {
             query?: never;
@@ -1979,6 +2219,12 @@ export interface components {
             };
             updated: string[];
         };
+        BlockDiff: {
+            device: string;
+            fields: string[];
+            kind: string;
+            sheet: string;
+        };
         BoardRow: {
             assignee_id: string | null;
             /** Format: double */
@@ -2002,6 +2248,12 @@ export interface components {
             match: string;
             phase: string;
             workflow: boolean;
+        };
+        Burndown: {
+            days: components["schemas"]["Point"][];
+            /** Format: int32 */
+            total: number;
+            without_plan: string[];
         };
         BurndownChart: {
             /** Format: double */
@@ -2035,10 +2287,6 @@ export interface components {
             rows: components["schemas"]["BurndownTicket"][];
             today: string;
         };
-        BurndownOption: {
-            key: string;
-            label: string;
-        };
         BurndownTicket: {
             /** Format: double */
             actual_remaining_h: number | null;
@@ -2060,19 +2308,8 @@ export interface components {
             task_key: string;
         };
         BurndownView: {
-            ankens: components["schemas"]["BurndownOption"][];
-            burndown: components["schemas"]["BurndownChart"];
-            epic_key: string | null;
-            member: string | null;
-            members: string[];
-            phase: string | null;
-            phases: string[];
-            /** Format: int32 */
-            subtasks: number;
-            task: string | null;
-            tasks: components["schemas"]["BurndownOption"][];
-            title: string;
-            today: string;
+            chart: components["schemas"]["Burndown"];
+            linked: components["schemas"]["FunctionOption"][];
         };
         CalendarCell: {
             date: string;
@@ -2094,6 +2331,24 @@ export interface components {
         Capabilities: {
             jira_write: boolean;
             planning_push: boolean;
+        };
+        CaseRow: {
+            case_no: string;
+            device: string;
+            family: string;
+            /** Format: int64 */
+            file_id: number;
+            note: string;
+            pic: string;
+            result: string;
+            /** Format: int32 */
+            row: number;
+            scope: string;
+            scope_group: string;
+            sheet: string;
+            status: string;
+            test_date: string | null;
+            ticket_id: string;
         };
         CellBody: {
             day?: string;
@@ -2131,6 +2386,24 @@ export interface components {
             problems: string[];
             task_key: string;
             task_name: string;
+        };
+        ClearBlock: {
+            device: string;
+            /** Format: int32 */
+            rows: number;
+            sheet: string;
+        };
+        ClearIn: {
+            apply?: boolean;
+            files?: string[] | null;
+            keep?: string[] | null;
+        };
+        ClearResult: {
+            blocks: components["schemas"]["ClearBlock"][];
+            error: string | null;
+            file: string;
+            /** Format: int32 */
+            rows: number;
         };
         CopyIn: {
             from: string;
@@ -2338,6 +2611,10 @@ export interface components {
             /** Format: int32 */
             days: number;
         };
+        Derive: {
+            from: string;
+            when: string;
+        };
         DetailImportBody: {
             lines: components["schemas"]["ImportLineBody"][];
         };
@@ -2508,6 +2785,42 @@ export interface components {
             catalog: components["schemas"]["JiraField"][];
             fields: components["schemas"]["AppField"][];
         };
+        FileCounts: {
+            /** Format: int32 */
+            issues: number;
+            /** Format: int32 */
+            total: number;
+            /** Format: int32 */
+            worked: number;
+        };
+        FileInfo: {
+            function: string | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            task: string | null;
+        };
+        FileRow: {
+            /** Format: int32 */
+            blocks: number;
+            /** Format: int32 */
+            cases: number;
+            /** Format: int32 */
+            changed: number;
+            error: string | null;
+            function: string | null;
+            has_tool_data: boolean;
+            /** Format: int64 */
+            id: number | null;
+            name: string;
+            state: string;
+            task: string | null;
+            uploaded_at: string | null;
+            uploaded_by: string | null;
+        };
+        FilesIn: {
+            files?: string[] | null;
+        };
         FunctionCreateIn: {
             ba: string;
             bal: string;
@@ -2531,6 +2844,16 @@ export interface components {
             parent_key: string;
             /** Format: int32 */
             steps?: number | null;
+        };
+        FunctionOption: {
+            counts: components["schemas"]["FileCounts"] | null;
+            /** Format: double */
+            create_plan_estimate_h: number;
+            /** Format: int64 */
+            file_id: number | null;
+            function: string;
+            phase: string;
+            task: string;
         };
         FunctionPreview: {
             phase: string;
@@ -2563,6 +2886,13 @@ export interface components {
             phase: string;
             steps: (components["schemas"]["TaskCard"] | null)[];
             task_key: string;
+        };
+        Group: {
+            excluded: boolean;
+            fallback: boolean;
+            key: string;
+            label: string;
+            match: string[];
         };
         HandPicks: {
             ba: boolean;
@@ -2731,6 +3061,7 @@ export interface components {
             /** @enum {string} */
             status: "ok" | "fail";
         };
+        JsonNode: unknown;
         KeysOut: {
             keys: string[];
         };
@@ -2750,6 +3081,10 @@ export interface components {
             note?: string | null;
             /** @enum {string} */
             type: "full" | "half" | "fullTent" | "halfTent";
+        };
+        LinkIn: {
+            function?: string | null;
+            task?: string | null;
         };
         LoginIn: {
             password: string;
@@ -3060,6 +3395,12 @@ export interface components {
             summary: string;
             workflow: boolean;
         };
+        PathIn: {
+            path?: string | null;
+        };
+        PathOut: {
+            path: string | null;
+        };
         PersonPatchIn: {
             clear_role?: boolean | null;
             /** @enum {string|null} */
@@ -3149,6 +3490,14 @@ export interface components {
             projects: string[];
             rows: components["schemas"]["MemberLane"][];
             start: string;
+        };
+        Point: {
+            /** Format: double */
+            actual_remaining: number | null;
+            date: string;
+            off: boolean;
+            /** Format: double */
+            plan_remaining: number;
         };
         PreviewStep: {
             assignee_id: string;
@@ -3266,6 +3615,21 @@ export interface components {
             /** Format: double */
             bal?: number;
         };
+        SheetConfig: {
+            device: string;
+            /** Format: int32 */
+            end_row: number;
+            note_col: string;
+            pic_col: string;
+            result_col: string;
+            scope_col: string;
+            sheet: string;
+            /** Format: int32 */
+            start_row: number;
+            test_date_col: string;
+            test_no_col: string;
+            ticket_id_col: string;
+        };
         ShiftBody: {
             /** Format: int32 */
             days?: number;
@@ -3276,8 +3640,27 @@ export interface components {
             captured_by: string;
             date: string;
         };
+        SourceView: {
+            files: components["schemas"]["FileRow"][];
+            loaded_at: string | null;
+            path: string | null;
+        };
         StartIn: {
             key: string;
+        };
+        Status: {
+            derive: components["schemas"]["Derive"] | null;
+            empty: boolean;
+            excluded: boolean;
+            executed: boolean;
+            fallback: boolean;
+            issue: boolean;
+            key: string;
+            label: string;
+            match: string[];
+            remaining: boolean;
+            review: boolean;
+            tone: string;
         };
         StatusMappingIn: {
             mapping: {
@@ -3362,6 +3745,24 @@ export interface components {
         SubtaskTypes: {
             default_id: string | null;
             types: components["schemas"]["JiraIssueType"][];
+        };
+        SummaryRow: {
+            counts: {
+                [key: string]: number;
+            };
+            device: string;
+            family: string;
+            /** Format: int64 */
+            file_id: number;
+            scope_group: string;
+            /** Format: int32 */
+            total: number;
+        };
+        SummaryView: {
+            files: components["schemas"]["FileInfo"][];
+            rows: components["schemas"]["SummaryRow"][];
+            scopes: components["schemas"]["Group"][];
+            statuses: components["schemas"]["Status"][];
         };
         SyncIn: {
             full?: boolean | null;
@@ -3551,6 +3952,18 @@ export interface components {
             end: string;
             rows: components["schemas"]["TimesheetRow"][];
             start: string;
+        };
+        ToolDataIn: {
+            apply?: boolean;
+            files?: string[] | null;
+        };
+        ToolDataResult: {
+            action: string;
+            changes: boolean;
+            detected: components["schemas"]["SheetConfig"][];
+            diff: components["schemas"]["BlockDiff"][];
+            error: string | null;
+            file: string;
         };
         UpdateIn: {
             assignee_id?: string | null;
@@ -3976,7 +4389,7 @@ export interface operations {
             };
         };
     };
-    remove: {
+    remove_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -4202,7 +4615,7 @@ export interface operations {
             };
         };
     };
-    burndown: {
+    burndown_1: {
         parameters: {
             query?: {
                 anken?: string;
@@ -4893,7 +5306,7 @@ export interface operations {
             };
         };
     };
-    link: {
+    link_1: {
         parameters: {
             query?: never;
             header?: never;
@@ -6686,6 +7099,392 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SyncStatus"];
+                };
+            };
+        };
+    };
+    browse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PathIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PathOut"];
+                };
+            };
+        };
+    };
+    config: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
+    saveConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
+    burndown: {
+        parameters: {
+            query?: {
+                file?: number;
+            };
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BurndownView"];
+                };
+            };
+        };
+    };
+    cases: {
+        parameters: {
+            query?: {
+                status?: string[];
+            };
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseRow"][];
+                };
+            };
+        };
+    };
+    clear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearResult"][];
+                };
+            };
+        };
+    };
+    daily: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyView"];
+                };
+            };
+        };
+    };
+    remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceView"];
+                };
+            };
+        };
+    };
+    link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LinkIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceView"];
+                };
+            };
+        };
+    };
+    functions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FunctionOption"][];
+                };
+            };
+        };
+    };
+    load: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceView"];
+                };
+            };
+        };
+    };
+    source: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceView"];
+                };
+            };
+        };
+    };
+    setFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PathIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceView"];
+                };
+            };
+        };
+    };
+    summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SummaryView"];
+                };
+            };
+        };
+    };
+    toolData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolDataIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolDataResult"][];
+                };
+            };
+        };
+    };
+    upload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilesIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceView"];
                 };
             };
         };
