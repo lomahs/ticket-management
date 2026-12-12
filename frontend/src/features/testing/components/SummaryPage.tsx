@@ -27,7 +27,7 @@ export function SummaryPage() {
         <Seg outline items={MODES} value={rows} onPick={(m) => void navigate({ search: (s) => ({ ...s, rows: m === 'combined' ? undefined : m }) })} />
       </TestingHead>
       <WithAnken>{(epic) => <Summary epic={epic} mode={rows} file={file} phase={phase} clearFile={() => void navigate({ search: (s) => ({ ...s, file: undefined }) })}
-        setPhase={(p) => void navigate({ search: (s) => ({ ...s, phase: p }) })} />}</WithAnken>
+        setPhase={(p) => void navigate({ search: (s) => ({ ...s, phase: p, file: undefined }) })} />}</WithAnken>
     </div>
   );
 }
@@ -64,7 +64,7 @@ function Summary({ epic, mode, file, phase, clearFile, setPhase }: {
           </button>
         </div>
       )}
-      <Kpis v={v} file={file} epic={epic} />
+      <Kpis v={v} file={file} phase={phase} epic={epic} />
       {v.scopes.map((g) => {
         const rows = shown.filter((r) => r.scope_group === g.key);
         return rows.length ? <GroupTable key={g.key} epic={epic} v={v} group={g} rows={rows} mode={mode} /> : null;
@@ -73,7 +73,7 @@ function Summary({ epic, mode, file, phase, clearFile, setPhase }: {
   );
 }
 
-function Kpis({ v, file, epic }: { v: Schemas['SummaryView']; file?: number; epic: string }) {
+function Kpis({ v, file, phase, epic }: { v: Schemas['SummaryView']; file?: number; phase?: string; epic: string }) {
   const t = totals(v, file);
   const pct = t.total ? Math.round((t.worked / t.total) * 100) : 0;
   const review = v.statuses.filter((s) => s.review && !s.excluded).map((s) => s.key);
@@ -88,7 +88,7 @@ function Kpis({ v, file, epic }: { v: Schemas['SummaryView']; file?: number; epi
       </>
     );
     return search
-      ? <Link key={label} to="/testing/detail" search={{ anken: epic, file, ...search }} className="tc-kpi hv-bg">{body}</Link>
+      ? <Link key={label} to="/testing/detail" search={{ anken: epic, phase, file, ...search }} className="tc-kpi hv-bg">{body}</Link>
       : <div key={label} className="tc-kpi">{body}</div>;
   };
   return (

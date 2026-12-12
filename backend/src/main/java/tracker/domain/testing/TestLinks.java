@@ -26,10 +26,14 @@ public final class TestLinks {
 
     /**
      * The function a file name suggests (spec rule 6): the one whose name ends the file name, case and spacing aside; when
-     * several do, the one whose phase is a word of the file name. Null unless exactly one is left.
+     * several do, the one whose phase is a word of the file name. Null unless exactly one is left, and for a Create file
+     * (the word {@code Create} in its name): that one is cloned into the Execute file, which is the one tracked (rule 1).
      */
     public static @Nullable Candidate suggest(String fileName, List<Candidate> free) {
         String base = WorkStructure.normalise(fileName.replaceFirst("(?i)\\.xlsx?$", ""));
+        if (hasWord(base, "create")) {
+            return null;
+        }
         List<Candidate> ends = free.stream().filter(c -> endsWithWord(base, WorkStructure.normalise(c.function()))).toList();
         if (ends.size() > 1) {
             ends = ends.stream().filter(c -> hasWord(base, c.phase().toLowerCase(Locale.ROOT))).toList();

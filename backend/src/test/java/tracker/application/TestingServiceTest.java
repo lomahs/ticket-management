@@ -27,6 +27,7 @@ import tracker.application.service.TicketService;
 import tracker.application.service.TicketService.NewTicket;
 import tracker.application.settings.SettingsStore;
 import tracker.application.ports.TestWorkbooks;
+import tracker.application.ports.TestingRepository;
 import tracker.application.service.DetailPlanService;
 import tracker.application.service.DetailPlanService.DayHours;
 import tracker.application.service.DetailPlanService.MatrixLine;
@@ -50,6 +51,7 @@ class TestingServiceTest {
     @Autowired TestingService testing;
     @Autowired DetailPlanService details;
     @Autowired TestWorkbooks workbooks;
+    @Autowired TestingRepository repo;
     @Autowired TicketService tickets;
     @Autowired EstimationService estimation;
     @Autowired EstimationRepository estimationRows;
@@ -255,6 +257,16 @@ class TestingServiceTest {
         long a = uploaded("TC_A.xlsx", 2, 0);
         assertThatThrownBy(() -> testing.link(SCOPE, EPIC, a, "ITA Create test case", "Login")).isInstanceOf(Invalid.class)
                 .hasMessageContaining("Execute");
+    }
+
+    @Test
+    void aLinkMadeBeforeOnlyExecuteFunctionsCouldBeLinkedStaysListed() {
+        testPhases();
+        long a = uploaded("TC_A.xlsx", 2, 0);
+        repo.link(a, "ITA Create test case", "Login");
+        assertThat(testing.functions(SCOPE, EPIC)).filteredOn(o -> o.task().equals("ITA Create test case"))
+                .singleElement().satisfies(o -> assertThat(o.fileId()).isEqualTo(a));
+        assertThat(rowOf("TC_A.xlsx").phase()).isEqualTo("ITA");
     }
 
     @Test

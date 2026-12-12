@@ -360,10 +360,11 @@ public class TestingService {
 
     /** Every function of the anken's Detail plan (Jira or not), with its Create Plan Estimation and linked file (R18). */
     public List<FunctionOption> functions(AnkenScope scope, String epic) {
+        // a function linked before only Execute functions could be stays listed, so its file keeps its link on every screen
         return options(scope, epic, true);
     }
 
-    /** Every linked function, an Execute one or one linked before only Execute functions could be. */
+    /** Every linked function, an Execute one or one linked before only Execute functions could be (kept on every screen). */
     private List<FunctionOption> linkedOptions(AnkenScope scope, String epic) {
         return options(scope, epic, false);
     }
@@ -375,8 +376,8 @@ public class TestingService {
         Map<Long, List<TestCase>> cases = linked.isEmpty() ? Map.of() : repo.cases(epic);
         List<FunctionOption> out = new ArrayList<>();
         functionLines(scope, epic).forEach((k, lines) -> {
-            if (executeOnly && !TestLinks.isExecute(k.get(0))) return;
             TestFile f = linked.get(k);
+            if (executeOnly && !TestLinks.isExecute(k.get(0)) && f == null) return;
             out.add(new FunctionOption(k.get(0), k.get(1), lines.get(0).phase(), createEstimate(lines), f == null ? null : f.id(),
                     f == null ? null : TestFigures.functionCounts(cases.getOrDefault(f.id(), List.of()), c)));
         });

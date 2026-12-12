@@ -153,6 +153,21 @@ describe('Testing › Tool', () => {
     await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'PUT /PAY-1100/files/8/function', body: { task: '[BookUI][LocalTask] ITA Execute', function: 'Checkout' } }));
   });
 
+  it('lists the phases in their declared order, not the Detail plan\'s', async () => {
+    const ITB = '[BookUI][LocalTask] ITB Execute';
+    server.use(
+      http.get(`${API}/PAY-1100/functions`, () => HttpResponse.json([{ ...functions[1], task: ITB, phase: 'ITB' }, ...functions])),
+      http.get(`${API}/PAY-1100/source`, () => HttpResponse.json({ ...source, files: [...source.files,
+        { ...source.files[3], id: 11, name: 'ITB-Execute_Checkout.xlsx', task: ITB, function: 'Checkout', phase: 'ITB', suggestion: null }] })),
+      http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({ ...summary, phases: ['ITA', 'ITB'] })),
+    );
+    renderApp('/testing/tool?anken=PAY-1100');
+    const files = await screen.findByRole('region', { name: 'Test case files' });
+    await within(files).findByRole('row', { name: /^ITB\b/ });
+    await waitFor(() => expect(within(files).getAllByRole('row', { name: /^(ITA|ITB|No phase)\b/ }).map((r) => r.textContent?.slice(0, 3)))
+      .toEqual(['ITA', 'ITB', 'No ']));
+  });
+
   it('marks a file not in the folder and removes it', async () => {
     renderApp('/testing/tool?anken=PAY-1100');
     const r = await row('Old.xlsx');
@@ -287,6 +302,14 @@ describe('Testing › Summary and Detail', () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ phase: 'ITA' }));
     await waitFor(() => expect(within(screen.getByRole('region', { name: 'FPT' })).queryByText('TC_Sample_04.xlsx')).toBeNull());
     expect(within(screen.getByRole('group', { name: 'Totals' })).getByText('30')).toBeTruthy(); // file 7's FPT cases only
+    fireEvent.click(within(screen.getByRole('group', { name: 'Totals' })).getByRole('link', { name: /In scope/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/testing/detail'));
+    expect(router.state.location.search).toMatchObject({ phase: 'ITA' });
+
+    await router.navigate({ to: '/testing', search: { anken: 'PAY-1100', file: 8 } });
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Phase' }), { target: { value: 'ITA' } });
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ phase: 'ITA' }));
+    expect(router.state.location.search).not.toHaveProperty('file', 8); // a file of another phase is let go
 
     await router.navigate({ to: '/testing/detail', search: { anken: 'PAY-1100', phase: 'ITA', status: [] } });
     const table = await screen.findByRole('table', { name: 'Cases' });

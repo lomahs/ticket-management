@@ -30,6 +30,12 @@ class TestLinksTest {
     }
 
     @Test
+    void aCreateFileGetsNoSuggestion() {
+        assertThat(TestLinks.suggest("ITA-Create_Function 1.xlsx", List.of(ITA_LOGIN))).isNull();
+        assertThat(TestLinks.suggest("ITA/ITA-Create test case_Function 1.xlsx", List.of(ITA_LOGIN))).isNull();
+    }
+
+    @Test
     void theSamePhaseWinsWhenTwoPhasesHaveTheFunction() {
         assertThat(TestLinks.suggest("ITB-Execute_Function 1.xlsx", List.of(ITA_LOGIN, ITB_LOGIN))).isEqualTo(ITB_LOGIN);
         assertThat(TestLinks.suggest("Execute_Function 1.xlsx", List.of(ITA_LOGIN, ITB_LOGIN))).isNull();

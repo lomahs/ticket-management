@@ -11,7 +11,7 @@ import { Menu, MenuItem } from '../../../shared/ui/Menu';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { useEscape } from '../../../shared/ui/useEscape';
 import {
-  functionsQuery, sourceQuery, testingConfigQuery, useBrowse, useClear, useLinkFunction, useLoad, useRemoveFile, useSetFolder,
+  functionsQuery, sourceQuery, summaryQuery, testingConfigQuery, useBrowse, useClear, useLinkFunction, useLoad, useRemoveFile, useSetFolder,
   useToolData, useUpload,
 } from '../api';
 import { functionLabel, statusesOf, type StatusDef } from '../model/tone';
@@ -58,13 +58,15 @@ function Tool({ epic }: { epic: string }) {
   const src = useQuery(sourceQuery(epic));
   const fns = useQuery(functionsQuery(epic));
   const cfg = useQuery(testingConfigQuery);
+  const summary = useQuery(summaryQuery(epic));
   if (src.isPending) return <Loading />;
   if (src.isError) return <QueryError error={src.error} />;
-  return <ToolView epic={epic} view={src.data} functions={fns.data ?? []} statuses={statusesOf(cfg.data?.result_status)} write={write} />;
+  return <ToolView epic={epic} view={src.data} functions={fns.data ?? []} phases={summary.data?.phases ?? []}
+    statuses={statusesOf(cfg.data?.result_status)} write={write} />;
 }
 
-function ToolView({ epic, view, functions, statuses, write }: {
-  epic: string; view: Schemas['SourceView']; functions: Schemas['FunctionOption'][]; statuses: StatusDef[]; write: boolean;
+function ToolView({ epic, view, functions, phases, statuses, write }: {
+  epic: string; view: Schemas['SourceView']; functions: Schemas['FunctionOption'][]; phases: string[]; statuses: StatusDef[]; write: boolean;
 }) {
   const toast = useToast();
   const load = useLoad(epic);
@@ -77,8 +79,8 @@ function ToolView({ epic, view, functions, statuses, write }: {
   const [clearing, setClearing] = useState(false);
   const [removing, setRemoving] = useState<FileRow | null>(null);
   const files = view.files;
-  // phases in the Detail plan's order (the functions come in it), then *No phase* (spec 2026-12-13, rule 10)
-  const order = [...new Set([...functions.map((f) => f.phase), ...files.map((f) => f.phase).filter((p): p is string => !!p).sort()])];
+  // the declared phases in their order, any other phase of a file after them, then *No phase* (spec 2026-12-13, rule 10)
+  const order = [...new Set([...phases, ...files.map((f) => f.phase).filter((p): p is string => !!p).sort()])];
   const groups = [...order, null].map((phase) => ({ phase, files: files.filter((f) => (f.phase ?? null) === phase) })).filter((g) => g.files.length);
   const selectable = files.filter(usable).map((f) => f.name);
   const chosen = picked.filter((n) => selectable.includes(n));
