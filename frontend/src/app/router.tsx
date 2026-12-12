@@ -27,6 +27,10 @@ const calendarPages = () => import('../features/calendar');
 const effortPages = () => import('../features/effort');
 const matrixPages = () => import('../features/matrix');
 const testingPages = () => import('../features/testing');
+// Each Planning tab loads only its own page: the Detail plan is large, and the Gantt should not wait for it.
+const ganttPage = () => import('../features/planning/components/PlanningPage');
+const masterSchedulePage = () => import('../features/planning/schedule/MasterSchedulePage');
+const detailPlanPage = () => import('../features/planning/detail/DetailPlanPage');
 
 interface Ctx { queryClient: QueryClient }
 
@@ -172,10 +176,10 @@ const ticketCheck = createRoute({
   component: lazyRouteComponent(() => import('../features/ticket-check'), 'TicketCheckPage'),
 });
 
-const planning = createRoute({ getParentRoute: () => app, path: 'planning', ...needsAnken('planning'), validateSearch: planningSearch, component: lazyRouteComponent(() => import('../features/planning'), 'PlanningPage') });
-const planningSchedule = createRoute({ getParentRoute: () => app, path: 'planning/schedule', ...needs('planning'), component: lazyRouteComponent(() => import('../features/planning'), 'MasterSchedulePage') });
+const planning = createRoute({ getParentRoute: () => app, path: 'planning', ...needsAnken('planning'), validateSearch: planningSearch, component: lazyRouteComponent(ganttPage, 'PlanningPage') });
+const planningSchedule = createRoute({ getParentRoute: () => app, path: 'planning/schedule', ...needs('planning'), component: lazyRouteComponent(masterSchedulePage, 'MasterSchedulePage') });
 
-const planningDetail = createRoute({ getParentRoute: () => app, path: 'planning/detail', ...needs('planning'), validateSearch: detailSearch, component: lazyRouteComponent(() => import('../features/planning'), 'DetailPlanPage') });
+const planningDetail = createRoute({ getParentRoute: () => app, path: 'planning/detail', ...needs('planning'), validateSearch: detailSearch, component: lazyRouteComponent(detailPlanPage, 'DetailPlanPage') });
 
 const onboardingPages = () => import('../features/onboarding');
 const onboarding = createRoute({ getParentRoute: () => app, path: 'onboarding', beforeLoad: ({ context }) => adminOnly(context.queryClient), component: lazyRouteComponent(onboardingPages, 'OnboardingPage') });
