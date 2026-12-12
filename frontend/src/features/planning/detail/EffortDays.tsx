@@ -14,8 +14,11 @@ const weekday = (d: string) => WDN[new Date(`${d}T00:00:00Z`).getUTCDay()];
 /** The hovered day and where its cell is on screen: its tasks open above everything, not clipped by the section. */
 interface Hover { id: string; rect: DOMRect }
 
-/** How many of the matrix's columns come before its days: the step, PIC, Plan Estimation, Planned, Not yet plan, Start, End, Actual remaining. */
-const LEAD = 8;
+/**
+ * How many of the matrix's columns come before its days, and how many of them stay as the days scroll: all of them (step, PIC,
+ * Plan Estimation, Planned, Not yet plan, then Start, End, Actual remaining), or only step, PIC, Plan Estimation, Not yet plan.
+ */
+const leadOf = (full: boolean) => (full ? { lead: 8, held: 5 } : { lead: 4, held: 4 });
 
 /**
  * Effort per member per day, column for column above the plan matrix: the widths of the matrix's columns ({@code cols}, as its
@@ -24,11 +27,14 @@ const LEAD = 8;
  * its function steps on this anken and the other anken by name. Above the allocation is red, a day used up to it green; days
  * off are greyed with their reason.
  *
+ * Folded, it is its bar alone (who is above the allocation is in the plan status above it).
+ *
  * @param gutter the width of the matrix's vertical scrollbar, kept free past the days so that both scroll as far
+ * @param full   the matrix shows all its columns ({@link leadOf})
  */
-export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, onScroll }: {
+export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, full = true, open = true, setOpen, onScroll }: {
   v: DetailPlanView; name: (id: string) => string; days: string[]; today: string; cols: number[]; gutter?: number;
-  scroller: Ref<HTMLDivElement>; onScroll: UIEventHandler<HTMLDivElement>;
+  scroller: Ref<HTMLDivElement>; full?: boolean; open?: boolean; setOpen?: (open: boolean) => void; onScroll: UIEventHandler<HTMLDivElement>;
 }) {
   const [hover, setHover] = useState<Hover | null>(null);
   useEffect(() => { // the tasks stay where the cell was: they close when anything scrolls
@@ -50,35 +56,42 @@ export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, o
     return {};
   };
   // until the matrix is measured its columns are not known: nothing to line up with yet
-  const measured = cols.length === LEAD + days.length;
+  const { lead, held } = leadOf(full);
+  const measured = cols.length === lead + days.length;
   const sum = (from: number, to: number) => cols.slice(from, to).reduce((a, w) => a + w, 0);
-  const totalAt: CSSProperties = { left: sum(0, 4) };
+  // the member's name over the held columns but the last, the total under the last
+  const totalAt: CSSProperties = { left: sum(0, held - 1) };
   return (
     <section className="card card-clip pm pm-eff" aria-label="Effort per member per day">
-      <div className="pm-bar">
+      <div className={`pm-bar${open ? '' : ' pm-bar-folded'}`}>
+        {setOpen && (
+          <button type="button" className={`pm-fold${open ? '' : ' closed'}`} aria-expanded={open}
+            aria-label={open ? 'Fold the effort per member' : 'Show the effort per member'} onClick={() => setOpen(!open)}>
+            <Icon name="chevron-down" size={14} />
+          </button>
+        )}
         <span className="pm-bar-t">Effort per member per day</span>
         <InfoTip label="How to read the effort">
           <span className="pm-tip-r"><span className="pm-k">4.00</span><span><b>Planned on this anken</b>This plan and its open sub-tasks in Jira. JM Review counts for nobody.</span></span>
           <span className="pm-tip-r"><span className="pm-k">+2</span><span><b>On other anken</b>The hours the member has elsewhere that day.</span></span>
           <span className="pm-tip-r"><span className="pm-k"><Icon name="list-todo" size={12} /></span><span><b>Hover or focus a day</b>Lists its steps.</span></span>
+          <span className="pm-tip-r"><i className="pm-sw over" /><span><b>Above the allocation</b>With a warning icon; the push keeps it.</span></span>
+          <span className="pm-tip-r"><i className="pm-sw full" /><span><b>Allocation used</b>Planned up to the member&apos;s hours of the day.</span></span>
+          <span className="pm-tip-r"><i className="pm-sw off" /><span><b>Day off</b>Its reason on hover.</span></span>
+          <span className="pm-tip-r"><i className="pm-sw under" /><span><b>Under effort</b>With an arrow: Auto allocate&apos;s most tasks a day are reached.</span></span>
         </InfoTip>
         <span className="spacer" />
-        <span className="pm-legend">
-          <span><i className="pm-sw over" /><Icon name="triangle-alert" size={11} />Above the allocation</span>
-          <span><i className="pm-sw full" />Allocation used</span>
-          <span><i className="pm-sw off" />Day off</span>
-          <span><i className="pm-sw under" /><Icon name="arrow-down" size={11} />Under effort: task limit reached</span>
-        </span>
+        {!open && <span className="pm-eff-sum">{`${members.length} member${members.length === 1 ? '' : 's'}: show to see their hours per day`}</span>}
       </div>
-      <div className="pm-scroll pm-eff-scroll" ref={scroller} onScroll={onScroll} style={gutter ? { paddingRight: gutter } : undefined}>
+      {open && <div className="pm-scroll pm-eff-scroll" ref={scroller} onScroll={onScroll} style={gutter ? { paddingRight: gutter } : undefined}>
         {measured && (
           <table className="pm-table" style={{ tableLayout: 'fixed', width: sum(0, cols.length), minWidth: 0 }}>
             <colgroup>{cols.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
             <thead>
               <tr className="pm-head">
-                <th scope="col" colSpan={4} className="pm-sticky pm-eff-name">Member</th>
+                <th scope="col" colSpan={held - 1} className="pm-sticky pm-eff-name">Member</th>
                 <th scope="col" className="pm-sticky pm-eff-total" style={totalAt}>Total plan</th>
-                <th aria-hidden="true" colSpan={LEAD - 5} />
+                {lead > held && <th aria-hidden="true" colSpan={lead - held} />}
                 {days.map((d) => (
                   <th key={d} scope="col" aria-label={d} className={`pm-day${d === today ? ' pm-today' : ''}`}>
                     <span className="pm-wd">{d === today ? 'Today' : weekday(d)}</span><span className="pm-dn">{dm(d)}</span>
@@ -89,9 +102,9 @@ export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, o
             <tbody>
               {members.map((m) => (
                 <tr key={m}>
-                  <th scope="row" colSpan={4} className="pm-sticky pm-eff-name">{name(m)}</th>
+                  <th scope="row" colSpan={held - 1} className="pm-sticky pm-eff-name">{name(m)}</th>
                   <td className="pm-sticky pm-eff-total" style={totalAt} aria-label={`Total plan, ${name(m)}`}>{f2(total.get(m) ?? 0)}</td>
-                  <td aria-hidden="true" colSpan={LEAD - 5} />
+                  {lead > held && <td aria-hidden="true" colSpan={lead - held} />}
                   {days.map((d) => {
                     const x = at.get(`${m}|${d}`);
                     const now = d === today ? ' pm-today' : '';
@@ -116,7 +129,8 @@ export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, o
                         {under && <Icon name="arrow-down" size={10} />}
                         {off && x.planned_h <= 0 && x.other_h <= 0 ? '' : x.planned_h > 0 ? f2(x.planned_h) : '–'}
                         {x.other_h > 0 && <span className="pm-eff-other" title={`${f2(x.other_h)}h on other anken`}>{`+${f2(x.other_h)}`}</span>}
-                        {hover?.id === id && !empty && <DayTasks d={x} at={hover.rect} title={`${name(m)} · ${dm(d)}${x.off ? ` · ${x.off}` : ''}`} />}
+                        {hover?.id === id && !empty && <DayTasks d={x} at={hover.rect} title={`${name(m)} · ${dm(d)}${x.off ? ` · ${x.off}` : ''}`}
+                          load={`${f2(x.planned_h)}h planned of ${off ? '0h (day off)' : `${f2(x.allocated_h)}h allocated`}`} over={over} />}
                       </td>
                     );
                   })}
@@ -125,7 +139,7 @@ export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, o
             </tbody>
           </table>
         )}
-      </div>
+      </div>}
     </section>
   );
 }
@@ -143,28 +157,26 @@ const taskName = (i: Day['items'][number]) => {
  * A day's tasks on this anken (function and step) and the other anken by name, with their hours: on top of the page, under the
  * cell {@code at}, or above it near the bottom of the window; kept inside the window's width.
  */
-function DayTasks({ d, title, at }: { d: Day; title: string; at: DOMRect }) {
+function DayTasks({ d, title, load, over, at }: { d: Day; title: string; load: string; over: boolean; at: DOMRect }) {
   const here = d.items.filter((i) => !i.other);
   const other = d.items.filter((i) => i.other);
   const line = (i: Day['items'][number], n: number) => (
-    <div key={n} style={{ display: 'flex', gap: 8, justifyContent: 'space-between', alignItems: 'flex-start' }}>
-      <span style={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{taskName(i)}</span>
-      <span style={{ fontWeight: 600, flex: 'none' }}>{`${f2(i.hours)}h`}</span>
+    <div key={n} className="pm-daytip-r">
+      <span>{taskName(i)}</span>
+      <b>{`${f2(i.hours)}h`}</b>
     </div>
   );
   const below = at.bottom < window.innerHeight * 0.6;
   return createPortal(
-    <div role="tooltip" style={{
-      position: 'fixed', zIndex: 60, left: Math.max(8, Math.min(at.left, window.innerWidth - TIP_W - 8)),
+    <div role="tooltip" className="pm-daytip" style={{
+      left: Math.max(8, Math.min(at.left, window.innerWidth - TIP_W - 8)), maxWidth: TIP_W,
       ...(below ? { top: at.bottom + 4 } : { bottom: window.innerHeight - at.top + 4 }),
-      width: 'max-content', minWidth: 220, maxWidth: TIP_W, boxSizing: 'border-box', padding: '8px 10px', borderRadius: 8, textAlign: 'left', pointerEvents: 'none', fontSize: 12,
-      background: 'var(--surface-card)', border: '1px solid var(--border-subtle)', boxShadow: 'var(--shadow-raised, 0 8px 24px rgba(16,18,20,.12))',
-      color: 'var(--text-body)', fontWeight: 400, display: 'flex', flexDirection: 'column', gap: 6,
     }}>
       <span className="eyebrow">{title}</span>
-      {here.length > 0 && <span style={{ fontWeight: 600 }}>This anken</span>}
+      <span className={`pm-daytip-load${over ? ' over' : ''}`}>{over && <Icon name="triangle-alert" size={12} />}{load}{over ? ': above the allocation' : ''}</span>
+      {here.length > 0 && <b>This anken</b>}
       {here.map(line)}
-      {other.length > 0 && <span style={{ fontWeight: 600, marginTop: 4 }}>Other anken</span>}
+      {other.length > 0 && <b className="pm-daytip-h">Other anken</b>}
       {other.map(line)}
     </div>,
     document.body,

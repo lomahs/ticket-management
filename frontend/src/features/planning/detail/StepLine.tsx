@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { createContext, memo, use, useState, type ReactNode } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, Icon, IconButton } from '../../../shared/ds';
@@ -94,7 +95,8 @@ function DayCell({ label, value, hand, send }: { label: string; value: number; h
 
 /**
  * What is wrong on a row or a cell: an error (Invalid, red: it stops the push) or a warning (amber: it does not). Its messages
- * open above everything on hover or focus, not clipped by the scrolling matrix; Escape closes them.
+ * open above everything on hover or focus: drawn on the page's body, so neither the scrolling matrix nor the sticky cells of
+ * the rows below cover them; Escape closes them.
  */
 export function Mark({ level, msgs }: { level: 'error' | 'warning'; msgs: string[] }) {
   const [at, setAt] = useState<DOMRect | null>(null);
@@ -105,10 +107,11 @@ export function Mark({ level, msgs }: { level: 'error' | 'warning'; msgs: string
       onMouseEnter={show} onFocus={show} onMouseLeave={() => setAt(null)} onBlur={() => setAt(null)}
       onKeyDown={(e) => { if (e.key === 'Escape') setAt(null); }}>
       <Icon name={level === 'error' ? 'circle-alert' : 'triangle-alert'} size={12} />
-      {at && (
+      {at && createPortal(
         <span className={`pm-mark-tip ${level}`} role="tooltip" style={{ left: Math.max(8, at.left - 8), top: at.bottom + 6 }}>
           {msgs.map((m) => <span key={m}>{m}</span>)}
-        </span>
+        </span>,
+        document.body,
       )}
     </span>
   );
@@ -125,10 +128,11 @@ const NO_MARKS: LineMarks = { pic: [], notYet: [], notYetJira: [], order: [], or
  * @param picked   picked to shift or push
  * @param deleting a removed step is being deleted for good
  * @param alone    the only line of a function in Jira without steps: it stands for the function, with no function row above it
+ * @param full     every column shows; else Planned, Start, End and Actual remaining are left out (the marks of Start go by the name)
  */
-export const StepLine = memo(function StepLine({ l, row: r, hand, marks = NO_MARKS, days, today, admin, picked, people, deleting, alone = false }: {
+export const StepLine = memo(function StepLine({ l, row: r, hand, marks = NO_MARKS, days, today, admin, picked, people, deleting, alone = false, full = true }: {
   l: MatrixLine; row?: Row; hand?: Schemas['HandPicks']; marks?: LineMarks; days: string[]; today: string; admin: boolean;
-  picked: boolean; people: Person[]; deleting: boolean; alone?: boolean;
+  picked: boolean; people: Person[]; deleting: boolean; alone?: boolean; full?: boolean;
 }) {
   const act = use(LineActionsContext);
   const personName = usePersonName(people);
@@ -190,6 +194,8 @@ export const StepLine = memo(function StepLine({ l, row: r, hand, marks = NO_MAR
           {l.pending && <span className="status-pill" style={{ background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)' }}
             title="Changed here: sent to Jira with the push">Not pushed</span>}
           {l.closed && <span className="status-pill" title="Resolved or Closed in Jira: it cannot change here">Done</span>}
+          {!full && <Mark level="error" msgs={marks.order} />}
+          {!full && <Mark level="warning" msgs={marks.orderJira} />}
           <span className="spacer" />
           {!inJira && admin && l.edited && !l.removed && <IconButton icon="undo-2" label={`Reset ${l.summary}`} size="sm"
             title="Back to the effort of the estimation" onClick={() => void act.sendStep(l, { effort_h: null })} style={{ width: 26, height: 26 }} />}
@@ -207,14 +213,14 @@ export const StepLine = memo(function StepLine({ l, row: r, hand, marks = NO_MAR
       </th>
       <td className={`pm-c1${marks.pic.length ? ' pm-bad' : ''}`}><span className="pm-cellm">{pic}<Mark level="error" msgs={marks.pic} /></span></td>
       <td className="pm-c2">{estimate}</td>
-      <td className="pm-c3" aria-label={`Planned, ${l.summary}`}>{f2(l.plan_h)}</td>
+      {full && <td className="pm-c3" aria-label={`Planned, ${l.summary}`}>{f2(l.plan_h)}</td>}
       <td className={`pm-c4${marks.notYet.length ? ' pm-bad' : marks.notYetJira.length ? ' pm-warnc' : ''}`} aria-label={`Not yet plan, ${l.summary}`}
         data-left={left(l) || undefined}>
-        <span className="pm-cellm"><Mark level="error" msgs={marks.notYet} /><Mark level="warning" msgs={marks.notYetJira} />{f2(l.plan_not_yet_h)}</span>
+        <span className="pm-cellm"><Mark level="error" msgs={marks.notYet} /><Mark level="warning" msgs={marks.notYetJira} />{Math.abs(l.plan_not_yet_h) < 0.005 ? '–' : f2(l.plan_not_yet_h)}</span>
       </td>
-      <td className="pm-c5" aria-label={`Start, ${l.summary}`}><span className="pm-cellm">{l.start ? dm(l.start) : '–'}<Mark level="error" msgs={marks.order} /><Mark level="warning" msgs={marks.orderJira} /></span></td>
-      <td className="pm-c6" aria-label={`End, ${l.summary}`}>{l.end ? dm(l.end) : '–'}</td>
-      <td className="pm-c7" aria-label={`Actual remaining, ${l.summary}`}>{l.actual_remaining_h == null ? '–' : f2(l.actual_remaining_h)}</td>
+      {full && <td className="pm-c5" aria-label={`Start, ${l.summary}`}><span className="pm-cellm">{l.start ? dm(l.start) : '–'}<Mark level="error" msgs={marks.order} /><Mark level="warning" msgs={marks.orderJira} /></span></td>}
+      {full && <td className="pm-c6" aria-label={`End, ${l.summary}`}>{l.end ? dm(l.end) : '–'}</td>}
+      {full && <td className="pm-c7" aria-label={`Actual remaining, ${l.summary}`}>{l.actual_remaining_h == null ? '–' : f2(l.actual_remaining_h)}</td>}
       {days.map((d) => {
         const planned = plan.get(d) ?? 0;
         const logged = logs.get(d) ?? 0;

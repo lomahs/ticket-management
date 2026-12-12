@@ -1,9 +1,14 @@
 import { z } from 'zod';
 
-/** Planning › Detail plan: the anken, and whether the Done lines show. */
+/**
+ * Planning › Detail plan: the anken, whether the Done lines show, whether the matrix shows every column (Planned, Start, End and
+ * Actual remaining besides the step, PIC, Plan Estimation and Not yet plan), and whether the effort per member is folded.
+ */
 export const detailSearch = z.object({
   anken: z.string().optional().catch(undefined),
   done: z.boolean().optional().catch(undefined),
+  cols: z.boolean().optional().catch(undefined),
+  effort: z.literal('folded').optional().catch(undefined),
 });
 
 export const planningSearch = z.object({

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { InfoButton } from '../../../shared/ui/InfoButton';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { useState, type MouseEvent } from 'react';
 import type { Schemas } from '../../../shared/api/types';
@@ -341,9 +342,7 @@ function PhaseMatrix({ phase, tasks, rows, all, tickets, allTickets, f, setF, op
 /** What the colours of a step cell mean: an (i) in each phase header, open on hover or focus. */
 function MatrixLegend() {
   return (
-    <button type="button" className="ts-info" aria-label="How to read the matrix">
-      <Icon name="info" size={17} />
-      <span className="ts-tip" role="tooltip">
+    <InfoButton label="How to read the matrix" className="ts-info" tipClassName="ts-tip" align="end" iconSize={17}>
         <span className="ts-tip-h">How to read the matrix</span>
         <ToneSwatch tone="nys" label="NYS" />
         <span className="ts-tip-h2">WIP / NYS</span>
@@ -352,8 +351,7 @@ function MatrixLegend() {
         <ToneSwatch tone="res" label="Resolved" />
         <ToneSwatch tone="clo" label="Closed" />
         <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><OverBadge />Over estimate</span>
-      </span>
-    </button>
+    </InfoButton>
   );
 }
 

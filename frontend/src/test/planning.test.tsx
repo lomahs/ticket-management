@@ -99,9 +99,22 @@ describe('planning tabs', () => {
   const exportLine = { ...line, ref: 'PAY-1301', row_id: null, issue_key: 'PAY-1301', pic_slot: null, summary: '[PAY] Export', total_h: 12, spent_h: 5,
     planned_h: 12, not_yet_h: 0, plan_estimate_h: 30, plan_h: 10, plan_not_yet_h: 20, cells: [{ day: '2026-10-08', hours: 10, auto: false }] };
 
-  it('shows the planning figures of each line, actuals left out', async () => {
+  it('shows only the columns planning needs until All columns is on', async () => {
     server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json({ ...view, rows: [], lines: [exportLine] })));
     renderApp('/planning/detail?anken=PAY-1100');
+    const table = await screen.findByRole('region', { name: 'Detail plan matrix' });
+    const heads = () => within(table).getAllByRole('columnheader').map((c) => c.textContent).slice(0, 4);
+    expect(heads()).toEqual(['Step · sub-task', 'PIC', 'Plan Estimation', 'Not yet plan']);
+    expect(within(table).queryByLabelText('Planned, [PAY] Export')).toBeNull();
+    fireEvent.click(within(table).getByRole('button', { name: 'View' }));
+    fireEvent.click(within(table).getByRole('checkbox', { name: 'All columns' }));
+    await waitFor(() => expect(within(table).getByLabelText('Planned, [PAY] Export').textContent).toBe('10.00'));
+    expect(within(table).getByRole('columnheader', { name: 'Start' })).toBeTruthy();
+  });
+
+  it('shows the planning figures of each line, actuals left out', async () => {
+    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json({ ...view, rows: [], lines: [exportLine] })));
+    renderApp('/planning/detail?anken=PAY-1100&cols=true');
     const table = await screen.findByRole('region', { name: 'Detail plan matrix' });
     expect(within(table).getAllByRole('columnheader').map((c) => c.textContent).slice(1, 5)).toEqual(['PIC', 'Plan Estimation', 'Planned', 'Not yet plan']);
     expect(within(table).getByLabelText('Plan Estimation, [PAY] Export').textContent).toBe('30.00');
@@ -152,7 +165,8 @@ describe('planning tabs', () => {
     renderApp('/planning/detail?anken=PAY-1100');
     const pick = await screen.findByLabelText('PIC, [PAY] Run');
     expect([...pick.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['–', 'An']);
-    fireEvent.click(screen.getByRole('button', { name: 'Show done (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show done (1)' }));
     expect((await screen.findByLabelText('PIC, [PAY] Refund')).textContent).toBe('Outsider'); // named all the same
   });
 

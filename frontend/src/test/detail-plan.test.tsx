@@ -147,7 +147,8 @@ describe('detail plan', () => {
     renderApp('/planning/detail?anken=PAY-1100');
     const cell = await screen.findByLabelText(/^An 2026-10-12, 5.00h planned, under effort: task limit reached/);
     expect(cell.className).toContain('pm-under');
-    fireEvent.click(screen.getByRole('button', { name: 'Auto allocate settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Auto allocate settings' }));
     const dialog = await screen.findByRole('dialog', { name: 'Auto allocate settings' });
     expect(within(dialog).queryByText('Start of each phase')).toBeNull(); // entered on Auto allocate
     fireEvent.change(await within(dialog).findByLabelText('BA'), { target: { value: '8' } });
@@ -170,7 +171,7 @@ describe('detail plan', () => {
         return HttpResponse.json(detailView({ rows: [{ ...LOGIN, ba_id: 'an' }, RUN], ...planned }));
       }),
     );
-    renderApp('/planning/detail?anken=PAY-1100');
+    renderApp('/planning/detail?anken=PAY-1100&cols=true');
     const ba = await screen.findByLabelText('PIC, [PAY] Login – Create');
     expect(screen.queryByLabelText('BA, Login')).toBeNull(); // picked on the steps' PIC cells, not on the function
     expect(screen.queryByText('Row 1 (Login): pick a BA')).toBeNull(); // not on the first visit, only counted
@@ -234,10 +235,12 @@ describe('detail plan', () => {
     const folded = screen.getByRole('row', { name: 'Sub-phase Execute' });
     expect([...folded.querySelectorAll('td.pm-sum')].map((c) => c.textContent)).toEqual(['–', '–', '–', '–', '8.00', '–', '8.00']); // its hours per day
     fireEvent.click(within(folded).getByRole('button', { name: 'Show the functions of Execute' }));
+    fireEvent.click(screen.getByRole('button', { name: 'View' }));
     fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
     expect(screen.queryByRole('row', { name: '[PAY] Login – Create' })).toBeNull(); // functions only
     const run = screen.getByRole('row', { name: 'Function Run' });
-    expect(within(run).getAllByText('16.00')).toHaveLength(2); // its Plan Estimation and Planned on the folded row
+    expect(within(run).getAllByText('16.00')).toHaveLength(1); // its Plan Estimation on the folded row (Planned shows with All columns)
+    fireEvent.click(screen.getByRole('button', { name: 'View' }));
     fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
     expect(screen.getByRole('row', { name: '[PAY] Login – Create' })).toBeTruthy();
   });
@@ -319,7 +322,7 @@ describe('detail plan', () => {
     members();
     server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({
       lines: [...LINES, { ...REFUND, actual_remaining_h: 2.5 }] }))));
-    renderApp('/planning/detail?anken=PAY-1100');
+    renderApp('/planning/detail?anken=PAY-1100&cols=true');
     expect((await screen.findByLabelText('Actual remaining, [PAY] Refund – Create')).textContent).toBe('2.50');
     expect(screen.getByLabelText('Actual remaining, [PAY] Run').textContent).toBe('–'); // not in Jira yet
     expect(screen.getByRole('columnheader', { name: 'Actual remaining' })).toBeTruthy();
@@ -432,7 +435,8 @@ describe('detail plan', () => {
     const { router } = renderApp('/planning/detail?anken=PAY-1100');
     await screen.findByRole('row', { name: '[PAY] Login – Create' });
     expect(screen.queryByRole('row', { name: '[PAY] Refund – Create' })).toBeNull(); // Done: hidden until asked for
-    fireEvent.click(screen.getByRole('button', { name: 'Show done (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show done (1)' }));
     const row = await screen.findByRole('row', { name: '[PAY] Refund – Create' });
     expect((router.state.location.search as { done?: boolean }).done).toBe(true); // kept in the URL
     expect(within(row).getByText('Done')).toBeTruthy();
@@ -501,7 +505,7 @@ describe('detail plan', () => {
           run({ planned_h: 8, not_yet_h: 8, start: '2026-10-12', end: '2026-10-12', cells: [{ day: '2026-10-12', hours: 8, auto: false }] })] }));
       }),
     );
-    renderApp('/planning/detail?anken=PAY-1100');
+    renderApp('/planning/detail?anken=PAY-1100&cols=true');
     const cell = await findCell('[PAY] Run 2026-10-12');
     expect(within(screen.getByRole('row', { name: '[PAY] Run' })).getByLabelText('Not yet plan, [PAY] Run').textContent).toBe('16.00');
     fireEvent.change(cell, { target: { value: '8' } });
@@ -605,7 +609,8 @@ describe('detail plan', () => {
       { ...REFUND, pic_id: 'binh', closed: true, not_yet_h: -2 },
       { ...REFUND, ref: 'PAY-1202', issue_key: 'PAY-1202', summary: '[PAY] Refund – BAL Review', step: 'balr', pic_id: 'dung' }] }))));
     renderApp('/planning/detail?anken=PAY-1100');
-    fireEvent.click(await screen.findByRole('button', { name: 'Show done (1)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'More filters' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show done (1)' }));
     const closed = await screen.findByRole('row', { name: '[PAY] Refund – Create' });
     expect(within(closed).getByLabelText('PIC, [PAY] Refund – Create').textContent).toBe('Bình'); // by name, though not in the anken
     const pic = screen.getByLabelText('PIC, [PAY] Refund – BAL Review') as HTMLSelectElement;
@@ -678,9 +683,11 @@ describe('detail plan', () => {
     expect(cell?.querySelector('.pm-ord')).toBeTruthy();
     expect(cell?.getAttribute('title')).toMatch(/the push goes ahead/);
     const info = screen.getByRole('button', { name: 'How to read the plan' });
-    fireEvent.keyDown(info, { key: 'Enter' }); // the keyboard opens the key too
+    fireEvent.focus(info); // the keyboard opens the key too
     expect(info.getAttribute('aria-expanded')).toBe('true');
-    expect(within(info).getByRole('tooltip').textContent).toMatch(/A warning: the push goes ahead/);
+    const tip = screen.getByRole('tooltip'); // drawn on body, so no card covers it
+    expect(info.getAttribute('aria-describedby')).toBe(tip.id);
+    expect(tip.textContent).toMatch(/A warning: the push goes ahead/);
   });
 
   it('sends a write after the cell saved before it, not alongside it', async () => {
@@ -761,7 +768,7 @@ describe('detail plan', () => {
         return HttpResponse.json(detailView());
       }),
     );
-    renderApp('/planning/detail?anken=PAY-1100');
+    renderApp('/planning/detail?anken=PAY-1100&cols=true');
     const cell = await findCell('[PAY] Run 2026-10-12');
     fireEvent.change(cell, { target: { value: '8' } });
     fireEvent.blur(cell);
@@ -781,7 +788,7 @@ describe('detail plan', () => {
       http.put('*/api/v1/planning/PAY-1100/detail/cells', () => HttpResponse.json(
         { code: 'invalid', detail: 'At most 24 hours a day', errors: [] }, { status: 400, headers: { 'Content-Type': 'application/problem+json' } })),
     );
-    renderApp('/planning/detail?anken=PAY-1100');
+    renderApp('/planning/detail?anken=PAY-1100&cols=true');
     const cell = await findCell('[PAY] Run 2026-10-12');
     fireEvent.change(cell, { target: { value: '30' } });
     fireEvent.blur(cell);
@@ -896,6 +903,33 @@ describe('detail plan', () => {
     expect(shown(screen.getByLabelText('[PAY] Run 2026-10-12'))).toBe('8');
   });
 
+  it('says before Auto allocate what the phase lacks, and where the plan stands above the effort', async () => {
+    onboarding({ step: 5 });
+    members();
+    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ ...planned,
+      issues: [{ row_id: 1, ref: null, field: 'pic_ba', message: 'Row 1 (Login): pick a BA', detail: 'pick a BA' }],
+      over_day: [{ member_id: 'an', date: '2026-10-12', planned_h: 9, allocation_h: 8 }] }))));
+    renderApp('/planning/detail?anken=PAY-1100');
+    const status = await screen.findByRole('group', { name: 'Plan status' });
+    expect(within(status).getByText('1 day above the allocation')).toBeTruthy();
+    // a member's days above the allocation show only their lines
+    fireEvent.click(within(status).getByRole('button', { name: 'An: 1 day above the allocation, show their lines' }));
+    expect(screen.getByRole('button', { name: /^PIC/ }).textContent).toBe('PIC (1)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Auto allocate' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Auto allocate' });
+    expect(within(dialog).getByRole('note', { name: 'Needed first' }).textContent).toContain('Row 1 (Login): pick a BA');
+    expect((within(dialog).getByRole('button', { name: 'Auto allocate' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    // the effort folds to its bar, and opens again
+    const effort = screen.getByRole('region', { name: 'Effort per member per day' });
+    fireEvent.click(within(effort).getByRole('button', { name: 'Fold the effort per member' }));
+    await waitFor(() => expect(within(effort).queryByRole('table')).toBeNull());
+    fireEvent.click(within(effort).getByRole('button', { name: 'Show the effort per member' }));
+    await waitFor(() => expect(within(effort).getByRole('table')).toBeTruthy());
+  });
+
   it('edits, removes and restores a line, and adds a function to the estimation', async () => {
     const steps: Record<string, unknown>[] = [];
     let added: Record<string, unknown> | null = null;
@@ -926,7 +960,8 @@ describe('detail plan', () => {
     fireEvent.click(restore);
     await waitFor(() => expect(steps.map((b) => b.removed)).toEqual([false, true, false]));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add function' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Function' }));
     const dialog = await screen.findByRole('dialog', { name: 'Add function' });
     // several functions of the Task, the steps shared; a row left empty is not added
     fireEvent.change(within(dialog).getByLabelText('Steps'), { target: { value: '3' } });

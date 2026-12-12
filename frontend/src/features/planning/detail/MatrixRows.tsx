@@ -33,6 +33,11 @@ function SumCells({ lines, closed, days, today }: { lines: MatrixLine[]; closed:
   });
 }
 
+/** The empty Start, End and Actual remaining of a row that has none, while they show. */
+function Tail({ full }: { full: boolean }) {
+  return full ? <><td className="pm-c5" /><td className="pm-c6" /><td className="pm-c7" /></> : null;
+}
+
 function FoldButton({ k, closed, what }: { k: string; closed: boolean; what: string }) {
   const act = use(LineActionsContext);
   return (
@@ -44,9 +49,9 @@ function FoldButton({ k, closed, what }: { k: string; closed: boolean; what: str
 }
 
 /** A phase or a sub-phase (a Task): its name and count, what it says about the plan, and its steps' hours per day once folded. */
-export const LevelRow = memo(function LevelRow({ level, k, name, count, meta, late, warnings, lines, closed, days, today }: {
+export const LevelRow = memo(function LevelRow({ level, k, name, count, meta, late, warnings, lines, closed, days, today, full = true }: {
   level: 'phase' | 'sub'; k: string; name: string; count: string; meta: string; late: boolean; warnings: string[]; lines: MatrixLine[];
-  closed: boolean; days: string[]; today: string;
+  closed: boolean; days: string[]; today: string; full?: boolean;
 }) {
   const what = `the functions of ${name}`;
   return (
@@ -57,8 +62,8 @@ export const LevelRow = memo(function LevelRow({ level, k, name, count, meta, la
           : <span className="pm-sb"><FoldButton k={k} closed={closed} what={what} /><Icon name="layers" size={13} color="var(--pm-today)" />
             <span className="pm-sb-name" title={name}>{name}</span><span className="pm-badge">{count}</span></span>}
       </th>
-      <td colSpan={4} className={`pm-meta${late ? ' late' : ''}`}>{meta}</td>
-      <td className="pm-c5" /><td className="pm-c6" /><td className="pm-c7" />
+      <td colSpan={full ? 4 : 3} className={`pm-meta${late ? ' late' : ''}`}>{meta}</td>
+      <Tail full={full} />
       <SumCells lines={lines} closed={closed} days={days} today={today} />
     </tr>
   );
@@ -83,9 +88,9 @@ function NameInput({ name, done }: { name: string; done: (to: string | null) => 
  * @param renamable its name can be changed: a row, or a function in Jira with a sub-task not Done
  * @param prev      the row above it, which Move up swaps it with
  */
-export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed, pick, renamable, admin, issues, warnings, prev, next, days, today }: {
+export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed, pick, renamable, admin, issues, warnings, prev, next, days, today, full = true }: {
   k: string; name: string; row?: Row; lines: MatrixLine[]; closed: boolean; pick: 'all' | 'some' | 'none'; renamable: boolean; admin: boolean;
-  issues: string[]; warnings: string[]; prev?: number; next?: number; days: string[]; today: string;
+  issues: string[]; warnings: string[]; prev?: number; next?: number; days: string[]; today: string; full?: boolean;
 }) {
   const act = use(LineActionsContext);
   const [editing, setEditing] = useState(false);
@@ -94,7 +99,7 @@ export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed,
   return (
     <tr className="pm-fn" aria-label={`Function ${name}`}>
       {/* open, its name spans Step to Not yet plan; folded, it leaves the sums their columns */}
-      <th scope="row" colSpan={closed ? 2 : 5} className={`pm-c0 ${closed ? 'pm-span2' : 'pm-span5'}`}>
+      <th scope="row" colSpan={closed ? 2 : full ? 5 : 4} className={`pm-c0 ${closed ? 'pm-span2' : 'pm-span5'}`}>
         <span className="pm-fnh">
           {admin && <input type="checkbox" className="pm-pick" aria-label={`Pick ${name}`} title="Pick all its steps to shift or push"
             checked={pick === 'all'} aria-checked={pick === 'some' ? 'mixed' : pick === 'all'} disabled={!canPick}
@@ -125,27 +130,27 @@ export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed,
       {closed && (
         <>
           <td className="pm-c2">{sumText(total(live, (l) => l.plan_estimate_h))}</td>
-          <td className="pm-c3">{sumText(total(live, (l) => l.plan_h))}</td>
+          {full && <td className="pm-c3">{sumText(total(live, (l) => l.plan_h))}</td>}
           <td className="pm-c4">{sumText(total(live.filter((l) => !l.closed), (l) => l.plan_not_yet_h))}</td>
         </>
       )}
-      <td className="pm-c5" /><td className="pm-c6" /><td className="pm-c7" />
+      <Tail full={full} />
       <SumCells lines={lines} closed={closed} days={days} today={today} />
     </tr>
   );
 }, sameProps);
 
 /** The total per day of the lines shown (removed ones aside), with their Plan Estimation, Planned and Not yet plan. */
-export const FootRow = memo(function FootRow({ lines, days, today }: { lines: MatrixLine[]; days: string[]; today: string }) {
+export const FootRow = memo(function FootRow({ lines, days, today, full = true }: { lines: MatrixLine[]; days: string[]; today: string; full?: boolean }) {
   const per = lines.map((l) => hoursByDay(l.cells));
   return (
     <tr className="pm-foot">
       <th scope="row" className="pm-c0">Total per day</th>
       <td className="pm-c1" />
       <td className="pm-c2">{sumText(total(lines, (l) => l.plan_estimate_h))}</td>
-      <td className="pm-c3">{sumText(total(lines, (l) => l.plan_h))}</td>
+      {full && <td className="pm-c3">{sumText(total(lines, (l) => l.plan_h))}</td>}
       <td className="pm-c4">{sumText(total(lines.filter((l) => !l.closed), (l) => l.plan_not_yet_h))}</td>
-      <td className="pm-c5" /><td className="pm-c6" /><td className="pm-c7" />
+      <Tail full={full} />
       {days.map((d) => {
         const t = per.reduce((a, m) => a + (m.get(d) ?? 0), 0);
         return <td key={d} className={`pm-cell${d === today ? ' pm-today' : ''}${t < 0.005 ? ' zero' : ''}`}>{sumText(t)}</td>;

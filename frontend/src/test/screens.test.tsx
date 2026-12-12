@@ -121,7 +121,10 @@ describe('screens render API data at their URLs', () => {
     renderApp('/anken/PAY-1100/matrix');
     const phase = (await screen.findAllByRole('region')).find((r) => r.getAttribute('aria-label')?.endsWith(' matrix'))!;
     const hint = within(phase).getByRole('button', { name: 'How to read the matrix' });
-    const tip = within(hint).getByRole('tooltip');
+    expect(screen.queryByRole('tooltip')).toBeNull(); // no room taken until asked for
+    fireEvent.mouseEnter(hint);
+    const tip = screen.getByRole('tooltip'); // drawn on body, so no card clips it
+    expect(hint.getAttribute('aria-describedby')).toBe(tip.id);
     for (const label of ['NYS', 'On schedule', 'Early start', 'Late start', 'Delay', 'Resolved', 'Closed', 'Over estimate']) {
       expect(within(tip).getByText(label)).toBeTruthy();
     }
@@ -824,7 +827,8 @@ describe('screens render API data at their URLs', () => {
     // the week total: actual / plan, and the working hours to date
     expect(screen.getAllByText('working hours 16.00 to date').map((e) => e.parentElement?.textContent))
       .toEqual(['5.00/ 7.50working hours 16.00 to date', '21.00/ 6.20working hours 16.00 to date']);
-    const tip = within(screen.getByRole('button', { name: 'How to read the timesheet' }));
+    fireEvent.focus(screen.getByRole('button', { name: 'How to read the timesheet' }));
+    const tip = within(screen.getByRole('tooltip'));
     for (const l of ['On working hours', 'Under working hours', 'Over working hours (beyond the tolerance): burnout risk', 'Day off']) expect(tip.getByText(l)).toBeTruthy();
 
     const show = within(screen.getByRole('group', { name: 'Show' }));

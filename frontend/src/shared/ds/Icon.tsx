@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import {
   AlarmClock, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, Calendar, CalendarDays, Camera, ChartGantt, Check,
-  ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, ChevronUp, CircleAlert, Clock, CircleCheck, CirclePause, CloudUpload, Download, Eraser,
+  ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, ChevronUp, CircleAlert, Columns3, Clock, CircleCheck, CirclePause, CloudUpload, Download, Eraser,
   ExternalLink, Eye, EyeOff, FileCheck, FileDown, FileSpreadsheet, FileUp, Flag, GitBranch, Grid3x3, GripVertical, Hourglass, Info, Layers, LayoutDashboard, Link, LocateFixed, ListTodo, Lock, LogOut,
   MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, RefreshCw, Repeat, RotateCcw, Save, Scale, ScanSearch, ScrollText, Search, Send,
   Settings, ShieldCheck, SlidersHorizontal, Sun, Sunrise, Timer, Trash, TrendingUp, UserPlus, Users, TriangleAlert, Undo2, Upload, X, type LucideIcon,
@@ -12,7 +12,7 @@ const ICONS = {
   'alarm-clock': AlarmClock, 'arrow-down': ArrowDown, 'arrow-left': ArrowLeft, 'arrow-right': ArrowRight,
   'arrow-up': ArrowUp, 'arrow-up-down': ArrowUpDown, calendar: Calendar, 'calendar-days': CalendarDays,
   camera: Camera, 'chart-gantt': ChartGantt, check: Check, 'chevron-down': ChevronDown, 'chevron-left': ChevronLeft,
-  'chevron-right': ChevronRight, 'chevron-up': ChevronUp, 'chevrons-down-up': ChevronsDownUp, 'chevrons-up-down': ChevronsUpDown, 'circle-alert': CircleAlert, clock: Clock, 'circle-check': CircleCheck,
+  'chevron-right': ChevronRight, 'chevron-up': ChevronUp, 'chevrons-down-up': ChevronsDownUp, 'chevrons-up-down': ChevronsUpDown, 'circle-alert': CircleAlert, 'columns-3': Columns3, clock: Clock, 'circle-check': CircleCheck,
   'pause-circle': CirclePause, 'upload-cloud': CloudUpload, download: Download, eraser: Eraser, 'external-link': ExternalLink, eye: Eye, 'eye-off': EyeOff,
   'file-check': FileCheck, 'file-down': FileDown, 'file-spreadsheet': FileSpreadsheet, 'file-up': FileUp, flag: Flag, 'git-branch': GitBranch,
   'grid-3x3': Grid3x3, 'grip-vertical': GripVertical, hourglass: Hourglass, info: Info, layers: Layers, 'layout-dashboard': LayoutDashboard, link: Link, 'locate-fixed': LocateFixed, 'list-todo': ListTodo, lock: Lock, 'log-out': LogOut,

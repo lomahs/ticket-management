@@ -16,6 +16,7 @@ import { usePersonName, type Person } from './DetailPlan';
 import { PushFlow } from './PushControls';
 import { GO_TO_LINE, pushTable } from './pushTable';
 import { InfoTip } from './InfoTip';
+import { PlanHealth } from './PlanHealth';
 import { FootRow, GroupRow, LevelRow } from './MatrixRows';
 import { left, LineActionsContext, slotOf, step, StepLine, type LineActions, type Slot } from './StepLine';
 
@@ -44,9 +45,9 @@ const FIND_FROM = 8;
  * A pill that opens a list of choices to tick, with Unselect all and, for a long list, a box to find one by its text; it closes on
  * Escape or a click outside.
  */
-function FilterMenu({ label, icon, picked, options, toggle, clear, wide, children }: {
+function FilterMenu({ label, icon, picked, options, toggle, clear, wide, right, children }: {
   label: string; icon?: IconName; picked: number; options?: [string, string, string][]; toggle?: (v: string) => void; clear?: () => void;
-  wide?: boolean; children?: ReactNode;
+  wide?: boolean; right?: boolean; children?: ReactNode | ((close: () => void) => ReactNode);
 }) {
   const [open, setOpen] = useState(false);
   const [find, setFind] = useState('');
@@ -71,7 +72,7 @@ function FilterMenu({ label, icon, picked, options, toggle, clear, wide, childre
         {icon && <Icon name={icon} size={13} />}{label}{picked > 0 && <span>{` (${picked})`}</span>}<Icon name="chevron-down" size={12} />
       </button>
       {open && (
-        <div className={`pm-menu${wide ? ' wide' : ''}`} role="group" aria-label={label}>
+        <div className={`pm-menu${wide ? ' wide' : ''}${right ? ' right' : ''}`} role="group" aria-label={label}>
           {many && (
             <label className="pm-find">
               <Icon name="search" size={13} />
@@ -86,7 +87,7 @@ function FilterMenu({ label, icon, picked, options, toggle, clear, wide, childre
             </label>
           ))}
           {many && listed?.length === 0 && <span className="pm-none">{`No ${label.toLowerCase()} matches`}</span>}
-          {children}
+          {typeof children === 'function' ? children(() => setOpen(false)) : children}
         </div>
       )}
     </span>
@@ -104,9 +105,13 @@ function FilterMenu({ label, icon, picked, options, toggle, clear, wide, childre
  * The figures are the planning ones, no actuals: Plan Estimation (the Original Estimate), Planned (every day's hours) and Not
  * yet plan; what is left to plan blocks the push and is counted in the problems above.
  */
-export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
+export function PlanMatrix({ epic, v: plan, people, admin, assign, swap, start, end, intro }: {
   epic: string; v: DetailPlanView; people: Person[]; admin: boolean;
   assign: (r: Row, slot: Slot, id: string | null) => void; swap: (a: number, b: number) => void;
+  /** the screen's bar: what starts it (Add, More), what ends it (the work in its order); where the plan stands goes between */
+  start?: ReactNode; end?: ReactNode;
+  /** what shows between the bar and the effort (the way through an empty plan) */
+  intro?: ReactNode;
 }) {
   const toast = useToast();
   const openTicket = useOpenTicket();
@@ -134,6 +139,14 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
   const showDone = route.useSearch({ select: (s) => !!s.done });
   const navigate = route.useNavigate();
   const setShowDone = (on: boolean) => navigate({ search: (s) => ({ ...s, done: on || undefined }), replace: true });
+  // every column, or only the ones planning needs (Planned, Start, End and Actual remaining left out): more days fit; in the URL
+  const full = route.useSearch({ select: (s) => !!s.cols });
+  const setFull = (on: boolean) => navigate({ search: (s) => ({ ...s, cols: on || undefined }), replace: true });
+  // the effort per member folded to one line: the matrix has the height; in the URL
+  const effortOpen = route.useSearch({ select: (s) => s.effort !== 'folded' });
+  const setEffortOpen = (on: boolean) => navigate({ search: (s) => ({ ...s, effort: on ? undefined : 'folded' as const }), replace: true });
+  // the columns before the days
+  const lead = full ? 8 : 4;
   const scroller = useRef<HTMLDivElement>(null);
   // the effort per member per day above: the widths of the matrix's columns, and its days scrolled with the matrix's
   const effort = useRef<HTMLDivElement>(null);
@@ -141,6 +154,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
   // the width of the matrix's vertical scrollbar: the effort above scrolls as far past its days, so the last ones line up too
   const [gutter, setGutter] = useState(0);
   const search = useRef<HTMLInputElement>(null);
+  const matrix = useRef<HTMLElement>(null);
   const personName = usePersonName(people);
   const name = (id?: string | null) => (id ? personName(id) : '');
   const open = v.rows.filter((r) => !r.pushed_at);
@@ -224,6 +238,12 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
     set((s) => { const n = new Set(s); if (n.has(x)) n.delete(x); else n.add(x); return n; });
   const clearHiding = () => { setQ(''); setPics(new Set()); setStatuses(new Set()); setStories(new Set()); };
   const clearAll = () => { clearHiding(); setFrom(''); setTo(''); };
+  // from the plan status above: the matrix shows only those lines, and comes into view
+  const showOnly = (apply: () => void) => {
+    clearHiding();
+    apply();
+    matrix.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }); // none in a test's DOM
+  };
 
   const togglePick = toggleIn(setPicked);
   // the steps of a function that can be picked: not removed, not Done
@@ -291,7 +311,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
     ths.forEach((th) => ro.observe(th));
     ro.observe(sc); // its scrollbar comes and goes with the rows shown
     return () => ro.disconnect();
-  }, [days]);
+  }, [days, full]); // other columns: other header cells to measure
   // one scrolls the other's days. The scroll a sync causes (the side still where the sync put it) is not followed back: it lags a
   // smooth scroll (Today) and would cut it short. Within a pixel is the same (a scroll lands on half pixels).
   const synced = useRef<{ el: HTMLDivElement; left: number } | null>(null);
@@ -303,7 +323,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
     to.scrollLeft = from.scrollLeft;
     synced.current = { el: to, left: to.scrollLeft };
   };
-  useLayoutEffect(() => follow(scroller.current, effort.current), [cols]);
+  useLayoutEffect(() => follow(scroller.current, effort.current), [cols, effortOpen]);
   // a new From / To opens the days at their first one: kept where they were (on today), the range would start off screen
   const range = useRef(`${from}|${to}`);
   useLayoutEffect(() => {
@@ -393,13 +413,13 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
       <GroupRow key={g.key} k={g.key} name={g.name} row={g.row} lines={linesOf([g])} closed={folded.has(g.key)} pick={pickOf(g)} admin={admin}
         renamable={!!g.row || g.lines.some((l) => l.issue_key != null && !l.closed)}
         issues={g.row ? rowIssues(g.row) : []} warnings={[]} prev={rows[i - 1]?.row?.id} next={rows[i + 1]?.row?.id}
-        days={days} today={today} />
+        days={days} today={today} full={full} />
     );
   };
 
   const line = (l: MatrixLine, alone = false) => (
     <StepLine key={l.ref} l={l} row={rowOf(l)} hand={v.by_hand.find((y) => y.row_id === l.row_id)} marks={marks?.[l.ref]} days={days} today={today}
-      admin={admin} picked={picked.has(l.ref)} people={people} deleting={del.isPending} alone={alone} />
+      admin={admin} picked={picked.has(l.ref)} people={people} deleting={del.isPending} alone={alone} full={full} />
   );
 
   const body: ReactNode[] = [];
@@ -414,7 +434,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
     body.push(
       <LevelRow key={`phase:${p}`} level="phase" k={`phase:${p}`} name={p} count={plural(fns, 'function')}
         meta="" late={false}
-        warnings={[]} lines={linesOf(subs.flatMap((s) => s.groups))} closed={pClosed} days={days} today={today} />,
+        warnings={[]} lines={linesOf(subs.flatMap((s) => s.groups))} closed={pClosed} days={days} today={today} full={full} />,
     );
     if (pClosed) continue;
     for (const { s, gs } of vis) {
@@ -422,7 +442,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
       body.push(
         <LevelRow key={s.key} level="sub" k={s.key} name={s.name} count={plural(gs.length, 'function')}
           meta={`${f2(s.groups.flatMap((g) => g.lines).filter((l) => !l.removed).reduce((a, l) => a + l.plan_estimate_h, 0))}h estimated`} late={false}
-          warnings={[]} lines={linesOf(s.groups)} closed={sClosed} days={days} today={today} />,
+          warnings={[]} lines={linesOf(s.groups)} closed={sClosed} days={days} today={today} full={full} />,
       );
       if (sClosed) continue;
       gs.forEach(({ g, ls }) => {
@@ -443,10 +463,20 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
 
   return (
     <LineActionsContext value={actions}>
-      <EffortDays v={v} name={personName} days={days} today={today} cols={cols} gutter={gutter} scroller={effort}
-        onScroll={() => follow(effort.current, scroller.current)} />
-      <section className="card pm" aria-label="Detail plan matrix">
-        <div className="pm-bar">
+      <div className="pm-toolbar">
+        {start}
+        {v.lines.length > 0 && (
+          <PlanHealth v={v} name={personName} onStatus={(st) => showOnly(() => setStatuses(new Set([st])))}
+            onMember={(m) => showOnly(() => setPics(new Set([m])))} />
+        )}
+        <span className="spacer" />
+        {end}
+      </div>
+      {intro}
+      <EffortDays v={v} name={personName} days={days} today={today} cols={cols} gutter={gutter} scroller={effort} full={full}
+        open={effortOpen} setOpen={setEffortOpen} onScroll={() => follow(effort.current, scroller.current)} />
+      <section ref={matrix} className={`card pm${full ? '' : ' pm-compact'}`} aria-label="Detail plan matrix">
+        <div className="pm-bar pm-head-bar" role="search" aria-label="Filter the plan">
           <span className="pm-bar-t">Plan by day</span>
           <InfoTip label="How to read the plan">
             <span className="pm-tip-r"><span className="pm-k hand">4</span><span><b>Typed by hand</b>Auto allocate keeps it.</span></span>
@@ -455,18 +485,6 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
             <span className="pm-tip-r"><span className="pm-k lock">1.5h</span><span><b>Logged</b>Shown under the plan of its day.</span></span>
             <span className="pm-tip-r"><span className="pm-k today">{today ? Number(today.slice(8)) : ''}</span><span><b>Today</b>The framed column.</span></span>
           </InfoTip>
-          <span className="spacer" />
-          {allGroups.length > 0 && (
-            <span className="pm-tools" role="group" aria-label="Plan view">
-              <button type="button" className="pm-tb" onClick={() => setFolded(new Set())}><Icon name="chevrons-up-down" size={14} />Expand all</button>
-              <button type="button" className="pm-tb" onClick={() => setFolded(new Set(allGroups.map((g) => g.key)))}><Icon name="chevrons-down-up" size={14} />Collapse all</button>
-              <span className="pm-tsep" aria-hidden="true" />
-              <button type="button" className="pm-tb today" onClick={() => toToday()} disabled={!todayShown}
-                title={todayShown ? 'Scroll the days back to today' : 'Today is not among the days shown'}><Icon name="locate-fixed" size={14} />Today</button>
-            </span>
-          )}
-        </div>
-        <div className="pm-filters" role="search" aria-label="Filter the plan">
           <label className="pm-search">
             <Icon name="search" size={14} />
             <input ref={search} type="search" placeholder="Search steps or functions" aria-label="Search steps or functions" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -476,20 +494,37 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
           <FilterMenu label="Status" picked={statuses.size} options={STATUS.map(([k, t]): [string, string, string] => [k, t, statuses.has(k) ? 'on' : ''])}
             toggle={toggleIn(setStatuses)} clear={() => setStatuses(new Set())} />
           <FilterMenu label="Function" picked={stories.size} options={storyOptions} toggle={toggleIn(setStories)} clear={() => setStories(new Set())} />
-          <FilterMenu label="More filters" icon="sliders-horizontal" picked={(from ? 1 : 0) + (to ? 1 : 0)} wide>
+          <FilterMenu label="More filters" icon="sliders-horizontal" picked={(from ? 1 : 0) + (to ? 1 : 0) + (showDone ? 1 : 0)} wide>
             <span className="pm-mh"><Icon name="calendar" size={13} />Days shown</span>
             <DateField size="sm" label="From" value={from} onChange={setFrom} min={v.window[0]} max={to || v.window.at(-1)} />
             <DateField size="sm" label="To" value={to} onChange={setTo} min={from || v.window[0]} max={v.window.at(-1)} />
+            {doneCount > 0 && (
+              <label className="pm-opt" title="Done: Resolved or Closed in Jira, they cannot change here">
+                <input type="checkbox" checked={showDone} onChange={() => setShowDone(!showDone)} />{`Show done (${doneCount})`}
+              </label>
+            )}
           </FilterMenu>
-          {doneCount > 0 && (
-            <button type="button" className={`pm-pill${showDone ? ' on' : ''}`} aria-pressed={showDone} onClick={() => setShowDone(!showDone)}
-              title="Done: Resolved or Closed in Jira, they cannot change here">
-              <Icon name={showDone ? 'eye' : 'eye-off'} size={13} />{`${showDone ? 'Hide' : 'Show'} done (${doneCount})`}
-            </button>
-          )}
           {filtering && <span className="pm-count" aria-live="polite">{`${matched} of ${total} steps`}</span>}
-          <span className="spacer" />
           {filtering && <button type="button" className="pm-clear" onClick={clearAll}><Icon name="rotate-ccw" size={13} />Clear all</button>}
+          <span className="spacer" />
+          {allGroups.length > 0 && (
+            <>
+              <button type="button" className="pm-pill" onClick={() => toToday()} disabled={!todayShown}
+                title={todayShown ? 'Scroll the days back to today' : 'Today is not among the days shown'}><Icon name="locate-fixed" size={13} />Today</button>
+              <FilterMenu label="View" icon="eye" picked={0} right>
+                {(close) => (
+                  <>
+                    <button type="button" className="pm-opt" onClick={() => { setFolded(new Set()); close(); }}><Icon name="chevrons-up-down" size={14} />Expand all</button>
+                    <button type="button" className="pm-opt" onClick={() => { setFolded(new Set(allGroups.map((g) => g.key))); close(); }}><Icon name="chevrons-down-up" size={14} />Collapse all</button>
+                    <hr className="pm-menu-sep" />
+                    <label className="pm-opt" title="Planned, Start, End and Actual remaining besides the columns planning needs">
+                      <input type="checkbox" checked={full} onChange={() => setFull(!full)} />All columns
+                    </label>
+                  </>
+                )}
+              </FilterMenu>
+            </>
+          )}
         </div>
         {shiftRefs.length > 0 && (
           <div className="pm-shift" role="group" aria-label="Picked functions and steps">
@@ -516,11 +551,15 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
                 <th scope="col" className="pm-c0">Step · sub-task</th>
                 <th scope="col" className="pm-c1">PIC</th>
                 <th scope="col" className="pm-c2">Plan Estimation</th>
-                <th scope="col" className="pm-c3">Planned</th>
+                {full && <th scope="col" className="pm-c3">Planned</th>}
                 <th scope="col" className="pm-c4">Not yet plan</th>
-                <th scope="col" className="pm-c5">Start</th>
-                <th scope="col" className="pm-c6">End</th>
-                <th scope="col" className="pm-c7" title="Remaining Estimate in Jira now (Forecast estimation), for reference: the plan does not use it">Actual remaining</th>
+                {full && (
+                  <>
+                    <th scope="col" className="pm-c5">Start</th>
+                    <th scope="col" className="pm-c6">End</th>
+                    <th scope="col" className="pm-c7" title="Remaining Estimate in Jira now (Forecast estimation), for reference: the plan does not use it">Actual remaining</th>
+                  </>
+                )}
                 {days.map((d) => (
                   <th key={d} scope="col" aria-label={d} className={`pm-day${d === today ? ' pm-today' : ''}`}>
                     <span className="pm-wd">{d === today ? 'Today' : weekday(d)}</span><span className="pm-dn">{dm(d)}</span>
@@ -530,18 +569,18 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap }: {
             </thead>
             <tbody>
               {phases.length === 0 && (
-                <tr><td colSpan={8 + days.length} className="empty-row" style={{ fontSize: 13 }}>Nothing to plan yet: add a function or a task.</td></tr>
+                <tr><td colSpan={lead + days.length} className="empty-row" style={{ fontSize: 13 }}>Nothing to plan yet: add a function or a task.</td></tr>
               )}
               {phases.length > 0 && matched === 0 && (
-                <tr><td colSpan={8 + days.length} className="empty-row" style={{ fontSize: 13 }}>
-                  {filtering ? 'No step matches the filters.' : doneCount > 0 ? 'Every step is done: Show done to see them.' : 'No step to show.'}
+                <tr><td colSpan={lead + days.length} className="empty-row" style={{ fontSize: 13 }}>
+                  {filtering ? 'No step matches the filters.' : doneCount > 0 ? 'Every step is done: More filters › Show done shows them.' : 'No step to show.'}
                 </td></tr>
               )}
               {body}
             </tbody>
             {footLines.length > 0 && (
               <tfoot>
-                <FootRow lines={footLines} days={days} today={today} />
+                <FootRow lines={footLines} days={days} today={today} full={full} />
               </tfoot>
             )}
           </table>

@@ -111,6 +111,11 @@
   --toast-ok-bg: #1e7a3e; --toast-ok-fg: #ffffff;
   /* a plan value set by hand: kept when the plan is computed or allocated again */
   --hl-manual: #ebe6fc; --hl-manual-fg: #5b3fc9;
+  /* Detail plan (pm): today's column and its frame, the matrix's lines and bands (phase, function, folded sums), a problem that
+     stops the push, and the edge the sticky columns cast over the days scrolling under them */
+  --pm-today: #2563eb; --pm-today-fg: #ffffff; --pm-today-line: #1d4ed8; --pm-today-bg: rgba(37, 99, 235, .08);
+  --pm-line: #eceef1; --pm-group: #f6f7f9; --pm-story: #f9fafb; --pm-phase: #f1f4f9; --pm-phase-line: #d5dbe5;
+  --pm-red: #fee2e2; --pm-red-fg: #b91c1c; --pm-accent: #c7ccd4; --pm-edge: 6px 0 8px -6px rgba(16, 18, 20, .18);
   /* Daily Overview (do): status chips read across a shared screen, and where a ticket is (with JM or with the team) */
   --do-nys: #4f555d; --do-nys-bg: #eceef1;
   --do-wip: #1858b8; --do-wip-bg: #e2ecfc;
@@ -155,6 +160,9 @@
   --toast-ok-bg: #2a8a4a; --toast-ok-fg: #ffffff;
   --hl-manual: #2a2347; --hl-manual-fg: #a993f5;
   --shadow-overlay: 0 0 0 1px rgba(233, 235, 238, .1), 0 8px 24px rgba(0, 0, 0, .5);
+  --pm-today: #7aa2ff; --pm-today-fg: #101214; --pm-today-line: #7aa2ff; --pm-today-bg: rgba(122, 162, 255, .12);
+  --pm-line: #2a2e34; --pm-group: #20242a; --pm-story: #20242a; --pm-phase: #1e2530; --pm-phase-line: #39414d;
+  --pm-red: rgba(239, 68, 68, .16); --pm-red-fg: #fca5a5; --pm-accent: #3a4049; --pm-edge: 6px 0 8px -6px rgba(0, 0, 0, .5);
   --do-nys: #c3c8cf; --do-nys-bg: #2a2e34; --do-wip: #8db8ff; --do-wip-bg: #1c2c46;
   --do-res: #f2c66b; --do-res-bg: #3f3214; --do-clo: #7fd69a; --do-clo-bg: #1b3324;
   --do-jm: #7a62e6; --do-jm-fg: #ffffff; --do-team: #d6e2f5; --do-team-bg: #24324a;

@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { InfoButton } from '../../../shared/ui/InfoButton';
 import { getRouteApi } from '@tanstack/react-router';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import type { Schemas } from '../../../shared/api/types';
@@ -85,9 +86,7 @@ export function TimesheetPage() {
 function HowToRead() {
   const row = (sw: ReactNode, text: string) => <span className="ts-tip-r">{sw}<span>{text}</span></span>;
   return (
-    <button type="button" className="ts-info" aria-label="How to read the timesheet">
-      <Icon name="info" size={17} />
-      <span className="ts-tip" role="tooltip">
+    <InfoButton label="How to read the timesheet" className="ts-info" tipClassName="ts ts-tip" align="end" iconSize={17}>
         <b className="ts-tip-h">How to read a day</b>
         {row(<span className="ts-v ts-tip-v"><b className="ts-a">5.50</b><span className="ts-p">/ 4.58</span></span>, 'Hours: actual logged in Jira / plan of the day')}
         <span className="ts-tip-h2">Against the working hours of the day</span>
@@ -96,8 +95,7 @@ function HowToRead() {
         {row(<span className="ts-sw st-over" />, 'Over working hours (beyond the tolerance): burnout risk')}
         {row(<span className="ts-sw st-off"><span className="ts-off">Off</span></span>, 'Day off')}
         <span className="ts-tip-f">Hover a cell for worklogs · click to pin</span>
-      </span>
-    </button>
+    </InfoButton>
   );
 }
 

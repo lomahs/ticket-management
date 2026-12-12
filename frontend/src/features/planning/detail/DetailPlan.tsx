@@ -3,7 +3,7 @@ import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import { membersQuery, useCan, useMemberMap } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
-import { Button, IconButton } from '../../../shared/ds';
+import { Button } from '../../../shared/ds';
 import { downloadCsv } from '../../../shared/format/csv';
 import { ymd } from '../../../shared/format/dates';
 import { useToast } from '../../../shared/state/toast';
@@ -19,6 +19,27 @@ import { jiraCsv, planCsv } from './csv';
 import {
   detailTemplateUrl, useAutoAllocate, useClearPlan, useImportPreview, useSaveDraft, useSaveVersion, type DetailPlanView, type DraftIn, type ImportLine,
 } from './api';
+
+/** The way through a plan, on a plan with no hour yet: what each button of the bar above does, in the order it is done. */
+function PlanSteps({ admin }: { admin: boolean }) {
+  const steps: [string, string][] = [
+    ['Add function', 'or Add task: the lines of the plan, under a Task of a phase'],
+    ['Pick the people', 'in the PIC column: the BA, BAL and JM of each function'],
+    ['Auto allocate', 'fills each day from a start date; type hours in a day to set them yourself'],
+    ['Review push', 'creates the sub-tasks in Jira'],
+    ['Save version', 'keeps a snapshot; the first one is the Baseline plan'],
+  ];
+  return (
+    <section className="card pm-steps" aria-label="How to plan">
+      <span className="pm-health-t">{admin ? 'Nothing is planned yet' : 'Nothing is planned yet: the plan shows here once it is made'}</span>
+      {admin && (
+        <ol>
+          {steps.map(([b, t]) => <li key={b}><b>{b}</b>{` ${t}`}</li>)}
+        </ol>
+      )}
+    </section>
+  );
+}
 
 /** A person who can be given a row: a member of the anken, with their role. */
 export interface Person { id: string; name: string; role?: string | null }
@@ -39,10 +60,10 @@ const at = (iso: string) => {
 };
 
 /**
- * The plan of the anken on one screen: each member's effort per day on top, then the plan matrix (every line × day) with who
- * does each function. Hours typed in a day are saved at once and the effort per day follows; Auto allocate fills what is not
- * planned yet around them. Save version keeps a snapshot of the whole plan. The push to Jira (`push`, PushControls) ends the
- * toolbar row.
+ * The plan of the anken on one screen: one bar (Add and More on the left, where the plan stands, then the work in its order:
+ * Auto allocate, the push to Jira (`push`, PushControls), Save version), each member's effort per day, then the plan matrix
+ * (every line × day) with who does each function. Hours typed in a day are saved at once and the effort per day follows; Auto
+ * allocate fills what is not planned yet around them. Save version keeps a snapshot of the whole plan.
  */
 export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailPlanView; people: Person[]; push?: ReactNode }) {
   const admin = useCan('planning', 'write');
@@ -104,7 +125,13 @@ export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailP
   const assign = (r: Row, slot: Slot, id: string | null) => draft({ assigns: assigns(open.map((x) => (x.id === r.id ? { ...x, [slot]: id } : x))) });
   const swap = (a: number, b: number) => draft({ order: open.map((r) => (r.id === a ? b : r.id === b ? a : r.id)) });
 
+  // what the plan's lines are made of: a function (with its steps) or a Task's own ticket
+  const add: MenuItem[] = [
+    { label: 'Function', icon: 'plus', disabled: v.tasks.length === 0, title: 'A function with its steps, under a Task of a phase', onClick: () => setAdding('function') },
+    { label: 'Task', icon: 'plus', disabled: v.tasks.length === 0, title: 'One ticket under a Task, without steps', onClick: () => setAdding('task') },
+  ];
   const more: (MenuItem | 'sep')[] = [
+    ...(admin && shown.length > 0 ? [{ label: 'Auto allocate settings', icon: 'sliders-horizontal' as const, onClick: () => setSettings(true) }, 'sep' as const] : []),
     ...(admin && clearable ? [
       { label: 'Clear, keep my input', icon: 'eraser' as const, disabled: busy,
         title: 'Empties the hours and the BA / BAL / JM Auto allocate filled. Hours you typed, people you picked, efforts you set and removed lines stay: Auto allocate then fills again around them.',
@@ -123,34 +150,37 @@ export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailP
 
   return (
     <>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        {admin && <Button appearance="secondary" size="sm" iconBefore="plus" disabled={v.tasks.length === 0} onClick={() => setAdding('function')}>Add function</Button>}
-        {admin && <Button appearance="secondary" size="sm" iconBefore="plus" disabled={v.tasks.length === 0} onClick={() => setAdding('task')}>Add task</Button>}
-        <MoreMenu items={more} />
-        <span className="spacer" />
-        {v.last_version_at && <span className="eyebrow">{`Last version ${at(v.last_version_at)}`}</span>}
-        {admin && (
-          <Button appearance="secondary" size="sm" iconBefore="save" disabled={busy}
-            title="Keeps a snapshot of the plan. The first one is the anken's Baseline plan; every line must be in Jira, pushed and up to date"
-            onClick={() => setVersioning(true)}>
-            {version.isPending ? 'Saving…' : 'Save version'}
-          </Button>
+      <PlanMatrix key={epic} epic={epic} v={v} people={people} admin={admin} assign={assign} swap={swap}
+        intro={v.days.length ? null : <PlanSteps admin={admin} />}
+        start={(
+          <>
+            {admin && <MoreMenu label="Add" icon="plus" items={add} />}
+            <MoreMenu items={more} />
+          </>
         )}
-        {admin && shown.length > 0 && (
-          <Button appearance={empty ? 'primary' : 'secondary'} size="sm" iconBefore="users" disabled={busy}
-            title="Fills what is not planned yet of the lines of one phase from the start date you enter, keeping members within their hours and steps in order. Hours you typed and people you picked stay."
-            onClick={() => setAllocating(true)}>
-            {auto.isPending ? 'Allocating…' : 'Auto allocate'}
-          </Button>
-        )}
-        {admin && shown.length > 0 && <IconButton icon="sliders-horizontal" label="Auto allocate settings" appearance="secondary" size="sm" onClick={() => setSettings(true)} />}
-        {push}
-      </div>
-      {!v.days.length && <div className="card" style={{ padding: 16, color: 'var(--text-muted)' }}>Nothing is planned yet: type hours in a day, or Auto allocate.</div>}
-      <PlanMatrix key={epic} epic={epic} v={v} people={people} admin={admin} assign={assign} swap={swap} />
+        end={(
+          <>
+            {v.last_version_at && <span className="eyebrow">{`Last version ${at(v.last_version_at)}`}</span>}
+            {admin && shown.length > 0 && (
+              <Button appearance={empty ? 'primary' : 'secondary'} size="sm" iconBefore="users" disabled={busy}
+                title="Fills what is not planned yet of the lines of one phase from the start date you enter, keeping members within their hours and steps in order. Hours you typed and people you picked stay."
+                onClick={() => setAllocating(true)}>
+                {auto.isPending ? 'Allocating…' : 'Auto allocate'}
+              </Button>
+            )}
+            {push}
+            {admin && (
+              <Button appearance="secondary" size="sm" iconBefore="save" disabled={busy}
+                title="Keeps a snapshot of the plan. The first one is the anken's Baseline plan; every line must be in Jira, pushed and up to date"
+                onClick={() => setVersioning(true)}>
+                {version.isPending ? 'Saving…' : 'Save version'}
+              </Button>
+            )}
+          </>
+        )} />
       {settings && <AutoSettingsDialog epic={epic} close={() => setSettings(false)} />}
-      {allocating && <AutoAllocateDialog epic={epic} phases={phases} close={() => setAllocating(false)} />}
-      {versioning && <SaveVersionDialog epic={epic} close={() => setVersioning(false)} />}
+      {allocating && <AutoAllocateDialog epic={epic} phases={phases} v={v} close={() => setAllocating(false)} />}
+      {versioning && <SaveVersionDialog epic={epic} v={v} close={() => setVersioning(false)} />}
       <input ref={fileInput} type="file" accept=".xlsx,.csv" aria-label="Import file" hidden onChange={onFile} />
       {imported && <ImportDialog epic={epic} file={imported.file} lines={imported.lines} name={label} close={() => setImported(null)} />}
       {adding && <AddRowDialog epic={epic} kind={adding} tasks={v.tasks} close={() => setAdding(null)} />}

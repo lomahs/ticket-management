@@ -21,8 +21,11 @@ export function PushControls({ epic, v, name }: { epic: string; v: DetailPlanVie
   // the sub-tasks to create, and the sub-tasks in Jira changed here
   const lines = sentLines(v, null).length;
   if (!admin || (!v.rows.some((r) => !r.pushed_at) && lines === 0)) return null;
+  // the bar's one primary action is the next step: Auto allocate while it has hours to plan, then the push
+  const toAllocate = v.lines.some((l) => !l.removed && l.row_id != null && l.plan_not_yet_h > 0);
   return (
     <PushFlow epic={epic} v={v} name={name} body={PUSH_ALL} label="Review push" icon="eye" size="sm" disabled={lines === 0} check
+      appearance={toAllocate ? 'secondary' : 'primary'}
       title={lines === 0 ? 'Nothing to push' : 'What the push creates and changes in Jira'} />
   );
 }
