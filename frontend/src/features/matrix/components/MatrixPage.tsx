@@ -16,6 +16,7 @@ import {
   anyFilter, applyFilter, filterTickets, fromSearch, matchesText, pendingAtStep, stepRange, summaryCounts, toSearch, type MatrixFilter,
 } from '../model/filters';
 import { applyLayout, useMatrixLayout, type MatrixLayout } from '../model/layout';
+import { TestChip } from '../../testing';
 import { MatrixHeader } from './MatrixHeader';
 
 const route = getRouteApi('/app/anken/$epic/matrix');
@@ -308,7 +309,7 @@ function PhaseMatrix({ phase, tasks, rows, all, tickets, allTickets, f, setF, op
               </span>
               <span className="eyebrow">{own.length}/{total} function{onesTotal ? ` · ${ones.length}/${onesTotal} single ticket` : ''}</span>
             </div>
-            {open && own.map((r) => <FnRow key={r.task_key + '/' + r.id} r={r} />)}
+            {open && own.map((r) => <FnRow key={r.task_key + '/' + r.id} r={r} task={t} />)}
             {open && ones.map((x) => <TicketRow key={x.card.key} t={x} />)}
             {open && !own.length && !ones.length && (
               <div style={{ minWidth: 1010, padding: '10px 14px', fontSize: 12, color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)' }}>
@@ -388,7 +389,7 @@ function OverBadge() {
 
 const FS: Record<string, [string, string]> = { done: ['Done', 'clo'], nys: ['NYS', 'nys'], delay: ['Delay', 'delay'], ontime: ['On schedule', 'ontime'] };
 
-function FnRow({ r }: { r: Schemas['FunctionRow'] }) {
+function FnRow({ r, task }: { r: Schemas['FunctionRow']; task: { name?: string | null; summary: string } }) {
   const members = useMemberMap();
   const [fl, ft] = FS[r.state] ?? FS.ontime;
   const ba = av(members[r.ba_id ?? ''], r.ba_id ?? '–');
@@ -407,6 +408,7 @@ function FnRow({ r }: { r: Schemas['FunctionRow'] }) {
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 20, padding: '0 8px', borderRadius: 999, background: `var(--tn-${ft}-bg)`, font: '600 11px/1 var(--font-text)', color: 'var(--text-heading)', whiteSpace: 'nowrap' }}>
             <Dot c={`var(--tn-${ft})`} size={7} />{fl}
           </span>
+          <TestChip task={task} fn={r.name} />
         </div>
       </div>
       {r.cells.map((c, i) => (c ? <Cell key={c.key} c={c} /> : <div key={i} style={{ margin: 3, borderRadius: 10, border: '1px dashed var(--border-subtle)' }} title="Sub-task not in Jira" />))}

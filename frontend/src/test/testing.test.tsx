@@ -289,3 +289,18 @@ describe('Testing › Burndown', () => {
     await waitFor(() => expect(asked.at(-1)).toBe('7'));
   });
 });
+
+describe('Testing › Function matrix', () => {
+  it('shows the test chip of a linked function on the matrix', async () => {
+    server.use(http.get(`${API}/PAY-1100/functions`, () => HttpResponse.json([
+      { task: '[Implement_Coding] Payment flow revision', function: 'Payment method selection', phase: 'Implement_Coding', create_plan_estimate_h: 10, file_id: 7, counts: { total: 20, worked: 8, issues: 1 } },
+      { task: '[Implement_Coding] Payment flow revision', function: 'Card details form', phase: 'Implement_Coding', create_plan_estimate_h: 10, file_id: null, counts: null },
+    ])));
+    const { router } = renderApp('/anken/PAY-1100/matrix');
+    const chip = await screen.findByRole('link', { name: 'Test 8/20 · 1 issue' });
+    expect(screen.getAllByRole('link', { name: /^Test \d/ })).toHaveLength(1);
+    fireEvent.click(chip);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/testing'));
+    expect(router.state.location.search).toMatchObject({ file: 7, anken: 'PAY-1100' });
+  });
+});

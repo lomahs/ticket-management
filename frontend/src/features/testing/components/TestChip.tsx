@@ -1,0 +1,25 @@
+import { useQuery } from '@tanstack/react-query';
+import { Link, useParams } from '@tanstack/react-router';
+import { useCan } from '../../../shared/api/queries';
+import { Icon } from '../../../shared/ds';
+import { functionsQuery } from '../api';
+
+/**
+ * A function's test progress on the Function matrix, when a test case file is linked to it: worked of In Scope cases and the
+ * issues; it opens the file's Summary. The Detail plan names the Task by its summary or its name, so both are matched.
+ */
+export function TestChip({ task, fn }: { task: { name?: string | null; summary: string }; fn: string }) {
+  const epic = useParams({ strict: false, select: (p) => (p as { epic?: string }).epic });
+  const can = useCan('testing');
+  const q = useQuery({ ...functionsQuery(epic ?? ''), enabled: can && !!epic, staleTime: 60_000 });
+  const o = q.data?.find((x) => x.file_id != null && x.counts && x.function === fn && (x.task === task.summary || (!!task.name && x.task === task.name)));
+  if (!o?.counts || o.file_id == null) return null;
+  const { worked, total, issues } = o.counts;
+  return (
+    <Link to="/testing" search={{ anken: epic, file: o.file_id }} className="tc-chip hv-bg" title="Test cases worked of In Scope, from the linked test case file"
+      style={{ background: 'var(--surface-hover)', color: 'var(--text-heading)', textDecoration: 'none' }}>
+      <Icon name="flask-conical" size={12} />
+      {`Test ${worked}/${total}${issues ? ` · ${issues} issue${issues === 1 ? '' : 's'}` : ''}`}
+    </Link>
+  );
+}
