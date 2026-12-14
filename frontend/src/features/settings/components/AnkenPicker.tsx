@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useState } from 'react';
-import { errorMessage } from '../../../shared/api/errors';
 import { Button, Select } from '../../../shared/ds';
 import { ankenLabel, useAnkenScope } from '../../../shared/state/anken';
-import { useToast } from '../../../shared/state/toast';
 import { jiraQuery, useCopyAnkenSettings } from '../api';
+import { useFullSync } from '../../sync';
+import { SaveButton, useDone } from './common';
 
 const DEFAULT = '';
 
@@ -31,7 +31,8 @@ export function useSettingsTarget(): Target {
 export function AnkenPicker({ anken, untracked, onCopied }: { anken: string | null; untracked?: string; onCopied: () => void }) {
   const navigate = useNavigate();
   const epics = useQuery(jiraQuery).data?.epics ?? [];
-  const toast = useToast();
+  const done = useDone();
+  const fullSync = useFullSync();
   const copy = useCopyAnkenSettings(anken ?? '');
   const [copying, setCopying] = useState(false);
   const [from, setFrom] = useState('');
@@ -49,10 +50,9 @@ export function AnkenPicker({ anken, untracked, onCopied }: { anken: string | nu
         {anken && copying && (
           <>
             <Select aria-label="Copy from" value={from} options={fromOpts} onChange={setFrom} style={{ minWidth: 240 }} />
-            <Button disabled={!from || copy.isPending} onClick={() => copy.mutate(from, {
-              onSuccess: () => { toast(`Copied settings from ${from === 'default' ? 'Default for new anken' : from}. Sync started.`); setCopying(false); setFrom(''); onCopied(); },
-              onError: (e) => toast(errorMessage(e), true),
-            })}>Copy</Button>
+            <SaveButton pending={copy.isPending} busy="Copying…" disabled={!from}
+              onClick={() => void done(copy.mutateAsync(from), `Copied settings from ${from === 'default' ? 'Default for new anken' : from}`,
+                () => { setCopying(false); setFrom(''); onCopied(); fullSync(); })}>Copy</SaveButton>
             <Button appearance="subtle" onClick={() => { setCopying(false); setFrom(''); }}>Cancel</Button>
           </>
         )}

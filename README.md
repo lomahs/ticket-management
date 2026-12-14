@@ -70,8 +70,9 @@ Other settings (environment variables): `SPRING_DATASOURCE_URL` (JDBC URL), `TRA
    copied into every new epic you add (re-adding an epic you removed restores its earlier settings; use **Copy from…**
    Default to reset it), and at start-up into every tracked epic that has no settings yet (so an upgrade
    starts each anken from the current settings). **Copy from…** copies the phases & tasks and the name rules of the
-   Default or of another anken into the selected one. Saving or copying runs a full sync; an invalid save changes
-   nothing.
+   Default or of another anken into the selected one. Saving or copying first stores the settings (a toast says they are
+   saved), then runs a full sync as a step of its own (a toast when it starts and another when it ends); an invalid save
+   changes nothing.
 6. Status mapping (after the first sync): which Jira statuses count as NYS / WIP / Resolved / Closed.
 7. Members appear as they are seen on issues; give them a role (BA / BAL / JM) and country.
 

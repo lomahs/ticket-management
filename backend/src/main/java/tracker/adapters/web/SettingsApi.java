@@ -127,7 +127,7 @@ public class SettingsApi {
     @Open(Rule.ADMIN)
     @PostMapping("/settings/epics")
     public JiraSettingsView addEpic(@RequestBody @Valid EpicIn body) {
-        return jiraSettings.addEpic(body.key());
+        return jiraSettings.trackEpic(body.key());
     }
 
     /** @param ankenPrefix blank clears it: the one entered at Onboarding is used */
@@ -344,7 +344,7 @@ public class SettingsApi {
     public record CopyIn(@NotBlank String from) {
     }
 
-    /** Copies the Phases & Tasks and name rules of "default" or another anken onto this one, then runs a full sync. */
+    /** Copies the Phases & Tasks and name rules of "default" or another anken onto this one; the full sync is a request of its own. */
     @Open(Rule.ADMIN)
     @PostMapping("/settings/anken/{epic}/copy")
     public AnkenSettingsView copySettings(@PathVariable String epic, @RequestBody @Valid CopyIn body) {

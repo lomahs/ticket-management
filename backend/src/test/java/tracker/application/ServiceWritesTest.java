@@ -152,8 +152,25 @@ class ServiceWritesTest {
         assertThatThrownBy(() -> anken.previewFunction(ALL, "PAY-1100", draft("PAY-1101", "X", 8))).isInstanceOf(Invalid.class);
     }
 
+    /** Settings saves only store; the full sync is a step of its own that Settings runs after them. */
     @Test
-    void saveStructureResyncsPhases() {
+    void settingsSavesDoNotSync(@Autowired tracker.application.ports.SyncRunRepository runs) {
+        int before = runs.findLatest().map(r -> r.id()).orElse(0);
+        JiraSettingsService.StructureView v = jiraSettings.structure("PAY-1100");
+        jiraSettings.saveStructure("PAY-1100", new WorkStructure(v.phases(), v.tasks(), v.daily()));
+        jiraSettings.saveNameRules("PAY-1100", "", Map.of(), null);
+        jiraSettings.saveFieldMapping(Map.of());
+        jiraSettings.saveStatusMapping(Map.of());
+        jiraSettings.copySettings("PAY-1100", "default");
+        jiraSettings.trackEpic("PAY-1500");
+        jiraSettings.removeEpic("PAY-1500");
+        assertThat(runs.findLatest().map(r -> r.id()).orElse(0)).isEqualTo(before);
+        jiraSettings.addEpic("PAY-1500"); // onboarding still syncs when it tracks an epic
+        assertThat(runs.findLatest().map(r -> r.id()).orElse(0)).isGreaterThan(before);
+    }
+
+    @Test
+    void saveStructureChangesThePhasesAtOnce() {
         jiraSettings.saveStructure("PAY-1100", new WorkStructure(List.of("Coding", "Prepare"),
                 List.of(new TaskTemplate("[Implement_Coding] *", "Coding", "UCI"))));
         AnkenService.AnkenCard card = anken.overview(ALL).stream().filter(c -> c.key().equals("PAY-1100")).findFirst().orElseThrow();

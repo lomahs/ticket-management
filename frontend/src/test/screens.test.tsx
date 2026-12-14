@@ -465,6 +465,43 @@ describe('screens render API data at their URLs', () => {
     await waitFor(() => expect(saved).toEqual({ phases: ['UC', 'FUT', 'ITA'], daily: [], tasks: view.tasks.map((t) => ({ ...t, type: '' })) }));
   });
 
+  it('Save stores the settings with its own toast, then runs a full sync with toasts of its own', async () => {
+    let view = { phases: ['UC', 'FUT'], daily: [] as string[], tasks: [], seen: [] };
+    let finishSave = () => {};
+    let finishSync = () => {};
+    const syncs: unknown[] = [];
+    server.use(
+      http.get('*/api/v1/settings/structure', () => HttpResponse.json(view)),
+      http.post('*/api/v1/settings/structure/preview', () => HttpResponse.json(view)),
+      http.put('*/api/v1/settings/structure', async () => {
+        await new Promise<void>((r) => { finishSave = r; });
+        view = { ...view, phases: ['UC', 'FUT', 'ITA'] }; // the server trims the new phase
+        return HttpResponse.json(view);
+      }),
+      http.post('*/api/v1/sync', async ({ request }) => {
+        syncs.push(await request.json());
+        await new Promise<void>((r) => { finishSync = r; });
+        return HttpResponse.json({ status: 'ok', started_at: null, finished_at: null, error: null, last_ok_at: null });
+      }),
+    );
+    renderApp('/settings/structure');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add phase' }));
+    fireEvent.change(screen.getByLabelText('Phase 3'), { target: { value: ' ITA ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const busy = await screen.findByRole('button', { name: 'Saving…' });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    expect(syncs).toEqual([]); // no sync before the settings are stored
+    finishSave();
+    expect(await screen.findByText('Phases & tasks saved')).toBeTruthy();
+    expect(await screen.findByText('Running a full sync with Jira…')).toBeTruthy();
+    await waitFor(() => expect(syncs).toEqual([{ full: true }]));
+    expect((screen.getByLabelText('Phase 3') as HTMLInputElement).value).toBe('ITA');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeTruthy();
+    finishSync();
+    expect(await screen.findByText('Full sync done · every screen shows the new settings')).toBeTruthy();
+    expect(screen.queryByText('Running a full sync with Jira…')).toBeNull();
+  });
+
   it('ticks the phases the Daily Overview shows', async () => {
     const view = {
       phases: ['UC', 'FUT'], daily: [] as string[],
@@ -694,7 +731,8 @@ describe('screens render API data at their URLs', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Copy from…' }));
       fireEvent.change(screen.getByLabelText('Copy from'), { target: { value: 'default' } });
       fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-      expect(await screen.findByText('Copied settings from Default for new anken. Sync started.')).toBeTruthy();
+      expect(await screen.findByText('Copied settings from Default for new anken')).toBeTruthy();
+      expect(await screen.findByText('Full sync done · every screen shows the new settings')).toBeTruthy();
     });
 
     it('copy from another anken', async () => {
@@ -713,7 +751,7 @@ describe('screens render API data at their URLs', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Copy from…' }));
       fireEvent.change(screen.getByLabelText('Copy from'), { target: { value: 'PAY-1300' } });
       fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-      expect(await screen.findByText('Copied settings from PAY-1300. Sync started.')).toBeTruthy();
+      expect(await screen.findByText('Copied settings from PAY-1300')).toBeTruthy();
       expect(path).toBe('/api/v1/settings/anken/PAY-1100/copy');
       expect(body).toEqual({ from: 'PAY-1300' });
     });

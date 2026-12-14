@@ -56,7 +56,7 @@ function swap<T>(xs: T[], i: number, j: number): T[] {
  * The Phases and the Tasks of one anken (or of the default), with an Excel / CSV import, saved in one go. {@code extra} shows
  * under the Tasks with the unsaved form, e.g. how the Tasks in Jira would be classified.
  */
-export function StructureEditor({ v, onSave, onImport, saving, importing, saved, extra }: {
+export function StructureEditor({ v, onSave, onImport, saving, importing, saved, onSaved, extra }: {
   v: Schemas['StructureView'];
   onSave: (b: Schemas['StructureIn']) => Promise<unknown>;
   onImport: (f: File) => Promise<Schemas['StructureImportRow'][]>;
@@ -64,6 +64,8 @@ export function StructureEditor({ v, onSave, onImport, saving, importing, saved,
   importing: boolean;
   /** The toast once saved. */
   saved: string;
+  /** Runs after the saved toast, e.g. the full sync Settings starts as a step of its own. */
+  onSaved?: () => void;
   extra?: (form: { phases: string[]; tasks: Template[] }) => ReactNode;
 }) {
   const toast = useToast();
@@ -140,9 +142,9 @@ export function StructureEditor({ v, onSave, onImport, saving, importing, saved,
       </Section>
       {extra?.({ phases, tasks })}
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <Button disabled={saving} onClick={() => onSave({ phases, tasks, daily }).then(
-          () => { setFresh({ phases: [], tasks: [] }); toast(saved); }, (e: unknown) => toast(errorMessage(e), true),
-        )}>Save</Button>
+        <Button disabled={saving} aria-busy={saving || undefined} onClick={() => onSave({ phases, tasks, daily }).then(
+          () => { setFresh({ phases: [], tasks: [] }); toast(saved, 'success'); onSaved?.(); }, (e: unknown) => toast(errorMessage(e), true),
+        )}>{saving ? 'Saving…' : 'Save'}</Button>
       </div>
     </>
   );

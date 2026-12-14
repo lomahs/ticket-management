@@ -5,6 +5,7 @@ import { Loading, QueryError } from '../../../shared/ui/states';
 import { HEAD, ROW, StructureEditor, type Template } from '../../../shared/ui/StructureEditor';
 import { structurePreviewQuery, structureQuery, useImportStructure, useSaveStructure } from '../api';
 import { AnkenPicker, useSettingsTarget } from './AnkenPicker';
+import { useFullSync } from '../../sync';
 import { Section, useDebounced } from './common';
 
 const SEEN_GRID = '110px minmax(220px,2fr) minmax(120px,1fr) minmax(160px,1.4fr)';
@@ -19,17 +20,18 @@ export function StructureTab() {
   return (
     <>
       <AnkenPicker anken={anken} untracked={t.untracked} onCopied={() => setRev((r) => r + 1)} />
-      {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : <StructureForm key={`${anken ?? ''}:${rev}`} anken={anken} v={q.data} />}
+      {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : <StructureForm key={`${anken ?? ''}:${rev}:${JSON.stringify(q.data)}`} anken={anken} v={q.data} />}
     </>
   );
 }
 
 function StructureForm({ v, anken }: { v: Schemas['StructureView']; anken: string | null }) {
   const save = useSaveStructure(anken);
+  const fullSync = useFullSync();
   const importFile = useImportStructure(anken);
   return (
     <StructureEditor v={v} onSave={save.mutateAsync} onImport={importFile.mutateAsync} saving={save.isPending} importing={importFile.isPending}
-      saved="Phases & tasks saved · synced" extra={(form) => <Seen anken={anken} v={v} form={form} />} />
+      saved="Phases & tasks saved" onSaved={fullSync} extra={(form) => <Seen anken={anken} v={v} form={form} />} />
   );
 }
 

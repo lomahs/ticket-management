@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import type { Schemas } from '../../../shared/api/types';
-import { Button, DateField, IconButton, Select, TextField } from '../../../shared/ds';
+import { DateField, IconButton, Select, TextField } from '../../../shared/ds';
 import { dm, dow, f2, WDN, ymd } from '../../../shared/format/dates';
 import { useMeta } from '../../../shared/api/queries';
 import { useToast } from '../../../shared/state/toast';
@@ -11,14 +11,14 @@ import { Loading, QueryError } from '../../../shared/ui/states';
 import {
   alertsQuery, extraDaysQuery, holidaysQuery, hoursQuery, useAddExtraDay, useAddHoliday, useDeleteExtraDay, useDeleteHoliday, useSaveAlerts, useSaveHours,
 } from '../api';
-import { ErrText, Section } from './common';
+import { ErrText, SaveButton, Section, useDone } from './common';
 
 const COUNTRIES = [{ value: 'VN', label: 'Vietnam' }, { value: 'JP', label: 'Japan' }, { value: 'VN JP', label: 'Both' }];
 
 export function HolidaysTab() {
   const q = useQuery(holidaysQuery);
   const today = useMeta().data?.today ?? '';
-  const toast = useToast();
+  const done = useDone();
   const add = useAddHoliday();
   const del = useDeleteHoliday();
   const [flt, setFlt] = useState<'all' | 'VN' | 'JP'>('all');
@@ -26,10 +26,8 @@ export function HolidaysTab() {
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
   const list = q.data.filter((h) => flt === 'all' || h.countries.includes(flt));
-  const submit = () => add.mutate({ date: nh.date, name: nh.name.trim(), countries: nh.c.split(' ') as ('VN' | 'JP')[] }, {
-    onSuccess: () => { toast('Holiday added · ' + dm(nh.date)); setNh({ date: '', name: '', c: nh.c }); },
-    onError: (e) => toast(errorMessage(e), true),
-  });
+  const submit = () => void done(add.mutateAsync({ date: nh.date, name: nh.name.trim(), countries: nh.c.split(' ') as ('VN' | 'JP')[] }),
+    'Holiday added · ' + dm(nh.date), () => setNh({ date: '', name: '', c: nh.c }));
   return (
     <section className="card card-clip" aria-label="Public holidays">
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap', padding: '16px 20px' }}>
@@ -43,7 +41,7 @@ export function HolidaysTab() {
         <DateField label="Date" value={nh.date} onChange={(v) => setNh({ ...nh, date: v })} />
         <TextField label="Name" placeholder="e.g. Hung Kings Festival (VN)" value={nh.name} onChange={(v) => setNh({ ...nh, name: v })} />
         <Select label="Country" options={COUNTRIES} value={nh.c} onChange={(v) => setNh({ ...nh, c: v })} />
-        <Button iconBefore="plus" disabled={!(nh.date && nh.name.trim()) || add.isPending} onClick={submit}>Add</Button>
+        <SaveButton iconBefore="plus" pending={add.isPending} busy="Adding…" disabled={!(nh.date && nh.name.trim())} onClick={submit}>Add</SaveButton>
       </div>
       {list.map((h) => (
         <div key={h.date} style={{ display: 'grid', gridTemplateColumns: '110px 50px minmax(0,1fr) 80px auto', gap: 12, alignItems: 'center', padding: '8px 20px', borderTop: '1px solid var(--border-subtle)', opacity: h.date < today ? 0.55 : 1 }}>
@@ -51,7 +49,8 @@ export function HolidaysTab() {
           <span className="eyebrow">{WDN[dow(h.date)]}</span>
           <span className="heading">{h.name}</span>
           <span style={{ font: '600 11px/20px var(--font-text)', padding: '0 8px', borderRadius: 6, background: 'var(--surface-hover)', color: 'var(--text-heading)', width: 'max-content' }}>{h.countries.join(' + ')}</span>
-          <IconButton icon="trash-2" label={`Delete ${h.name}`} size="sm" onClick={() => del.mutate(h.date, { onError: (e) => toast(errorMessage(e), true) })} />
+          <IconButton icon="trash-2" label={`Delete ${h.name}`} size="sm" disabled={del.isPending}
+            onClick={() => void done(del.mutateAsync(h.date), `Holiday deleted · ${dm(h.date)}`)} />
         </div>
       ))}
     </section>
@@ -62,21 +61,24 @@ export function ExtraDaysTab() {
   const q = useQuery(extraDaysQuery);
   const today = useMeta().data?.today ?? '';
   const toast = useToast();
+  const done = useDone();
   const add = useAddExtraDay();
   const del = useDeleteExtraDay();
   const [ot, setOt] = useState({ date: '', note: '' });
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
-  const submit = () => add.mutate(ot, {
-    onSuccess: () => { toast(`${WDN[dow(ot.date)]} ${dm(ot.date)} now shows on all calendars`); setOt({ date: '', note: '' }); },
-  });
+  // A refused date shows under the form (add.error), so only success toasts.
+  const submit = () => add.mutateAsync(ot).then(() => {
+    toast(`${WDN[dow(ot.date)]} ${dm(ot.date)} now shows on all calendars`, 'success');
+    setOt({ date: '', note: '' });
+  }, () => {});
   const days = Object.entries(q.data);
   return (
     <Section pad={false} title="Extra working days" sub="Weekends are hidden on every calendar. Add a weekend date here when the team works that day; it then appears in Planning, Effort and Team Calendar and counts toward capacity.">
       <div style={{ display: 'grid', gridTemplateColumns: '180px minmax(0,1fr) auto', gap: 10, alignItems: 'flex-end', padding: '12px 20px', background: 'var(--surface-hover)' }}>
         <DateField label="Date" value={ot.date} onChange={(v) => { setOt({ ...ot, date: v }); add.reset(); }} />
         <TextField label="Reason" placeholder="e.g. Release support" value={ot.note} onChange={(v) => setOt({ ...ot, note: v })} />
-        <Button iconBefore="plus" disabled={!ot.date || add.isPending} onClick={submit}>Add</Button>
+        <SaveButton iconBefore="plus" pending={add.isPending} busy="Adding…" disabled={!ot.date} onClick={() => void submit()}>Add</SaveButton>
       </div>
       {add.isError && <div style={{ padding: '8px 20px 0' }}><ErrText>{errorMessage(add.error)}</ErrText></div>}
       {days.map(([d, note]) => (
@@ -84,7 +86,8 @@ export function ExtraDaysTab() {
           <b className="heading">{ymd(d)}</b>
           <span className="eyebrow">{WDN[dow(d)]}</span>
           <span className="heading">{note}</span>
-          <IconButton icon="trash-2" label={`Delete ${dm(d)}`} size="sm" onClick={() => del.mutate(d, { onError: (e) => toast(errorMessage(e), true) })} />
+          <IconButton icon="trash-2" label={`Delete ${dm(d)}`} size="sm" disabled={del.isPending}
+            onClick={() => void done(del.mutateAsync(d), `${WDN[dow(d)]} ${dm(d)} is no longer a working day`)} />
         </div>
       ))}
       {!days.length && <div className="empty-row">No extra working days.</div>}
@@ -96,11 +99,11 @@ export function HoursTab() {
   const q = useQuery(hoursQuery);
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
-  return <HoursForm wh={q.data} />;
+  return <HoursForm key={JSON.stringify(q.data)} wh={q.data} />;
 }
 
 function HoursForm({ wh }: { wh: Schemas['WorkingHours'] }) {
-  const toast = useToast();
+  const done = useDone();
   const save = useSaveHours();
   const [f, setF] = useState({ hours: String(wh.hours_per_day), tol: String(wh.timesheet_tolerance_h), days: [...wh.days] });
   const hours = parseFloat(f.hours), tol = parseFloat(f.tol);
@@ -127,9 +130,8 @@ function HoursForm({ wh }: { wh: Schemas['WorkingHours'] }) {
       </div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10 }}>
         {invalid && <ErrText>Hours must be 0–24, tolerance ≥ 0 and at least one working day.</ErrText>}
-        <Button disabled={invalid || save.isPending} onClick={() => save.mutate({ hours_per_day: hours, timesheet_tolerance_h: tol, days: f.days }, {
-          onSuccess: () => toast('Working hours saved'), onError: (e) => toast(errorMessage(e), true),
-        })}>Save</Button>
+        <SaveButton pending={save.isPending} disabled={invalid}
+          onClick={() => void done(save.mutateAsync({ hours_per_day: hours, timesheet_tolerance_h: tol, days: f.days }), 'Working hours saved')} />
       </div>
     </Section>
   );
@@ -147,11 +149,11 @@ export function AlertsTab() {
   const q = useQuery(alertsQuery);
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
-  return <AlertsForm t={q.data} />;
+  return <AlertsForm key={JSON.stringify(q.data)} t={q.data} />;
 }
 
 function AlertsForm({ t }: { t: Schemas['Thresholds'] }) {
-  const toast = useToast();
+  const done = useDone();
   const save = useSaveAlerts();
   const [f, setF] = useState<Record<string, string>>(Object.fromEntries(ALERTS.map(([k]) => [k, String(t[k])])));
   const nums = Object.fromEntries(ALERTS.map(([k]) => [k, parseFloat(f[k])])) as Schemas['AlertsIn'];
@@ -168,7 +170,7 @@ function AlertsForm({ t }: { t: Schemas['Thresholds'] }) {
       </div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10 }}>
         {invalid && <ErrText>Thresholds must be numbers ≥ 0.</ErrText>}
-        <Button disabled={invalid || save.isPending} onClick={() => save.mutate(nums, { onSuccess: () => toast('Alert thresholds saved'), onError: (e) => toast(errorMessage(e), true) })}>Save</Button>
+        <SaveButton pending={save.isPending} disabled={invalid} onClick={() => void done(save.mutateAsync(nums), 'Alert thresholds saved')} />
       </div>
     </Section>
   );

@@ -191,7 +191,15 @@ public class JiraSettingsService {
         return new EpicLookup(k, e.summary(), e.project(), settings.load().jira.epics.contains(k));
     }
 
+    /** Tracks the epic and runs a full sync (onboarding). */
     public JiraSettingsView addEpic(String key) {
+        trackEpic(key);
+        sync.run(true);
+        return jiraSettings();
+    }
+
+    /** Tracks the epic without syncing: Settings runs the full sync as a step of its own. */
+    public JiraSettingsView trackEpic(String key) {
         String k = key.strip().toUpperCase(Locale.ROOT);
         if (!EPIC_KEY.matcher(k).matches()) {
             throw new Invalid("Enter an Epic key such as PAY-1100", "key");
@@ -207,16 +215,15 @@ public class JiraSettingsService {
             }
             s.anken.computeIfAbsent(k, e -> TrackerSettings.AnkenSettings.copyOf(s.structure, s.nameRules));
         });
-        sync.run(true);
         return jiraSettings();
     }
 
+    /** Stops tracking the epic; its data goes at the next full sync, which Settings runs as a step of its own. */
     public JiraSettingsView removeEpic(String key) {
         if (!settings.load().jira.epics.contains(key)) {
             throw new NotFound(key + " is not tracked", "key");
         }
         settings.update(s -> s.jira.epics.remove(key));
-        sync.run(true);
         return jiraSettings();
     }
 
@@ -299,7 +306,6 @@ public class JiraSettingsService {
                 s.fieldMapping.set(target, fieldId.strip());
             }
         }));
-        sync.run(true);
         return fieldMapping();
     }
 
@@ -359,7 +365,6 @@ public class JiraSettingsService {
             }
         });
         settings.update(s -> s.statusMapping.byName = byName);
-        sync.run(true);
         return statusMapping();
     }
 
@@ -462,7 +467,6 @@ public class JiraSettingsService {
                 ankenSettings(s, e).structure = ws;
             }
         });
-        sync.run(true);
         return structure(e);
     }
 
@@ -618,7 +622,8 @@ public class JiraSettingsService {
     }
 
     /**
-     * Copies the Phases & Tasks and the name rules of {@code from} onto {@code epic}, then runs a full sync.
+     * Copies the Phases & Tasks and the name rules of {@code from} onto {@code epic}. The full sync that applies them is a step
+     * of its own (Settings runs it after the copy).
      *
      * @param from "default" or a tracked epic key
      */
@@ -637,7 +642,6 @@ public class JiraSettingsService {
             copy.ankenPrefix = own == null ? null : own.ankenPrefix; // the prefix is the anken's own, not part of what is copied
             s.anken.put(target, copy);
         });
-        sync.run(true);
         return new AnkenSettingsView(structure(target), nameRules(target));
     }
 
@@ -753,7 +757,6 @@ public class JiraSettingsService {
                 nr.taskRule = tr;
             }
         });
-        sync.run(true);
         return nameRules(scope);
     }
 }
