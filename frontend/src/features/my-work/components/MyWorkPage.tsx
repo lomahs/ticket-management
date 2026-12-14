@@ -95,14 +95,14 @@ function MyWorkBody({ w, backlog, setBacklog }: { w: Schemas['MyWork']; backlog:
             const { label, dot } = groupLabel(g);
             return (
               <div key={g.kind + (g.start ?? '')}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', minWidth: 620, borderTop: '1px solid var(--border-subtle)', background: 'var(--surface-hover)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 14px', minWidth: 716, borderTop: '1px solid var(--border-subtle)', background: 'var(--surface-hover)' }}>
                   <span className="dot" style={{ width: 8, height: 8, background: dot }} />
                   <span className="title">{label}</span>
                   <span className="count" style={{ background: 'var(--surface-card)', color: 'var(--text-heading)' }}>{g.items.length}</span>
                   <span className="spacer" />
                   <span className="eyebrow">Remain <b className="mono heading">{hrs(g.remaining_h)}</b></span>
                 </div>
-                {g.items.map((c) => <ListRow key={c.key} c={c} cols="76px minmax(180px,1fr) 92px 76px 150px" minW={620} />)}
+                {g.items.map((c) => <ListRow key={c.key} c={c} withStart cols="76px minmax(180px,1fr) 92px 64px 120px 150px" minW={716} />)}
               </div>
             );
           })}
@@ -153,11 +153,12 @@ function FocusItem({ c }: { c: TaskCard }) {
   const { bg, ...p } = useRowProps(c.key);
   return (
     <div {...p} style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 14px', borderTop: '1px solid var(--border-subtle)', cursor: 'pointer', background: bg }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span className="key">{c.key}</span>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px 8px' }}>
+        <span className="key" style={{ whiteSpace: 'nowrap' }}>{c.key}</span>
         <Pill c={c} />
-        <span className="spacer" />
-        <span style={{ font: '600 12px/1 var(--font-mono)', color: c.late ? 'var(--hl-red-fg)' : 'var(--text-heading)' }}>{dueLabel(c)}</span>
+        <span style={{ marginLeft: 'auto', font: '600 12px/1 var(--font-mono)', color: 'var(--text-heading)', whiteSpace: 'nowrap' }} title="Planned start – planned end">
+          {dm(c.planned_start) || '–'} – <span style={c.late ? { color: 'var(--hl-red-fg)' } : undefined}>{dueLabel(c)}</span>
+        </span>
       </div>
       <div style={{ minWidth: 0 }}>
         <div className="ellipsis" style={{ fontWeight: 600, color: 'var(--text-heading)' }}>{taskTitle(c)}</div>
@@ -168,7 +169,8 @@ function FocusItem({ c }: { c: TaskCard }) {
   );
 }
 
-function ListRow({ c, cols, minW, withAssignee }: { c: TaskCard; cols: string; minW: number; withAssignee?: boolean }) {
+/** `withStart`: a Plan start column before the deadline (the backlog). */
+function ListRow({ c, cols, minW, withAssignee, withStart }: { c: TaskCard; cols: string; minW: number; withAssignee?: boolean; withStart?: boolean }) {
   const { bg, ...p } = useRowProps(c.key);
   const members = useMemberMap();
   const a = av(members[c.assignee_id ?? ''], c.assignee_id ?? '');
@@ -185,6 +187,12 @@ function ListRow({ c, cols, minW, withAssignee }: { c: TaskCard; cols: string; m
         </span>
       )}
       <Pill c={c} />
+      {withStart && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span className="mini-label">Plan start</span>
+          <span style={{ font: '600 12px/1.2 var(--font-mono)', color: 'var(--text-heading)' }}>{dm(c.planned_start) || '–'}</span>
+        </div>
+      )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <span className="mini-label">Deadline</span>
         <span style={{ font: '600 12px/1.2 var(--font-mono)', color: c.late ? 'var(--hl-red-fg)' : 'var(--text-heading)' }}>{dueLabel(c)}</span>

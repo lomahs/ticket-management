@@ -19,6 +19,16 @@ describe('screens render API data at their URLs', () => {
     expect(within(screen.getByRole('region', { name: 'Your backlog' })).getByText('Overdue')).toBeTruthy();
   });
 
+  it('shows the planned start and end on the task cards, on the key line, and the planned start in the backlog', async () => {
+    renderApp('/my-work?member=binh');
+    const delay = await screen.findByRole('region', { name: 'Delay task' });
+    const key = within(delay).getByText('PAY-1012');
+    expect(key.parentElement?.textContent).toContain('09/28 – 10/02 · late 3d'); // the line of the ticket id
+    const row = within(screen.getByRole('region', { name: 'Your backlog' })).getByText('PAY-1012').closest('[role="button"]') as HTMLElement;
+    expect(row.textContent).toContain('Plan start09/28');
+    expect(row.textContent).toContain('Deadline10/02 · late 3d');
+  });
+
   it('applies matrix filters from the URL', async () => {
     renderApp('/anken/PAY-1100/matrix?members=binh');
     expect(await screen.findByText('Domestic card payment')).toBeTruthy();
