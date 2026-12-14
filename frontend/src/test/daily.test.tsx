@@ -212,6 +212,34 @@ describe('Daily Overview', () => {
     expect(within(fo).getByText('None of the Daily phases had started on this day.')).toBeTruthy();
   });
 
+  it('sorts the functions by a step column: its start, then its end; the third click goes back to the normal order', async () => {
+    const fn = (id: string, name: string, balr: [string, string] | null) => ({ id, name, ba_id: 'an', steps: [
+      step(`${id}1`, 'create', 'C'),
+      balr ? step(`${id}2`, 'balr', 'W', { planned_start: balr[0], planned_end: balr[1] }) : step(`${id}2`, 'balr', 'N', { planned_start: null, planned_end: null }),
+      step(`${id}3`, 'fixb', 'N')] });
+    const c = content('2026-10-07', '');
+    c.groups = [{ name: 'Implement_Coding', state: 'current', pct: 48, closed: 20, total: 60, late: 0, sub_phases: [
+      task('PAY-1102', 'Payment flow revision', { functions: [
+        fn('A', 'Alpha', ['2026-10-03', '2026-10-06']), fn('B', 'Bravo', ['2026-10-03', '2026-10-04']),
+        fn('C', 'Charlie', ['2026-10-01', '2026-10-09']), fn('D', 'Aardvark', null)] })] }];
+    server.use(http.get('*/api/v1/daily', () => HttpResponse.json({ ...live([]), content: c })));
+    renderApp('/daily?anken=PAY-1100');
+    const fo = await screen.findByRole('region', { name: 'Function overview' });
+    const order = () => within(fo).getAllByText(/^(Aardvark|Alpha|Bravo|Charlie)$/).map((e) => e.textContent);
+    const head = () => within(fo).getByRole('button', { name: /^BAL Review · sort by start, then end/ });
+    expect(order()).toEqual(['Aardvark', 'Alpha', 'Bravo', 'Charlie']); // normal: Create start, then name
+
+    fireEvent.click(head());
+    expect(head().getAttribute('aria-label')).toMatch(/ascending$/);
+    expect(order()).toEqual(['Charlie', 'Bravo', 'Alpha', 'Aardvark']); // a function without a planned start comes last
+    fireEvent.click(head());
+    expect(head().getAttribute('aria-label')).toMatch(/descending$/);
+    expect(order()).toEqual(['Alpha', 'Bravo', 'Charlie', 'Aardvark']);
+    fireEvent.click(head());
+    expect(head().getAttribute('aria-label')).toBe('BAL Review · sort by start, then end');
+    expect(order()).toEqual(['Aardvark', 'Alpha', 'Bravo', 'Charlie']);
+  });
+
   it('asks for an anken under "All my anken"', async () => {
     renderApp('/daily');
     expect(await screen.findByText('Pick an anken to see this view.')).toBeTruthy();

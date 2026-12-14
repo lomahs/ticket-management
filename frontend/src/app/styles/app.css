@@ -192,6 +192,12 @@ a:hover { color: var(--text-heading); text-decoration: underline; }
 .do-acc-h:hover { background: var(--surface-hover); }
 .do-acc-b { border-top: 1px solid var(--border-subtle); }
 .do-head { display: grid; gap: 16px; justify-content: start; padding: 10px 18px 8px; border-bottom: 1px solid var(--border-subtle); font: 700 11.5px/1 var(--font-text); color: var(--text-body); }
+.do-sorth {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; justify-self: center; padding: 3px 6px; margin: -3px 0;
+  border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; cursor: pointer;
+  transition: background var(--duration-fast) var(--easing-standard);
+}
+.do-sorth:hover { background: var(--surface-hover); }
 .do-row {
   position: relative; display: grid; gap: 16px; align-items: center; justify-content: start; padding: 12px 18px; border-top: 1px solid var(--do-line);
   transition: background var(--duration-fast) var(--easing-standard), box-shadow var(--duration-fast) var(--easing-standard), transform var(--duration-fast) var(--easing-standard);

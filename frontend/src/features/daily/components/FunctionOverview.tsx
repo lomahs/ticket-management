@@ -21,6 +21,8 @@ const stepLabel = (k: string) => STEPS.find((s) => s.k === k)?.short ?? k;
 /** "10/01 – 10/02": a stop's Planned Start – Planned End. */
 const plan = (x: { planned_start?: string | null; planned_end?: string | null }) =>
   (x.planned_start || x.planned_end ? `${dm(x.planned_start) || '?'} – ${dm(x.planned_end) || '?'}` : '');
+/** The functions sorted by one step column: its Planned Start, then its Planned End. None: by Create start. */
+type StepSort = { step: string; dir: 'asc' | 'desc' } | null;
 
 /**
  * The functions and tickets of the phase picked in Process (or of every phase), one card per Task. A Task opens by itself
@@ -30,6 +32,7 @@ const plan = (x: { planned_start?: string | null; planned_end?: string | null })
  */
 export function FunctionOverview({ groups, phase, none, today }: { groups: Group[]; phase: string | undefined; none: string | null; today: string }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [sort, setSort] = useState<StepSort>(null);
   const picked = phase != null ? groups.filter((g) => g.name === phase) : [];
   const shown = picked.length ? picked : groups;
   const tasks = shown.flatMap((g) => g.sub_phases);
@@ -59,7 +62,7 @@ export function FunctionOverview({ groups, phase, none, today }: { groups: Group
                     <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{g.state === 'not_started' ? 'not started' : `${g.pct}% · ${g.closed}/${g.total} done`}</span>
                   </div>
                 )}
-                <PhaseBody g={g} today={today} open={open} toggle={(k, v) => setOpen((o) => ({ ...o, [k]: v }))} />
+                <PhaseBody g={g} today={today} open={open} toggle={(k, v) => setOpen((o) => ({ ...o, [k]: v }))} sort={sort} onSort={setSort} />
               </div>
             ))}
           </div>
@@ -87,7 +90,9 @@ function Legend() {
   );
 }
 
-function PhaseBody({ g, today, open, toggle }: { g: Group; today: string; open: Record<string, boolean>; toggle: (key: string, v: boolean) => void }) {
+function PhaseBody({ g, today, open, toggle, sort, onSort }: {
+  g: Group; today: string; open: Record<string, boolean>; toggle: (key: string, v: boolean) => void; sort: StepSort; onSort: (s: StepSort) => void;
+}) {
   if (g.state === 'not_started' && !g.sub_phases.length) {
     return (
       <div className="do-acc" style={{ padding: '22px 18px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
@@ -107,7 +112,7 @@ function PhaseBody({ g, today, open, toggle }: { g: Group; today: string; open: 
       </div>
     );
   }
-  return <>{g.sub_phases.map((t) => <TaskCard key={t.key} t={t} today={today} open={open[t.key]} toggle={(v) => toggle(t.key, v)} />)}</>;
+  return <>{g.sub_phases.map((t) => <TaskCard key={t.key} t={t} today={today} open={open[t.key]} toggle={(v) => toggle(t.key, v)} sort={sort} onSort={onSort} />)}</>;
 }
 
 /** Where a row stands: done, late (the most days late), not started, else on track. */
@@ -122,7 +127,9 @@ function schedOf(items: { status: string; late: boolean; late_days: number }[]):
 const fnSteps = (f: Fn) => f.steps.filter((s): s is Step => s != null);
 
 /** A Task's card: a header that keeps its summary when collapsed, and its rows when open. */
-function TaskCard({ t, today, open, toggle }: { t: Task; today: string; open: boolean | undefined; toggle: (v: boolean) => void }) {
+function TaskCard({ t, today, open, toggle, sort, onSort }: {
+  t: Task; today: string; open: boolean | undefined; toggle: (v: boolean) => void; sort: StepSort; onSort: (s: StepSort) => void;
+}) {
   const rows = t.functions.length ? t.functions.map((f) => schedOf(fnSteps(f))[0]) : t.tickets.map((x) => schedOf([x])[0]);
   const late = rows.filter((s) => s === 'late').length || (rows.length ? 0 : t.late);
   const running = rows.filter((s) => s === 'ok').length || (!rows.length && t.pct > 0 && t.pct < 100 ? 1 : 0);
@@ -146,7 +153,7 @@ function TaskCard({ t, today, open, toggle }: { t: Task; today: string; open: bo
       </button>
       {expanded && (
         <div className="do-acc-b">
-          {t.functions.length > 0 && <Functions fns={t.functions} today={today} />}
+          {t.functions.length > 0 && <Functions fns={t.functions} today={today} sort={sort} onSort={onSort} />}
           {t.tickets.length > 0 && <Tickets tickets={t.tickets} today={today} />}
           <Unmatched t={t} />
           {!t.functions.length && !t.tickets.length && !t.unmatched && (
@@ -172,20 +179,57 @@ function Unmatched({ t }: { t: Task }) {
 }
 
 const firstStart = (f: Fn) => fnSteps(f)[0]?.planned_start ?? '9999';
+const stepOf = (f: Fn, k: string) => f.steps.find((s) => s?.step === k);
+/** Two dates in the order asked; a missing one comes last either way. */
+const byDate = (a: string | null | undefined, b: string | null | undefined, dir: 'asc' | 'desc') =>
+  (a && b ? (dir === 'asc' ? a.localeCompare(b) : b.localeCompare(a)) : a ? -1 : b ? 1 : 0);
 
-function Functions({ fns, today }: { fns: Fn[]; today: string }) {
+/** By the step's Planned Start, then its Planned End; with no step sort, by Create start. Ties: by name. */
+function sortFunctions(fns: Fn[], sort: StepSort) {
+  return [...fns].sort((a, b) => {
+    if (sort) {
+      const x = stepOf(a, sort.step);
+      const y = stepOf(b, sort.step);
+      const d = byDate(x?.planned_start, y?.planned_start, sort.dir) || byDate(x?.planned_end, y?.planned_end, sort.dir);
+      if (d) return d;
+    } else {
+      const d = firstStart(a).localeCompare(firstStart(b));
+      if (d) return d;
+    }
+    return a.name.localeCompare(b.name);
+  });
+}
+
+function Functions({ fns, today, sort, onSort }: { fns: Fn[]; today: string; sort: StepSort; onSort: (s: StepSort) => void }) {
   const short = fns.every((f) => f.steps.length < STEPS.length);
-  const rows = [...fns].sort((a, b) => firstStart(a).localeCompare(firstStart(b)) || a.name.localeCompare(b.name));
+  const rows = sortFunctions(fns, sort);
+  const by = sort ? STEPS.find((s) => s.k === sort.step)?.short : null;
   return (
     <>
       <div className="do-head" style={{ gridTemplateColumns: COLS }}>
-        <span>Function <span style={{ fontWeight: 500, color: 'var(--text-muted)' }}>· sorted by Create start</span></span>
+        <span>Function <span style={{ fontWeight: 500, color: 'var(--text-muted)' }}>· {by ? `sorted by ${by}` : 'sorted by Create start'}</span></span>
         <span style={{ display: 'grid', gridTemplateColumns: `repeat(${STEPS.length},1fr)`, textAlign: 'center' }}>
-          {STEPS.map((s, i) => (short && i >= 3 ? (
-            <span key={s.k} style={{ color: 'var(--text-disabled)', background: 'var(--do-zone)', margin: '-10px 0 -8px', padding: '10px 0 8px' }}>
-              {s.short} <span className="do-tag" style={{ marginLeft: 4 }}>N/A</span>
-            </span>
-          ) : <span key={s.k} style={JM_STEPS.has(s.k) ? { color: C.jm } : undefined}>{s.short}</span>))}
+          {STEPS.map((s, i) => {
+            if (short && i >= 3) {
+              return (
+                <span key={s.k} style={{ color: 'var(--text-disabled)', background: 'var(--do-zone)', margin: '-10px 0 -8px', padding: '10px 0 8px' }}>
+                  {s.short} <span className="do-tag" style={{ marginLeft: 4 }}>N/A</span>
+                </span>
+              );
+            }
+            const dir = sort?.step === s.k ? sort.dir : null;
+            // first click: earliest first; then latest first; then back to the normal order
+            const next: StepSort = !dir ? { step: s.k, dir: 'asc' } : dir === 'asc' ? { step: s.k, dir: 'desc' } : null;
+            return (
+              <button key={s.k} type="button" className="do-sorth" style={JM_STEPS.has(s.k) ? { color: C.jm } : undefined}
+                aria-label={`${s.short} · sort by start, then end${dir ? (dir === 'asc' ? ', ascending' : ', descending') : ''}`}
+                title={dir === 'asc' ? 'Latest first' : dir === 'desc' ? 'Back to Create start order' : 'Earliest start first'}
+                onClick={() => onSort(next)}>
+                {s.short}
+                {dir && <Icon name={dir === 'asc' ? 'arrow-up' : 'arrow-down'} size={12} strokeWidth={2.4} />}
+              </button>
+            );
+          })}
         </span>
         <span>Schedule</span>
       </div>
