@@ -639,7 +639,7 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 }
 .tt-menu-btn[aria-expanded="true"] { background: var(--surface-pressed); color: var(--text-heading); }
 .tt-menu {
-  position: absolute; top: calc(100% + 6px); right: 0; z-index: 35; min-width: 232px; padding: 6px;
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 58; min-width: 232px; padding: 6px; /* over the ticket panel (55) */
   background: var(--surface-card); border: 1px solid var(--border-subtle); border-radius: 12px; box-shadow: var(--shadow-overlay);
   display: flex; flex-direction: column; gap: 2px;
 }
