@@ -42,21 +42,16 @@ export function groupRows(rows: Row[], mode: RowMode): Row[] {
 export const counted = (s: Status) => !s.excluded;
 export const worked = (s: Status) => counted(s) && !s.remaining && !s.empty;
 
-export interface Totals { total: number; worked: number; executed: number; remaining: number; review: number; issues: { status: Status; count: number }[] }
-
-/** The KPI strip: the rows of the groups that count (not excluded), added up. */
-export function totals(view: Schemas['SummaryView'], fileId?: number): Totals {
+/** The Summary card: the cases of the groups that count (not excluded), in all and per status, for every file or one. */
+export function statusTotals(view: Schemas['SummaryView'], fileId?: number): { total: number; counts: Record<string, number> } {
   const excluded = new Set(view.scopes.filter((g) => g.excluded).map((g) => g.key));
-  const rows = view.rows.filter((r) => !excluded.has(r.scope_group) && (fileId == null || r.file_id === fileId));
-  const sum = (pick: (s: Status) => boolean) => rows.reduce((a, r) => a + view.statuses.filter(pick).reduce((b, s) => b + (r.counts[s.key] ?? 0), 0), 0);
-  return {
-    total: rows.reduce((a, r) => a + r.total, 0),
-    worked: sum(worked),
-    executed: sum((s) => s.executed),
-    remaining: sum((s) => counted(s) && (s.remaining || s.empty)),
-    review: sum((s) => counted(s) && s.review),
-    issues: view.statuses.filter((s) => s.issue).map((s) => ({ status: s, count: sum((x) => x.key === s.key) })),
-  };
+  const out = { total: 0, counts: {} as Record<string, number> };
+  for (const r of view.rows) {
+    if (excluded.has(r.scope_group) || (fileId != null && r.file_id !== fileId)) continue;
+    out.total += r.total;
+    for (const [k, n] of Object.entries(r.counts)) out.counts[k] = (out.counts[k] ?? 0) + n;
+  }
+  return out;
 }
 
 /** The cases of a row with an executed status (OK, NG, NG-OK). */

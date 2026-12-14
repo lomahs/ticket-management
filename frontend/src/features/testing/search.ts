@@ -8,7 +8,6 @@ const phase = z.string().min(1).optional().catch(undefined);
 /** Summary: `file` narrows the figures to one test case file (the Function matrix chip links here); `rows` how a file is listed. */
 export const summarySearch = z.object({ phase, file: fileId, rows: z.enum(['split', 'family', 'combined']).optional().catch(undefined) });
 /** Burndown: `file` draws one linked file; without it, every linked file of the anken. */
-export const testBurndownSearch = z.object({ phase, file: fileId });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined);
 /** Daily: one file, device or tester (`pic`: the plan is then hidden) and a range of days. */
 export const testDailySearch = z.object({

@@ -2,13 +2,14 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { getRouteApi } from '@tanstack/react-router';
 import { useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
-import { Button, DateRangeField, Icon, TextField } from '../../../shared/ds';
+import { Button, DateRangeField, TextField } from '../../../shared/ds';
 import { ymd } from '../../../shared/format/dates';
 import { useMeta } from '../../../shared/api/queries';
 import { useOpenTicket } from '../../../shared/state/ticket';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { casesQuery, summaryQuery } from '../api';
-import { PhasePicker } from './TableBits';
+import { PhasePicker, SortTh } from './TableBits';
+import type { SortBy } from '../model/sort';
 import { filesOfPhase, ofPhase } from '../model/summary';
 import { filterCases, sortCases, type CaseKey } from '../model/detail';
 import { FilterChip, StatusChip } from './StatusCells';
@@ -36,6 +37,9 @@ function Meta({ epic }: { epic: string }) {
   return <Detail epic={epic} v={q.data} />;
 }
 
+/** Detail's normal order: by file, each file's cases as the tool lists them. */
+const BY_FILE: SortBy<CaseKey> = { key: 'file_id', dir: 'asc' };
+
 const COLUMNS: [CaseKey, string][] = [
   ['file_id', 'File'], ['sheet', 'Sheet · row'], ['device', 'Device'], ['case_no', 'No.'], ['scope', 'Scope'], ['status', 'Status'],
   ['test_date', 'Date'], ['pic', 'PIC'], ['ticket_id', 'Ticket'], ['note', 'Note'],
@@ -53,7 +57,7 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
   const [pic, setPic] = useState('');
   const [range, setRange] = useState({ from: '', to: '' });
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState<{ key: CaseKey; dir: 'asc' | 'desc' }>({ key: 'file_id', dir: 'asc' });
+  const [sort, setSort] = useState<SortBy<CaseKey> | null>(null); // null: the normal order, by file
   const [page, setPage] = useState(0);
   // the server's order of the statuses, so the same set is one query
   const asked = v.statuses.map((s) => s.key).filter((k) => statuses.includes(k));
@@ -67,7 +71,7 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
   const pics = [...new Set(all.map((c) => c.pic).filter(Boolean))].sort();
   const shown = sortCases(filterCases(all, {
     scopes, file: search.file, device: search.device, family: search.family, pic: pic || undefined, from: range.from || undefined, to: range.to || undefined, q,
-  }), sort.key, sort.dir);
+  }), (sort ?? BY_FILE).key, (sort ?? BY_FILE).dir);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const at = Math.min(page, pages - 1);
   const byKey = new Map(v.statuses.map((s) => [s.key, s]));
@@ -128,13 +132,7 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
             <table className="tc-table" aria-label="Cases">
               <thead>
                 <tr>
-                  {COLUMNS.map(([k, l]) => (
-                    <th key={k} aria-sort={sort.key === k ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
-                      <button type="button" className="tc-sort" onClick={() => setSort((s) => ({ key: k, dir: s.key === k && s.dir === 'asc' ? 'desc' : 'asc' }))}>
-                        {l}{sort.key === k && <Icon name={sort.dir === 'asc' ? 'arrow-up' : 'arrow-down'} size={12} />}
-                      </button>
-                    </th>
-                  ))}
+                  {COLUMNS.map(([k, l]) => <SortTh key={k} k={k} label={l} sort={sort} onSort={(x) => { setPage(0); setSort(x); }} />)}
                 </tr>
               </thead>
               <tbody>

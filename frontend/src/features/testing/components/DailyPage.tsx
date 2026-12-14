@@ -15,6 +15,9 @@ import { functionLabel } from '../model/tone';
 import { countColor, SortTh, PhasePicker } from './TableBits';
 import { TestingHead, WithAnken } from './TestingTabs';
 
+/** Daily's normal order: the days newest first. */
+const NEWEST_FIRST: SortBy<DailyKey> = { key: 'date', dir: 'desc' };
+
 const route = getRouteApi('/app/testing/daily');
 
 /** Cases executed (OK, NG, NG-OK) per day: a bar per day against the plan, then each day by file, device and PIC. */
@@ -112,14 +115,14 @@ const planText = (n: number) => String(Math.round(n * 100) / 100);
 
 /** Each day, then its files, then each device and PIC of a file, with the results by status, the plan and how far it got. */
 function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files: Schemas['FileInfo'][]; statuses: Schemas['Status'][] }) {
-  const [sort, setSort] = useState<SortBy<DailyKey>>({ key: 'date', dir: 'desc' });
+  const [sort, setSort] = useState<SortBy<DailyKey> | null>(null); // null: the normal order, newest day first
   const [closedDays, setClosedDays] = useState<string[]>([]);
   const [closedFiles, setClosedFiles] = useState<string[]>([]);
   const byId = new Map(files.map((f) => [f.id, f]));
   const nameOf = (id: number) => byId.get(id)?.name ?? `File ${id}`;
   // A status left out of the total (Out Of Scope, Other) gets a column only when some row has it.
   const cols = statuses.filter((s) => !s.excluded || (p.totals.counts[s.key] ?? 0) > 0);
-  const dates = sortDaily(p.dates, sort, nameOf);
+  const dates = sortDaily(p.dates, sort ?? NEWEST_FIRST, nameOf);
   const figures = (x: DailyCounts & { plan?: number }, withPlan: boolean) => {
     const a = withPlan ? attain(x) : undefined;
     return (
@@ -137,7 +140,7 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
       </>
     );
   };
-  const th = (k: DailyKey, label: string, num = false, color?: string) => <SortTh key={k} k={k} label={label} sort={sort} onSort={(x) => setSort(x)} num={num} color={color} />;
+  const th = (k: DailyKey, label: string, num = false, color?: string) => <SortTh key={k} k={k} label={label} sort={sort} onSort={setSort} num={num} color={color} />;
   return (
     <section className="card" aria-label="Daily results" style={{ minWidth: 0 }}>
       <div className="tc-bar">

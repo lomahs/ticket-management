@@ -3,7 +3,7 @@ import { useAnkenScope } from '../../../shared/state/anken';
 import { PageHead, SubTabs } from '../../../shared/ui/bits';
 
 const TABS = [
-  ['/testing', 'Summary'], ['/testing/burndown', 'Burndown'], ['/testing/daily', 'Daily'],
+  ['/testing', 'Summary'], ['/testing/daily', 'Daily'],
   ['/testing/detail', 'Detail'], ['/testing/tool', 'Tool'], ['/testing/config', 'Config'],
 ] as const;
 export type TestingPath = (typeof TABS)[number][0];

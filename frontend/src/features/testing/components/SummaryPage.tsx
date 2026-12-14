@@ -6,10 +6,11 @@ import { Icon, IconButton } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { summaryQuery } from '../api';
-import { executedOf, groupRows, sortSummary, totals, type RowMode, type SummaryKey, ofPhase } from '../model/summary';
+import { executedOf, groupRows, sortSummary, statusTotals, type RowMode, type SummaryKey, ofPhase } from '../model/summary';
 import type { SortBy } from '../model/sort';
-import { functionLabel, toneOf } from '../model/tone';
-import { countColor, pct, SortTh, StackBar, PhasePicker } from './TableBits';
+import { functionLabel } from '../model/tone';
+import { BurndownCard } from './BurndownCard';
+import { countColor, pct, ResultRing, segColor, SortTh, StackBar, PhasePicker } from './TableBits';
 import { TestingHead, WithAnken } from './TestingTabs';
 
 const route = getRouteApi('/app/testing');
@@ -22,20 +23,19 @@ export function SummaryPage() {
   const navigate = route.useNavigate();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%', minWidth: 0 }}>
-      <TestingHead at="/testing" title="Summary">
-        <span className="eyebrow">Rows</span>
-        <Seg outline items={MODES} value={rows} onPick={(m) => void navigate({ search: (s) => ({ ...s, rows: m === 'combined' ? undefined : m }) })} />
-      </TestingHead>
+      <TestingHead at="/testing" title="Summary" />
       <WithAnken>{(epic) => <Summary epic={epic} mode={rows} file={file} phase={phase} clearFile={() => void navigate({ search: (s) => ({ ...s, file: undefined }) })}
+        setMode={(m) => void navigate({ search: (s) => ({ ...s, rows: m === 'combined' ? undefined : m }) })}
         setPhase={(p) => void navigate({ search: (s) => ({ ...s, phase: p, file: undefined }) })} />}</WithAnken>
     </div>
   );
 }
 
-function Summary({ epic, mode, file, phase, clearFile, setPhase }: {
-  epic: string; mode: RowMode; file?: number; phase?: string; clearFile: () => void; setPhase: (phase: string | undefined) => void;
+function Summary({ epic, mode, file, phase, clearFile, setMode, setPhase }: {
+  epic: string; mode: RowMode; file?: number; phase?: string; clearFile: () => void; setMode: (m: RowMode) => void; setPhase: (phase: string | undefined) => void;
 }) {
   const q = useQuery(summaryQuery(epic));
+  const [why, setWhy] = useState(false);
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
   if (!q.data.rows.length) {
@@ -45,7 +45,11 @@ function Summary({ epic, mode, file, phase, clearFile, setPhase }: {
   const picker = (
     <section className="card" aria-label="Filters" style={{ padding: '12px 16px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
       <PhasePicker phases={q.data.phases} value={phase} onChange={setPhase} />
-      <span className="eyebrow">A file belongs to the phase of the Execute Task its function is under.</span>
+      <IconButton icon="info" size="sm" label="Which phase a file is in" aria-expanded={why} onClick={() => setWhy((o) => !o)} />
+      {why && <span className="eyebrow">A file belongs to the phase of the Execute Task its function is under.</span>}
+      <span style={{ flex: 1 }} />
+      <span className="eyebrow">Rows</span>
+      <Seg outline items={MODES} value={mode} onPick={setMode} />
     </section>
   );
   if (!v.rows.length) {
@@ -64,7 +68,8 @@ function Summary({ epic, mode, file, phase, clearFile, setPhase }: {
           </button>
         </div>
       )}
-      <Kpis v={v} file={file} phase={phase} epic={epic} />
+      <SummaryCard v={v} file={file} phase={phase} epic={epic} />
+      <BurndownCard epic={epic} file={file} phase={phase} />
       {v.scopes.map((g) => {
         const rows = shown.filter((r) => r.scope_group === g.key);
         return rows.length ? <GroupTable key={g.key} epic={epic} v={v} group={g} rows={rows} mode={mode} /> : null;
@@ -73,33 +78,57 @@ function Summary({ epic, mode, file, phase, clearFile, setPhase }: {
   );
 }
 
-function Kpis({ v, file, phase, epic }: { v: Schemas['SummaryView']; file?: number; phase?: string; epic: string }) {
-  const t = totals(v, file);
-  const pct = t.total ? Math.round((t.worked / t.total) * 100) : 0;
-  const review = v.statuses.filter((s) => s.review && !s.excluded).map((s) => s.key);
-  const counted = v.statuses.filter((s) => !s.excluded).map((s) => s.key);
+/** The cases that count, in all and per status with its share (each opens those cases in Detail), and the ring of the shares. */
+function SummaryCard({ v, file, phase, epic }: { v: Schemas['SummaryView']; file?: number; phase?: string; epic: string }) {
+  const t = statusTotals(v, file);
+  const shown = v.statuses.filter((s) => !s.excluded);
   const inScope = v.scopes.filter((g) => !g.excluded).map((g) => g.key);
-  const kpi = (label: string, value: string, sub?: string, search?: Record<string, unknown>, fg?: string) => {
-    const body = (
-      <>
-        <span className="tc-kpi-v" style={fg ? { color: fg } : undefined}>{value}</span>
-        <span className="tc-kpi-l">{label}</span>
-        {sub && <span className="eyebrow">{sub}</span>}
-      </>
-    );
-    return search
-      ? <Link key={label} to="/testing/detail" search={{ anken: epic, phase, file, ...search }} className="tc-kpi hv-bg">{body}</Link>
-      : <div key={label} className="tc-kpi">{body}</div>;
-  };
+  const to = (status: string[]) => ({ anken: epic, phase, file, status, scope: inScope });
+  const executed = executedOf(t, v.statuses);
   return (
-    <div role="group" aria-label="Totals" className="tc-kpis">
-      {kpi('In scope', String(t.total), 'cases counted', { status: counted, scope: inScope })}
-      {kpi('Worked', `${pct}%`, `${t.worked} of ${t.total}`)}
-      {kpi('Executed', String(t.executed), 'OK, NG, NG-OK')}
-      {t.issues.map(({ status, count }) => kpi(status.label, String(count), undefined, { status: [status.key] }, count ? toneOf(status.tone).fg : undefined))}
-      {kpi('Remaining', String(t.remaining), 'still to test')}
-      {kpi('To review', String(t.review), undefined, { status: review })}
-    </div>
+    <section className="card" aria-label="Summary" style={{ minWidth: 0 }}>
+      <div className="tc-bar"><span className="title">Summary</span></div>
+      <div className="tc-sumcard">
+        <div role="group" aria-label="Totals" className="tc-sumtable-wrap">
+          <table className="tc-table tc-sumtable" aria-label="Summary figures">
+            <thead>
+              <tr><th>Status</th><th className="num">Cases</th><th className="num tc-share-h">Share</th></tr>
+            </thead>
+            <tbody>
+              <tr className="tc-sum-total">
+                <td>Total</td>
+                <td className="num mono">
+                  <Link to="/testing/detail" search={to(shown.map((s) => s.key))} aria-label={`Total: ${t.total} cases in scope`} className="tc-count" style={{ color: 'var(--text-heading)' }}>{t.total}</Link>
+                </td>
+                <td className="num mono">{t.total ? '100%' : '0%'}</td>
+              </tr>
+              {shown.map((s) => {
+                const n = t.counts[s.key] ?? 0;
+                return (
+                  <tr key={s.key}>
+                    <td><span className="tc-dot" style={{ background: segColor(s) }} />{s.label}</td>
+                    <td className="num mono">
+                      <Link to="/testing/detail" search={to([s.key])} aria-label={`${s.label}: ${n} case${n === 1 ? '' : 's'}, ${pct(n, t.total)}`} className="tc-count"
+                        style={{ color: n ? countColor(s, n) : 'var(--text-muted)' }}>{n}</Link>
+                    </td>
+                    <td className="tc-share">
+                      <span className="tc-share-bar" aria-hidden="true">
+                        <span style={{ width: `${t.total ? (n / t.total) * 100 : 0}%`, background: segColor(s) }} />
+                      </span>
+                      <span className="mono muted">{pct(n, t.total)}</span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <div className="tc-ringbox">
+          <ResultRing size={144} counts={t.counts} total={t.total} statuses={shown} executed={pct(executed, t.total)} />
+          <p className="tc-ring-cap"><b>{executed}</b> of {t.total} cases executed</p>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -172,7 +201,12 @@ function GroupTable({ epic, v, group, rows, mode }: {
         <span className="tc-exec eyebrow">{pct(executedOf(sum, v.statuses), sum.total)} executed<StackBar counts={sum.counts} statuses={shownStatuses} /></span>
       </div>
       <div style={{ overflowX: 'auto' }}>
-        <table className="tc-table">
+        <table className="tc-table tc-sum">
+          <colgroup>
+            <col />{mode !== 'combined' && <col />}
+            {[{ key: 'total' }, ...cols].map((s) => <col key={s.key} className="tc-eq" />)}
+            <col />
+          </colgroup>
           <thead>
             <tr>
               {th('file', 'File · function')}{mode !== 'combined' && th('device', mode === 'split' ? 'Device' : 'Device type')}

@@ -24,6 +24,7 @@ beforeEach(() => {
     http.get(`${API}/config`, () => HttpResponse.json(testingConfig)),
     http.get(`${API}/PAY-1100/source`, () => HttpResponse.json(source)),
     http.get(`${API}/PAY-1100/functions`, () => HttpResponse.json(functions)),
+    http.get(`${API}/PAY-1100/burndown`, () => HttpResponse.json(burndownView)),
     http.put(`${API}/PAY-1100/source`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
     http.post(`${API}/PAY-1100/load`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
     http.post(`${API}/PAY-1100/upload`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
@@ -42,7 +43,7 @@ describe('Testing › Tool', () => {
     const tab = await screen.findByRole('link', { name: 'Testing' });
     expect(tab.getAttribute('aria-current')).toBeTruthy();
     const tabs = await screen.findByRole('tablist', { name: 'Testing' });
-    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Summary', 'Burndown', 'Daily', 'Detail', 'Tool', 'Config']);
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Summary', 'Daily', 'Detail', 'Tool', 'Config']);
     expect(within(tabs).getByRole('tab', { name: 'Summary' }).getAttribute('aria-selected')).toBe('true');
   });
 
@@ -100,9 +101,9 @@ describe('Testing › Tool', () => {
     fireEvent.click(within(await row('TC_Sample_01.xlsx')).getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'Clear results…' }));
     const keep = await screen.findByRole('group', { name: 'Keep these results' });
-    expect((within(keep).getByRole('checkbox', { name: 'Cancel (対象外)' }) as HTMLInputElement).checked).toBe(true);
+    expect((within(keep).getByRole('checkbox', { name: 'Cancel' }) as HTMLInputElement).checked).toBe(true);
     expect((within(keep).getByRole('checkbox', { name: 'OK' }) as HTMLInputElement).checked).toBe(false);
-    fireEvent.click(within(keep).getByRole('checkbox', { name: 'Pending (保留)' }));
+    fireEvent.click(within(keep).getByRole('checkbox', { name: 'Pending' }));
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
     const preview = await screen.findByRole('region', { name: 'Clear results' });
     expect(asked).toEqual([{ files: ['TC_Sample_01.xlsx'], keep: ['Pending', 'Cancel'], apply: false }]);
@@ -266,7 +267,7 @@ describe('Testing › Summary and Detail', () => {
     fireEvent.click(total);
     await waitFor(() => expect(router.state.location.search).toMatchObject({ status: counted, file: 7, scope: ['FPT'] }));
     await router.navigate({ to: '/testing', search: { anken: 'PAY-1100' } });
-    fireEvent.click(within(await screen.findByRole('group', { name: 'Totals' })).getByRole('link', { name: /In scope/ }));
+    fireEvent.click(within(await screen.findByRole('group', { name: 'Totals' })).getByRole('link', { name: /^Total/ }));
     await waitFor(() => expect(router.state.location.search).toMatchObject({ status: counted, scope: ['FPT', 'JM'] }));
 
     await router.navigate({ to: '/testing', search: { anken: 'PAY-1100', rows: 'split' } });
@@ -275,20 +276,61 @@ describe('Testing › Summary and Detail', () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ status: ['OK'], file: 7, scope: ['FPT'], device: 'iPad Air' }));
   });
 
+  it('shows a Summary card: the totals of the shown statuses on the left, the ring of their shares on the right', async () => {
+    const { router } = renderApp('/testing?anken=PAY-1100&phase=ITA');
+    const card = await screen.findByRole('region', { name: 'Summary' });
+    const tiles = within(card).getByRole('group', { name: 'Totals' });
+    expect(within(tiles).getAllByRole('link').map((a) => a.getAttribute('aria-label')?.split(':')[0]))
+      .toEqual(['Total', 'OK', 'NG', 'NG-OK', 'Pending', 'Cancel', 'NYS']);
+    expect(within(tiles).queryByText(/Worked|Remaining|To review/)).toBeNull();
+    expect(within(tiles).getByRole('link', { name: /^NG:/ }).getAttribute('aria-label')).toMatch(/^NG: \d+ cases?, \d+%$/);
+    expect(within(card).queryByText(/cases in scope/)).toBeNull(); // the Total tile says it
+    const ring = within(card).getByRole('img', { name: /^Results:/ });
+    expect(ring.getAttribute('aria-label')).toMatch(/OK \d+ \(\d+%\)/);
+    expect(within(card).queryByRole('list')).toBeNull(); // the table names the statuses: no second legend
+    const table = within(card).getByRole('table', { name: 'Summary figures' });
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Status', 'Cases', 'Share']);
+    const body = within(table).getAllByRole('row').slice(1);
+    expect(body.map((r) => within(r).getAllByRole('cell')[0].textContent)).toEqual(['Total', 'OK', 'NG', 'NG-OK', 'Pending', 'Cancel', 'NYS']);
+    expect(body[0].textContent).toContain('100%');
+    expect(card.querySelectorAll('.tc-share-bar')).toHaveLength(6); // a share bar on each status row, none on Total
+    expect(card.querySelector('.tc-ring-cap')?.textContent).toMatch(/^\d+ of \d+ cases executed$/);
+    fireEvent.click(within(tiles).getByRole('link', { name: /^NG:/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/testing/detail'));
+    expect(router.state.location.search).toMatchObject({ status: ['NG'], phase: 'ITA' });
+  });
+
+  it('puts the Rows buttons in the filters card', async () => {
+    const { router } = renderApp('/testing?anken=PAY-1100');
+    const filters = await screen.findByRole('region', { name: 'Filters' });
+    expect(within(filters).getByRole('combobox', { name: 'Phase' })).toBeTruthy();
+    expect(within(filters).queryByText(/A file belongs to the phase/)).toBeNull();
+    fireEvent.click(within(filters).getByRole('button', { name: 'Which phase a file is in' }));
+    expect(within(filters).getByText(/A file belongs to the phase/)).toBeTruthy();
+    fireEvent.click(within(filters).getByRole('button', { name: 'Split' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ rows: 'split' }));
+  });
+
   it('formats each scope table like the source tool: total first, coloured counts, executed, a total row, sorting', async () => {
     renderApp('/testing?anken=PAY-1100');
     const fpt = await screen.findByRole('region', { name: 'FPT' });
     const heads = within(fpt).getAllByRole('columnheader').map((h) => h.textContent);
-    expect(heads).toEqual(['File · function', 'Total', 'OK', 'NG', 'NG-OK', 'Pending (保留)', 'Cancel (対象外)', 'NYS', 'Executed']); // all-zero excluded columns left out
+    expect(heads).toEqual(['File · function', 'Total', 'OK', 'NG', 'NG-OK', 'Pending', 'Cancel', 'NYS', 'Executed']); // all-zero excluded columns left out
     expect((within(fpt).getByRole('link', { name: '2 NG in TC_Sample_02.xlsx' }) as HTMLElement).style.color).toBe('var(--hl-red-fg)');
     const body = () => within(fpt).getAllByRole('row').filter((r) => r.parentElement?.tagName === 'TBODY').map((r) => r.textContent ?? '');
     expect(body()[0]).toContain('60%'); // 18 executed of 30
     expect(within(within(fpt).getByRole('row', { name: /^Total/ })).getByText('42')).toBeTruthy();
+    const normal = body();
+    const totalHead = () => within(fpt).getByRole('columnheader', { name: 'Total' });
     fireEvent.click(within(fpt).getByRole('button', { name: 'Total' }));
-    expect(within(fpt).getByRole('columnheader', { name: 'Total' }).getAttribute('aria-sort')).toBe('descending');
+    expect(totalHead().getAttribute('aria-sort')).toBe('descending');
     expect(body()[0]).toContain('TC_Sample_02.xlsx');
     fireEvent.click(within(fpt).getByRole('button', { name: 'Total' }));
+    expect(totalHead().getAttribute('aria-sort')).toBe('ascending');
     expect(body()[0]).toContain('TC_Sample_04.xlsx');
+    fireEvent.click(within(fpt).getByRole('button', { name: 'Total' })); // the third click: back to the normal order
+    expect(totalHead().getAttribute('aria-sort')).toBeNull();
+    expect(body()).toEqual(normal);
   });
 
   it('shows one phase: its files only, on Summary and Detail', async () => {
@@ -302,7 +344,7 @@ describe('Testing › Summary and Detail', () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ phase: 'ITA' }));
     await waitFor(() => expect(within(screen.getByRole('region', { name: 'FPT' })).queryByText('TC_Sample_04.xlsx')).toBeNull());
     expect(within(screen.getByRole('group', { name: 'Totals' })).getByText('30')).toBeTruthy(); // file 7's FPT cases only
-    fireEvent.click(within(screen.getByRole('group', { name: 'Totals' })).getByRole('link', { name: /In scope/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Totals' })).getByRole('link', { name: /^Total/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/testing/detail'));
     expect(router.state.location.search).toMatchObject({ phase: 'ITA' });
 
@@ -332,6 +374,25 @@ describe('Testing › Summary and Detail', () => {
     expect(within(list).queryByText('9')).toBeNull(); // the JP case: its group is not counted
     fireEvent.click(within(chips).getByRole('button', { name: 'All' }));
     await waitFor(() => expect(asked).toEqual([]));
+  });
+
+  it('sorts Detail by a column: the third click goes back to the normal order', async () => {
+    server.use(http.get(`${API}/PAY-1100/cases`, () => HttpResponse.json(cases)));
+    renderApp('/testing/detail?anken=PAY-1100&status=[]');
+    const table = await screen.findByRole('table', { name: 'Cases' });
+    await within(table).findByText('Button does nothing');
+    const body = () => within(table).getAllByRole('row').slice(1).map((r) => r.textContent ?? '');
+    const no = () => within(table).getByRole('columnheader', { name: 'No.' });
+    expect(within(table).getAllByRole('columnheader').every((h) => !h.hasAttribute('aria-sort'))).toBe(true); // nothing sorted at first
+    const normal = body();
+    fireEvent.click(within(table).getByRole('button', { name: 'No.' }));
+    expect(no().getAttribute('aria-sort')).toBe('ascending');
+    fireEvent.click(within(table).getByRole('button', { name: 'No.' }));
+    expect(no().getAttribute('aria-sort')).toBe('descending');
+    expect(body()).not.toEqual(normal);
+    fireEvent.click(within(table).getByRole('button', { name: 'No.' }));
+    expect(no().hasAttribute('aria-sort')).toBe(false);
+    expect(body()).toEqual(normal);
   });
 
   it('opens a Jira ticket id', async () => {
@@ -401,35 +462,34 @@ describe('Testing › Daily by phase', () => {
   });
 });
 
-describe('Testing › Burndown', () => {
-  it('draws the plan of the picked function and lists those without a plan', async () => {
-    const asked: (string | null)[] = [];
-    const phases: (string | null)[] = [];
+describe('Testing › Summary burndown', () => {
+  it('draws the burndown chart on Summary for the phase and file it shows, and has no Burndown tab', async () => {
+    const asked: { file: string | null; phase: string | null }[] = [];
     server.use(
       http.get(`${API}/PAY-1100/burndown`, ({ request }) => {
         const q = new URL(request.url).searchParams;
-        asked.push(q.get('file'));
-        phases.push(q.get('phase'));
+        asked.push({ file: q.get('file'), phase: q.get('phase') });
         return HttpResponse.json(burndownView);
       }),
       http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json(summary)),
     );
-    const { router } = renderApp('/testing/burndown?anken=PAY-1100');
-    const chart = await screen.findByRole('img', { name: /Burndown: .* cases/ });
+    const { router } = renderApp('/testing?anken=PAY-1100');
+    const card = await screen.findByRole('region', { name: 'Burndown chart' });
+    const chart = await within(card).findByRole('img', { name: /Burndown: .* cases/ });
     expect(chart.querySelector('[data-line="plan"]')).toBeTruthy();
-    expect(screen.getByText(/Linked without a Create plan/)).toBeTruthy();
-    expect(screen.getByText('ITA Execute › Checkout')).toBeTruthy();
-    const kpis = screen.getByRole('group', { name: 'Totals' });
-    expect(within(kpis).getByText('20')).toBeTruthy();
-    expect(within(kpis).getByText('8')).toBeTruthy(); // worked: 20 − 12 remaining
-    const days = screen.getByRole('region', { name: 'Day by day' });
-    expect(within(days).getByRole('row', { name: /10\/05/ }).textContent).toContain('6.67'); // cases planned that day
-    fireEvent.change(screen.getByRole('combobox', { name: 'Function' }), { target: { value: '7' } });
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ file: 7 }));
-    await waitFor(() => expect(asked.at(-1)).toBe('7'));
+    expect(asked.at(-1)).toEqual({ file: null, phase: null });
+    expect(screen.getByRole('tab', { name: 'Summary' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Burndown' })).toBeNull();
+    expect(within(card).getByText('Burndown')).toBeTruthy();
+    expect(within(card).getByText('Plan')).toBeTruthy();
+    expect(within(card).getByText('Actual')).toBeTruthy();
+    expect(within(card).queryByText(/Cases left to test/)).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: 'How the lines are counted' }));
+    expect(within(card).getByText(/Cases left to test/)).toBeTruthy();
     fireEvent.change(screen.getByRole('combobox', { name: 'Phase' }), { target: { value: 'ITA' } });
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ phase: 'ITA' }));
-    await waitFor(() => expect(phases.at(-1)).toBe('ITA'));
+    await waitFor(() => expect(asked.at(-1)).toEqual({ file: null, phase: 'ITA' }));
+    await router.navigate({ to: '/testing', search: { anken: 'PAY-1100', phase: 'ITA', file: 7 } });
+    await waitFor(() => expect(asked.at(-1)).toEqual({ file: '7', phase: 'ITA' }));
   });
 });
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { filterCases, sortCases } from '../features/testing/model/detail';
 import { pivot, sortDaily } from '../features/testing/model/daily';
-import { groupRows, sortSummary } from '../features/testing/model/summary';
+import { groupRows, sortSummary, statusTotals } from '../features/testing/model/summary';
 import { statuses } from './fixtures/testing';
 import type { Schemas } from '../shared/api/types';
 
@@ -23,6 +23,16 @@ const sums = (list: Schemas['SummaryRow'][]) => ({
 });
 
 describe('Testing models', () => {
+  it('adds up each status over the scope groups that count, for every file or one', () => {
+    const view = {
+      statuses, files: [], phases: [],
+      scopes: [{ key: 'FPT', label: 'FPT', excluded: false }, { key: 'JP', label: 'JP', excluded: true }],
+      rows: [sr(1, 'iPhone 15', 'iPhone', { OK: 3, NG: 1 }), sr(2, 'iPad', 'iPad', { OK: 2, NYS: 4 }), sr(1, 'iPhone 15', 'iPhone', { OK: 9 }, 'JP')],
+    } as unknown as Schemas['SummaryView'];
+    expect(statusTotals(view)).toEqual({ total: 10, counts: { OK: 5, NG: 1, NYS: 4 } });
+    expect(statusTotals(view, 1)).toEqual({ total: 4, counts: { OK: 3, NG: 1 } });
+  });
+
   it('groupRowsKeepsTotals', () => {
     const split = groupRows(rows, 'split');
     const family = groupRows(rows, 'family');
