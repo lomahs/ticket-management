@@ -109,8 +109,10 @@ function Tasks({ epic, draft, savedPrefix, savedLabels }: { epic: string; draft:
             <DateField label="Planned End (Due date)" value={end} onChange={setEnd} min={start || undefined} style={{ width: 160 }} />
             <span className="eyebrow" style={{ paddingBottom: 10 }}>Nothing reaches Jira until you review and create.</span>
             <span className="spacer" />
-            <Button appearance="secondary" iconBefore="eye" disabled={!prefix.trim() || !who || preview.isPending}
-              onClick={() => preview.mutate(body(), { onError: (e) => toast(errorMessage(e), true) })}>{`Review ${missing.length} Tasks`}</Button>
+            <Button appearance="secondary" iconBefore="eye" disabled={!prefix.trim() || !who || preview.isPending} aria-busy={preview.isPending || undefined}
+              onClick={() => preview.mutateAsync(body()).catch((e: unknown) => toast(errorMessage(e), true))}>
+              {preview.isPending ? 'Reviewing…' : `Review ${missing.length} Tasks`}
+            </Button>
           </div>
         )}
         {preview.data && (
@@ -122,10 +124,13 @@ function Tasks({ epic, draft, savedPrefix, savedLabels }: { epic: string; draft:
             {preview.data.creates.map((c) => <span key={c.ref} style={{ fontSize: 13 }}>{c.summary}</span>)}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <Button appearance="subtle" size="sm" onClick={() => preview.reset()}>Cancel</Button>
-              <Button size="sm" iconBefore="upload" disabled={create.isPending} onClick={() => create.mutate(body(), {
-                onSuccess: (r) => { toast(`Created ${Object.keys(r.created).length} Tasks in Jira`); preview.reset(); setNames({}); },
-                onError: (e) => toast(errorMessage(e), true),
-              })}>Create in Jira</Button>
+              {/* the promise, not mutate()'s callbacks: those are dropped when the step is left before Jira answers; it settles
+                  once every screen has refetched, so the toast comes with the new Task listed */}
+              <Button size="sm" iconBefore="upload" disabled={create.isPending} aria-busy={create.isPending || undefined}
+                onClick={() => create.mutateAsync(body()).then(
+                  (r) => { toast(`Created ${Object.keys(r.created).length} Tasks in Jira`, 'success'); preview.reset(); setNames({}); },
+                  (e: unknown) => toast(errorMessage(e), true),
+                )}>{create.isPending ? 'Creating in Jira…' : 'Create in Jira'}</Button>
             </div>
           </div>
         )}
