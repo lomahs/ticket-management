@@ -129,6 +129,23 @@ describe('Testing › Tool', () => {
     expect(screen.queryByText('Results cleared')).toBeNull();
   });
 
+  it('says how many files Apply wrote when some of them failed', async () => {
+    const ok = { action: 'check', detected, diff: [{ sheet: 'Login', device: 'iPhone', kind: 'changed', fields: ['end_row'] }], changes: true };
+    server.use(http.post(`${API}/PAY-1100/tool-data`, async ({ request }) => {
+      const body = await request.json() as { apply: boolean };
+      return HttpResponse.json([
+        { ...ok, file: 'TC_Sample_01.xlsx', error: null },
+        { ...ok, file: 'TC_Sample_02.xlsx', error: body.apply ? 'TC_Sample_02.xlsx is open in Excel: close it, then apply again' : null },
+      ]);
+    }));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await row('TC_Sample_01.xlsx');
+    fireEvent.click(screen.getByRole('button', { name: 'Check TOOL_DATA in all' }));
+    const preview = await screen.findByRole('region', { name: 'Check TOOL_DATA' });
+    fireEvent.click(within(preview).getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByText('TOOL_DATA written in 1 file · 1 failed: TC_Sample_02.xlsx is open in Excel: close it, then apply again')).toBeTruthy();
+  });
+
   it('links a file to a function and disables it for the others', async () => {
     renderApp('/testing/tool?anken=PAY-1100');
     const picker = within(await row('TC_Sample_04.xlsx')).getByRole('combobox', { name: 'Function of TC_Sample_04.xlsx' }) as HTMLSelectElement;

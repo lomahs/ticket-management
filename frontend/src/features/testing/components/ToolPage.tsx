@@ -356,8 +356,12 @@ function PreviewPanel({ epic, preview, close, applied }: { epic: string; preview
   const apply = () => {
     const done = (results: { file: string; error?: string | null }[]) => {
       const failed = results.filter((r) => r.error);
-      if (failed.length) toast(failed.map((r) => r.error).join(' · '), true);
-      else toast(preview.kind === 'clear' ? 'Results cleared' : 'TOOL_DATA written', 'success');
+      const written = results.length - failed.length;
+      const what = preview.kind === 'clear' ? 'Results cleared' : 'TOOL_DATA written';
+      const errors = failed.map((r) => r.error).join(' · ');
+      if (!failed.length) toast(what, 'success');
+      else if (!written) toast(errors, true);
+      else toast(`${what} in ${written} file${written === 1 ? '' : 's'} · ${failed.length} failed: ${errors}`, true);
       applied();
     };
     const fail = (e: unknown) => toast(errorMessage(e), true);
