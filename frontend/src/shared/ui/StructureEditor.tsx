@@ -140,9 +140,9 @@ export function StructureEditor({ v, onSave, onImport, saving, importing, saved,
       </Section>
       {extra?.({ phases, tasks })}
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-        <Button disabled={saving} onClick={() => onSave({ phases, tasks, daily }).then(
-          () => { setFresh({ phases: [], tasks: [] }); toast(saved); }, (e: unknown) => toast(errorMessage(e), true),
-        )}>Save</Button>
+        <Button disabled={saving} aria-busy={saving || undefined} onClick={() => onSave({ phases, tasks, daily }).then(
+          () => { setFresh({ phases: [], tasks: [] }); toast(saved, 'success'); }, (e: unknown) => toast(errorMessage(e), true),
+        )}>{saving ? 'Saving…' : 'Save'}</Button>
       </div>
     </>
   );

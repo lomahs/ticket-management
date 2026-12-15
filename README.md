@@ -238,7 +238,25 @@ that had the old Admin flag become real admins once they are activated. When nob
 | PM, PIM | read and write | read and write |
 | BAL, BA, or no role | read only | none |
 
+Testing is the exception: only a PIM (and admins) writes it, a PM reads it, and an override cannot give write to another role.
+
 In this phase every active user sees every anken.
+
+## Testing (test case files)
+
+The **Testing** tab tracks the Excel test case files of each anken, as the `test-management` app did. Each anken has its
+own folder of `.xlsx` files on the machine that runs Team Tracker (the admin's or the PIM's): **Browse** opens that
+machine's folder dialog (macOS and Windows; elsewhere, type the path).
+
+1. **Tool › Load** reads every workbook in the folder and its subfolders and shows what changed; nothing is sent yet.
+2. Per file: **Create TOOL_DATA** (or **Check TOOL_DATA**) and **Clear results** preview what they would write, and write
+   to the workbook only on **Apply**.
+3. **Upload results** sends the loaded results to the server, where everyone with Testing read sees them on Summary,
+   Burndown, Daily and Detail. Link a file to a function of the Detail plan to put it on the Burndown and on the Function
+   matrix.
+
+Admins and PIMs load, link and upload (feature `testing`, write); PM, BA and BAL read; only admins change **Config** (how a
+sheet is read). The demo copies three sample workbooks next to the demo database for PAY-1100.
 
 ## Architecture
 

@@ -152,6 +152,7 @@ export interface DateFieldProps {
   title?: string;
   'aria-label'?: string;
   'aria-invalid'?: boolean;
+  'aria-describedby'?: string;
 }
 
 /** A date typed as yyyy/MM/dd or picked on a calendar (Monday first). */
@@ -169,7 +170,7 @@ export function DateField({
   const input = (s: CSSProperties) => (
     <input
       id={fid} type="text" inputMode="numeric" autoComplete="off" placeholder="yyyy/mm/dd" value={t.text} disabled={disabled} title={title}
-      aria-label={aria['aria-label']} aria-invalid={invalid || undefined}
+      aria-label={aria['aria-label']} aria-invalid={invalid || undefined} aria-describedby={aria['aria-describedby']}
       onChange={(e) => t.type(e.target.value)} onFocus={() => setFocus(true)} onBlur={() => { setFocus(false); t.settle(); }}
       onKeyDown={(e) => t.onKeyDown(e, () => setOpen(true))} style={s}
     />

@@ -1,0 +1,109 @@
+package tracker.adapters.persistence;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+import tracker.application.ports.TestingRepository;
+import tracker.domain.testing.TestCase;
+
+@Repository
+class JdbcTestingRepository implements TestingRepository {
+    private final JdbcClient jdbc;
+
+    JdbcTestingRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public @Nullable String folder(String epic) {
+        return jdbc.sql("SELECT path FROM test_folder WHERE epic_key = :epic").param("epic", epic).query(String.class).optional()
+                .orElse(null);
+    }
+
+    @Override
+    public void saveFolder(String epic, String path) {
+        jdbc.sql("INSERT INTO test_folder (epic_key, path) VALUES (:epic, :path) ON CONFLICT (epic_key) DO UPDATE SET path = excluded.path")
+                .param("epic", epic).param("path", path).update();
+    }
+
+    @Override
+    public List<TestFile> files(String epic) {
+        return jdbc.sql("""
+                SELECT id, epic_key, name, task_name, function_name, blocks, uploaded_at, uploaded_by
+                FROM test_file WHERE epic_key = :epic ORDER BY name
+                """).param("epic", epic)
+                .query((r, n) -> new TestFile(r.getLong("id"), r.getString("epic_key"), r.getString("name"), r.getString("task_name"),
+                        r.getString("function_name"), r.getInt("blocks"), r.getString("uploaded_at"), r.getString("uploaded_by")))
+                .list();
+    }
+
+    @Override
+    @Transactional
+    public long upload(String epic, String name, int blocks, List<TestCase> cases, String by, String at) {
+        jdbc.sql("""
+                INSERT INTO test_file (epic_key, name, blocks, uploaded_at, uploaded_by) VALUES (:epic, :name, :blocks, :at, :by)
+                ON CONFLICT (epic_key, name) DO UPDATE SET blocks = excluded.blocks, uploaded_at = excluded.uploaded_at,
+                    uploaded_by = excluded.uploaded_by
+                """).param("epic", epic).param("name", name).param("blocks", blocks).param("at", at).param("by", by).update();
+        long id = jdbc.sql("SELECT id FROM test_file WHERE epic_key = :epic AND name = :name").param("epic", epic).param("name", name)
+                .query(Long.class).single();
+        jdbc.sql("DELETE FROM test_case WHERE file_id = :id").param("id", id).update();
+        for (TestCase c : cases) {
+            jdbc.sql("""
+                    INSERT INTO test_case (file_id, sheet, device, row_no, case_no, scope, result, test_date, pic, ticket_id, note)
+                    VALUES (:id, :sheet, :device, :row, :no, :scope, :result, :date, :pic, :ticket, :note)
+                    ON CONFLICT (file_id, sheet, device, row_no) DO NOTHING
+                    """).param("id", id).param("sheet", c.sheet()).param("device", c.device()).param("row", c.row())
+                    .param("no", c.caseNo()).param("scope", c.scope()).param("result", c.result()).param("date", c.testDate())
+                    .param("pic", c.pic()).param("ticket", c.ticketId()).param("note", c.note()).update();
+        }
+        return id;
+    }
+
+    @Override
+    public void remove(long fileId) {
+        jdbc.sql("DELETE FROM test_file WHERE id = :id").param("id", fileId).update();
+    }
+
+    @Override
+    public void link(long fileId, @Nullable String taskName, @Nullable String functionName) {
+        jdbc.sql("UPDATE test_file SET task_name = :task, function_name = :fn WHERE id = :id").param("task", taskName)
+                .param("fn", functionName).param("id", fileId).update();
+    }
+
+    @Override
+    public Map<Long, List<TestCase>> cases(String epic) {
+        Map<Long, List<TestCase>> out = new LinkedHashMap<>();
+        jdbc.sql("""
+                SELECT c.* FROM test_case c JOIN test_file f ON f.id = c.file_id WHERE f.epic_key = :epic
+                ORDER BY f.name, c.rowid
+                """).param("epic", epic)
+                .query((r, n) -> Map.entry(r.getLong("file_id"), new TestCase(r.getString("sheet"), r.getString("device"),
+                        r.getInt("row_no"), r.getString("case_no"), r.getString("scope"), r.getString("result"), r.getString("test_date"),
+                        r.getString("pic"), r.getString("ticket_id"), r.getString("note"))))
+                .list().forEach(e -> out.computeIfAbsent(e.getKey(), k -> new java.util.ArrayList<>()).add(e.getValue()));
+        return out;
+    }
+
+    @Override
+    public Map<String, String> configs() {
+        Map<String, String> out = new LinkedHashMap<>();
+        jdbc.sql("SELECT name, json FROM test_config ORDER BY name").query((r, n) -> Map.entry(r.getString("name"), r.getString("json")))
+                .list().forEach(e -> out.put(e.getKey(), e.getValue()));
+        return out;
+    }
+
+    @Override
+    public void saveConfig(String name, String json, String by, String at) {
+        jdbc.sql("""
+                INSERT INTO test_config (name, json, updated_by, updated_at) VALUES (:name, :json, :by, :at)
+                ON CONFLICT (name) DO UPDATE SET json = excluded.json, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+                """).param("name", name).param("json", json).param("by", by).param("at", at).update();
+    }
+}

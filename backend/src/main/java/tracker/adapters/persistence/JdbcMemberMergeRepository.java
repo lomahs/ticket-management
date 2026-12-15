@@ -35,6 +35,10 @@ class JdbcMemberMergeRepository implements MemberMergeRepository {
         run("UPDATE issue_events SET from_value = :keep WHERE field = 'assignee' AND from_value = :remove", keepId, removeId);
         run("UPDATE issue_events SET to_value = :keep WHERE field = 'assignee' AND to_value = :remove", keepId, removeId);
         run("UPDATE access_requests SET member_id = :keep WHERE member_id = :remove", keepId, removeId);
+        run("UPDATE device SET using_member_id = :keep WHERE using_member_id = :remove", keepId, removeId);
+        run("UPDATE device_borrowing SET borrower_id = :keep WHERE borrower_id = :remove", keepId, removeId);
+        run("UPDATE device_borrowing SET requested_by = :keep WHERE requested_by = :remove", keepId, removeId);
+        run("UPDATE device_borrowing SET decided_by = :keep WHERE decided_by = :remove", keepId, removeId);
         run("DELETE FROM member_permissions WHERE member_id = :remove", keepId, removeId);
         run("DELETE FROM member_scope WHERE member_id = :remove", keepId, removeId);
         run("UPDATE member_access SET member_id = :keep WHERE member_id = :remove "

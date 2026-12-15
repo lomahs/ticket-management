@@ -10,8 +10,17 @@ import org.junit.jupiter.api.Test;
 
 class PermissionsTest {
     @Test void pmAndPimWriteEverythingButTickets() {
-        for (Role r : List.of(Role.PM, Role.PIM))
-            assertThat(Permissions.defaults(r)).allSatisfy((f, l) -> assertThat(l).isEqualTo(f == Feature.TICKET ? Level.READ : Level.WRITE));
+        assertThat(Permissions.defaults(Role.PIM)).allSatisfy((f, l) -> assertThat(l).isEqualTo(f == Feature.TICKET ? Level.READ : Level.WRITE));
+        assertThat(Permissions.defaults(Role.PM)).allSatisfy((f, l) ->
+                assertThat(l).isEqualTo(f == Feature.TICKET || f == Feature.TESTING ? Level.READ : Level.WRITE));
+    }
+    /** Only an admin or a PIM links test case files and uploads results (R2), whatever an override says. */
+    @Test void testingIsWrittenOnlyByPimAndAdmins() {
+        assertThat(Permissions.effective(Role.PIM, Map.of()).get(Feature.TESTING)).isEqualTo(Level.WRITE);
+        for (Role r : Arrays.asList(Role.PM, Role.BA, Role.BAL, null))
+            assertThat(Permissions.effective(r, Map.of(Feature.TESTING, Level.WRITE)).get(Feature.TESTING)).isEqualTo(Level.READ);
+        Viewer admin = new Viewer("m@x", "M", null, null, true, AccessStatus.ACTIVE, Permissions.defaults(Role.BA));
+        assertThat(admin.can(Feature.TESTING, Level.WRITE)).isTrue();
     }
     /** Editing a ticket writes to Jira: only admins do it, whatever the role or an override says. */
     @Test void ticketIsReadAtMostForNonAdmins() {
@@ -27,6 +36,14 @@ class PermissionsTest {
             assertThat(d).hasSize(Feature.values().length);
             Arrays.stream(Feature.values()).filter(f -> f != Feature.MEMBERS).forEach(f -> assertThat(d.get(f)).isEqualTo(Level.READ));
         }
+    }
+    @Test void devicesDefaults() {
+        assertThat(Permissions.defaults(Role.PM).get(Feature.DEVICES)).isEqualTo(Level.WRITE);
+        assertThat(Permissions.defaults(Role.PIM).get(Feature.DEVICES)).isEqualTo(Level.WRITE);
+        assertThat(Permissions.defaults(Role.JM).get(Feature.DEVICES)).isEqualTo(Level.NONE);
+        assertThat(Permissions.defaults(Role.BA).get(Feature.DEVICES)).isEqualTo(Level.READ);
+        assertThat(Permissions.defaults(Role.BAL).get(Feature.DEVICES)).isEqualTo(Level.READ);
+        assertThat(Permissions.defaults(null).get(Feature.DEVICES)).isEqualTo(Level.READ);
     }
     @Test void jmHasNothing() { assertThat(Permissions.defaults(Role.JM)).allSatisfy((f, l) -> assertThat(l).isEqualTo(Level.NONE)); }
     @Test void overridesWinOverTheRoleDefault() {

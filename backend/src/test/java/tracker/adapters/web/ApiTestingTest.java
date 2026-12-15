@@ -1,0 +1,101 @@
+package tracker.adapters.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.test.annotation.DirtiesContext;
+
+import com.fasterxml.jackson.databind.JsonNode;
+
+import tracker.DemoTest;
+import tracker.application.ports.AccessRepository;
+import tracker.application.ports.AnkenMemberRepository;
+import tracker.application.ports.MemberRepository;
+import tracker.domain.AccessStatus;
+import tracker.domain.AnkenScopeSetting;
+import tracker.domain.Member;
+import tracker.domain.Permission;
+import tracker.domain.Role;
+
+/** The Testing endpoints over HTTP; `an` is a BA of PAY-1100, `pia` a PIM of PAY-1100, minh the admin. */
+@DemoTest
+@AutoConfigureMockMvc
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
+class ApiTestingTest extends ApiTestSupport {
+    static final String AN = "an.nguyen@acme.vn";
+    static final String PIM = "pia@acme.vn";
+    static final String BASE = "/api/v1/testing";
+
+    @Autowired MemberRepository members;
+    @Autowired AccessRepository access;
+    @Autowired AnkenMemberRepository ankenMembers;
+
+    @BeforeEach
+    void pim() {
+        String now = Instant.now().toString();
+        members.save(new Member("pia", "Pia", "Pia Planner", Role.PIM, "VN", "#abcdef", PIM, Permission.USER, false, "acc-pia"));
+        access.saveStatus("pia", AccessStatus.ACTIVE);
+        access.saveAnkenScope("pia", AnkenScopeSetting.MEMBERS);
+        ankenMembers.add("PAY-1100", "pia", "test", now);
+    }
+
+    @Test
+    void aBaReadsButCannotUpload() throws Exception {
+        assertThat(call(get(BASE + "/PAY-1100/summary").with(as(AN))).status()).isEqualTo(200);
+        assertThat(call(get(BASE + "/PAY-1100/source").with(as(AN))).status()).isEqualTo(200);
+        problem(call(json(post(BASE + "/PAY-1100/upload"), Map.of("files", List.of())).with(as(AN))), 403, "forbidden");
+        problem(call(post(BASE + "/PAY-1100/load").with(as(AN))), 403, "forbidden");
+    }
+
+    @Test
+    void onlyAdminsSaveTheConfig() throws Exception {
+        String statuses = call(get(BASE + "/config").with(as(PIM))).json().get("result_status").asText();
+        JsonNode body = JSON.readTree(statuses);
+        problem(call(json(put(BASE + "/config/result_status"), body).with(as(PIM))), 403, "forbidden");
+        Res ok = call(json(put(BASE + "/config/result_status"), body));
+        assertThat(ok.status()).as(ok.text()).isEqualTo(200);
+        problem(call(json(put(BASE + "/config/result_status"), Map.of("statuses", List.of()))), 422, "invalid");
+    }
+
+    @Test
+    void demoFolderLoadsAndUploads() throws Exception {
+        assertThat(call(get(BASE + "/PAY-1100/source").with(as(PIM))).json().get("path").asText()).contains("PAY-1100");
+        Res loaded = call(post(BASE + "/PAY-1100/load").with(as(PIM)));
+        assertThat(loaded.status()).as(loaded.text()).isEqualTo(200);
+        JsonNode files = loaded.json().get("files");
+        assertThat(files).hasSize(3);
+        files.forEach(f -> {
+            assertThat(f.get("state").asText()).as(f.toString()).isEqualTo("new");
+            assertThat(f.get("cases").asInt()).as(f.toString()).isPositive();
+        });
+
+        Res up = call(json(post(BASE + "/PAY-1100/upload"), Map.of("files", List.of())).with(as(PIM)));
+        assertThat(up.status()).as(up.text()).isEqualTo(200);
+        assertThat(call(get(BASE + "/PAY-1100/summary").with(as(AN))).json().get("rows")).isNotEmpty();
+        assertThat(call(get(BASE + "/PAY-1100/daily").with(as(AN))).json().get("rows")).isNotEmpty();
+        assertThat(call(get(BASE + "/PAY-1100/cases?status=OK").with(as(AN))).json()).isNotEmpty();
+        // only the functions of an Execute Task can be linked, and the tests' demo has no test phase (tracker.demo.test-phase)
+        assertThat(call(get(BASE + "/PAY-1100/functions").with(as(AN))).json()).isEmpty();
+        assertThat(call(get(BASE + "/PAY-1100/burndown").with(as(AN))).json().get("chart").get("total").asInt()).isZero();
+    }
+
+    @Test
+    void unknownConfigNameIs404() throws Exception {
+        problem(call(json(put(BASE + "/config/nope"), Map.of("a", 1))), 404, "not_found");
+    }
+
+    @Test
+    void anAnkenTheViewerDoesNotSeeIs404() throws Exception {
+        problem(call(get(BASE + "/PAY-1300/summary").with(as(PIM))), 404, "not_found");
+    }
+}

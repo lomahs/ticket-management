@@ -1,0 +1,19 @@
+import type { Schemas } from '../../../shared/api/types';
+import { toneOf } from '../model/tone';
+
+/** A result status by its label, in its colour (the label carries the meaning; the colour only helps scan). */
+export function StatusChip({ status, fallback }: { status: Schemas['Status'] | undefined; fallback: string }) {
+  const t = toneOf(status?.tone);
+  return <span className="tc-chip" style={{ background: t.bg, color: t.fg }}>{status?.label ?? fallback}</span>;
+}
+
+/** A pressable chip of a filter (statuses, scope groups): pressed shows the colour, unpressed an outline. */
+export function FilterChip({ label, pressed, tone, onClick }: { label: string; pressed: boolean; tone?: string; onClick: () => void }) {
+  const t = toneOf(tone);
+  return (
+    <button type="button" aria-pressed={pressed} onClick={onClick} className="tc-filter"
+      style={pressed ? { background: t.bg, color: t.fg, borderColor: 'transparent' } : undefined}>
+      {label}
+    </button>
+  );
+}

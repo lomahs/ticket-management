@@ -7,7 +7,7 @@ import { dm } from '../../../shared/format/dates';
 import { useToast } from '../../../shared/state/toast';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { dailyCaptureQuery, jiraQuery, useAddEpic, useRemoveEpic, useSetAnkenPrefix, useSaveDailyCapture, useSaveJira, useTestJira } from '../api';
-import { Busy, ErrText, Section } from './common';
+import { Busy, ErrText, SaveButton, Section, useDone } from './common';
 
 const INTERVALS = [['5', 'Every 5 minutes'], ['15', 'Every 15 minutes'], ['60', 'Every hour'], ['manual', 'Manual only']] as const;
 const CAPTURE_TIMES = ['off', '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00', '20:00'];
@@ -28,7 +28,7 @@ export function JiraTab() {
 function DailyCapture() {
   const q = useQuery(dailyCaptureQuery);
   const save = useSaveDailyCapture();
-  const toast = useToast();
+  const done = useDone();
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
   const times = CAPTURE_TIMES.includes(q.data.time) ? CAPTURE_TIMES : [...CAPTURE_TIMES, q.data.time];
@@ -36,13 +36,15 @@ function DailyCapture() {
     <Section title="Daily Overview snapshot" sub="Each working day at this time (team time zone) the tracker syncs, then captures the Daily Overview of every tracked anken that has no capture yet that day. Capture on the Daily Overview takes one by hand.">
       <Select label="Capture daily at" style={{ width: 240 }} value={q.data.time} disabled={save.isPending}
         options={times.map((t) => ({ value: t, label: t === 'off' ? 'Off · by hand only' : t }))}
-        onChange={(t) => save.mutate(t, { onSuccess: () => toast(t === 'off' ? 'Daily capture turned off' : `Daily capture at ${t}`), onError: (e) => toast(errorMessage(e), true) })} />
+        onChange={(t) => void done(save.mutateAsync(t), t === 'off' ? 'Daily capture turned off' : `Daily capture at ${t}`)} />
+      {save.isPending && <Busy>Saving…</Busy>}
     </Section>
   );
 }
 
 function JiraForm({ j }: { j: Schemas['JiraSettingsView'] }) {
   const toast = useToast();
+  const done = useDone();
   const save = useSaveJira();
   const test = useTestJira();
   const addEpic = useAddEpic();
@@ -60,11 +62,16 @@ function JiraForm({ j }: { j: Schemas['JiraSettingsView'] }) {
   const runTest = () => test.mutate({ url: form.url, email: form.email, token: form.token || null }, {
     onSuccess: (r) => setStatus(r.status), onError: (e) => { setStatus('fail'); toast(errorMessage(e), true); },
   });
-  const runSave = () => save.mutate({ ...form, token: form.token || null }, {
-    onSuccess: (r) => { setStatus(r.status ?? null); setForm((f) => ({ ...f, token: '' })); toast('Jira connection saved'); },
-    onError: (e) => toast(errorMessage(e), true),
+  // Once saved the form shows what the server kept (e.g. the site URL without a trailing slash).
+  const runSave = () => void done(save.mutateAsync({ ...form, token: form.token || null }), 'Jira connection saved', (r) => {
+    setStatus(r.status ?? null);
+    setForm({ url: r.url, email: r.email, token: '', interval: r.interval as Schemas['JiraIn']['interval'] });
   });
-  const add = () => epicIn.trim() && addEpic.mutate(epicIn, { onSuccess: () => { setEpicIn(''); toast(`Tracking ${epicIn.trim().toUpperCase()}`); } });
+  // A refused epic shows under the form (addEpic.error), so only success toasts.
+  const add = () => {
+    const key = epicIn.trim();
+    if (key) addEpic.mutateAsync(key).then(() => { setEpicIn(''); toast(`Tracking ${key.toUpperCase()}`, 'success'); }, () => {});
+  };
 
   return (
     <Section title="Jira Cloud connection" sub="A service account reads issues and worklogs, and writes Planned Start/End, assignee and status changes.">
@@ -87,7 +94,7 @@ function JiraForm({ j }: { j: Schemas['JiraSettingsView'] }) {
               <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{e.project}</span>
               <AnkenPrefix key={`${e.key}|${e.anken_prefix ?? ''}`} epic={e.key} saved={e.anken_prefix ?? ''} />
               <IconButton icon="x" label={`Stop tracking ${e.key}`} size="sm" disabled={removeEpic.isPending}
-                onClick={() => removeEpic.mutate(e.key, { onError: (err) => toast(errorMessage(err), true) })} />
+                onClick={() => void done(removeEpic.mutateAsync(e.key), `Stopped tracking ${e.key}`)} />
             </div>
           ))}
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, padding: '10px 14px', flexWrap: 'wrap' }}>
@@ -95,6 +102,7 @@ function JiraForm({ j }: { j: Schemas['JiraSettingsView'] }) {
               onKeyDown={(e) => e.key === 'Enter' && add()} />
             <Button appearance="secondary" iconBefore="plus" disabled={addEpic.isPending} onClick={add}>Add epic</Button>
             {addEpic.isPending && <Busy>Reading epic from Jira…</Busy>}
+            {removeEpic.isPending && <Busy>Removing {removeEpic.variables}…</Busy>}
             {addEpic.isError && <ErrText>{errorMessage(addEpic.error)}</ErrText>}
           </div>
         </div>
@@ -103,7 +111,7 @@ function JiraForm({ j }: { j: Schemas['JiraSettingsView'] }) {
         <span className="dot" style={{ width: 8, height: 8, background: label[1] }} />
         <span style={{ flex: 1, fontSize: 12, color: label[1], fontWeight: 600 }}>{label[0]}</span>
         <Button appearance="secondary" size="sm" iconBefore="plug" disabled={test.isPending} onClick={runTest}>Test connection</Button>
-        <Button size="sm" disabled={save.isPending} onClick={runSave}>Save</Button>
+        <SaveButton size="sm" pending={save.isPending} busy="Saving · testing connection…" onClick={runSave} />
       </div>
     </Section>
   );
@@ -111,15 +119,14 @@ function JiraForm({ j }: { j: Schemas['JiraSettingsView'] }) {
 
 /** The anken prefix of one tracked epic, saved when it is left changed (Enter or leaving the box); blank clears it. */
 function AnkenPrefix({ epic, saved }: { epic: string; saved: string }) {
-  const toast = useToast();
+  const done = useDone();
   const setPrefix = useSetAnkenPrefix();
   const [v, setV] = useState(saved);
   const commit = () => {
     if (v.trim() === saved) return;
-    setPrefix.mutate({ key: epic, prefix: v.trim() }, {
-      onSuccess: () => toast(v.trim() ? `${epic}: anken prefix ${v.trim()}` : `${epic}: anken prefix cleared`),
-      onError: (e) => { setV(saved); toast(errorMessage(e), true); },
-    });
+    const write = setPrefix.mutateAsync({ key: epic, prefix: v.trim() });
+    write.catch(() => setV(saved));
+    void done(write, v.trim() ? `${epic}: anken prefix ${v.trim()}` : `${epic}: anken prefix cleared`);
   };
   return (
     <TextField size="sm" aria-label={`Anken prefix of ${epic}`} placeholder="Anken prefix" value={v} maxLength={50} disabled={setPrefix.isPending}

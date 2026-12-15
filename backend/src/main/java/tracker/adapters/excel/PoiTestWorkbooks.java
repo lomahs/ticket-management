@@ -1,0 +1,341 @@
+package tracker.adapters.excel;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.usermodel.WorkbookFactory;
+import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.stereotype.Component;
+
+import tracker.application.ports.TestWorkbooks;
+import tracker.domain.testing.ResultStatuses;
+import tracker.domain.testing.SheetConfig;
+import tracker.domain.testing.SheetLabels;
+import tracker.domain.testing.TestCase;
+
+/**
+ * The test case files with Apache POI, as {@code test-management} read and wrote them. Reads open the file read-only; writes
+ * load it, change TOOL_DATA or the result cells only, save to a temp file beside it and move that over the file.
+ */
+@Component
+public class PoiTestWorkbooks implements TestWorkbooks {
+    public static final String TOOL_DATA = "TOOL_DATA";
+    /** A typo like end_row=1000000 would otherwise read a million rows. */
+    private static final int MAX_ROW_SPAN = 100_000;
+
+    @Override
+    public Read read(Path file) {
+        return withWorkbook(file, wb -> {
+            Sheet tool = toolSheet(wb);
+            if (tool == null) {
+                return new Read(false, List.of(), List.of());
+            }
+            List<SheetConfig> blocks = toolData(tool);
+            List<TestCase> cases = new ArrayList<>();
+            for (SheetConfig b : blocks) {
+                Sheet sheet = wb.getSheet(b.sheet());
+                if (sheet != null) {
+                    cases.addAll(cases(sheet, b));
+                }
+            }
+            return new Read(true, blocks, cases);
+        });
+    }
+
+    @Override
+    public List<SheetConfig> detect(Path file, SheetLabels labels) {
+        return withWorkbook(file, wb -> {
+            List<SheetConfig> out = new ArrayList<>();
+            for (Sheet sheet : wb) {
+                if (!TOOL_DATA.equalsIgnoreCase(sheet.getSheetName())) {
+                    out.addAll(LayoutDetection.detect(sheet.getSheetName(), grid(sheet), labels));
+                }
+            }
+            return out;
+        });
+    }
+
+    @Override
+    public void writeToolData(Path file, List<SheetConfig> blocks) {
+        rewrite(file, wb -> {
+            int at = wb.getSheetIndex(TOOL_DATA);
+            if (at < 0) {
+                Sheet existing = toolSheet(wb);
+                at = existing == null ? -1 : wb.getSheetIndex(existing);
+            }
+            if (at >= 0) {
+                wb.removeSheetAt(at);
+            }
+            Sheet sheet = wb.createSheet(TOOL_DATA);
+            Row head = sheet.createRow(0);
+            for (int c = 0; c < SheetConfig.COLUMNS.size(); c++) {
+                head.createCell(c).setCellValue(SheetConfig.COLUMNS.get(c));
+            }
+            for (int r = 0; r < blocks.size(); r++) {
+                Row row = sheet.createRow(r + 1);
+                SheetConfig b = blocks.get(r);
+                for (int c = 0; c < SheetConfig.COLUMNS.size(); c++) {
+                    String col = SheetConfig.COLUMNS.get(c);
+                    Cell cell = row.createCell(c);
+                    if (col.equals("start_row") || col.equals("end_row")) {
+                        cell.setCellValue(Integer.parseInt(b.get(col)));
+                    } else {
+                        cell.setCellValue(b.get(col));
+                    }
+                }
+            }
+        });
+    }
+
+    @Override
+    public ClearPlan planClear(Path file, ResultStatuses statuses, Set<String> keep) {
+        return withWorkbook(file, wb -> plan(wb, statuses, keep).plan());
+    }
+
+    @Override
+    public void applyClear(Path file, ResultStatuses statuses, Set<String> keep) {
+        rewrite(file, wb -> {
+            for (Clearing c : plan(wb, statuses, keep).rows()) {
+                Sheet sheet = wb.getSheet(c.block().sheet());
+                Row row = sheet.getRow(c.row() - 1);
+                if (row == null) continue;
+                for (String letter : List.of(c.block().resultCol(), c.block().testDateCol(), c.block().picCol(),
+                        c.block().ticketIdCol(), c.block().noteCol())) {
+                    int col = ExcelCells.column(letter);
+                    Cell cell = row.getCell(col);
+                    if (cell != null && !insideMerge(sheet, c.row() - 1, col)) {
+                        cell.setBlank();
+                    }
+                }
+            }
+        });
+    }
+
+    private record Clearing(SheetConfig block, int row) {
+    }
+
+    private record Planned(ClearPlan plan, List<Clearing> rows) {
+    }
+
+    /** As the old clearing: every row of a block with one of its five result cells filled, unless its status is kept. */
+    private Planned plan(Workbook wb, ResultStatuses statuses, Set<String> keep) {
+        Sheet tool = toolSheet(wb);
+        if (tool == null) {
+            throw new IllegalArgumentException("Sheet '" + TOOL_DATA + "' not found");
+        }
+        Map<List<String>, Integer> counts = new LinkedHashMap<>();
+        List<Clearing> rows = new ArrayList<>();
+        for (SheetConfig b : toolData(tool)) {
+            Sheet sheet = wb.getSheet(b.sheet());
+            if (sheet == null) continue;
+            for (int r = b.startRow(); r <= b.endRow(); r++) {
+                Row row = sheet.getRow(r - 1);
+                String result = ExcelCells.text(row, ExcelCells.column(b.resultCol()));
+                String pic = ExcelCells.text(row, ExcelCells.column(b.picCol()));
+                boolean blank = result.isEmpty() && pic.isEmpty()
+                        && ExcelCells.text(row, ExcelCells.column(b.testDateCol())).isEmpty()
+                        && ExcelCells.text(row, ExcelCells.column(b.ticketIdCol())).isEmpty()
+                        && ExcelCells.text(row, ExcelCells.column(b.noteCol())).isEmpty();
+                if (blank || keep.contains(statuses.classify(result, pic))) continue;
+                rows.add(new Clearing(b, r));
+                counts.merge(List.of(b.sheet(), b.device()), 1, Integer::sum);
+            }
+        }
+        List<ClearBlock> blocks = new ArrayList<>();
+        counts.forEach((k, n) -> blocks.add(new ClearBlock(k.get(0), k.get(1), n)));
+        return new Planned(new ClearPlan(blocks), rows);
+    }
+
+    private static boolean insideMerge(Sheet sheet, int row, int col) {
+        for (CellRangeAddress m : sheet.getMergedRegions()) {
+            if (m.isInRange(row, col) && (m.getFirstRow() != row || m.getFirstColumn() != col)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static Sheet toolSheet(Workbook wb) {
+        for (Sheet s : wb) {
+            if (TOOL_DATA.equalsIgnoreCase(s.getSheetName().strip())) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    /** The TOOL_DATA rows: headers case-insensitive, rows without a sheet skipped, every number and letter checked. */
+    private static List<SheetConfig> toolData(Sheet tool) {
+        Row head = tool.getRow(tool.getFirstRowNum());
+        Map<String, Integer> at = new LinkedHashMap<>();
+        if (head != null) {
+            for (Cell c : head) {
+                at.putIfAbsent(ExcelCells.text(c).toLowerCase(), c.getColumnIndex());
+            }
+        }
+        for (String col : SheetConfig.COLUMNS) {
+            if (!at.containsKey(col)) {
+                throw new IllegalArgumentException("Missing column '" + col + "' in " + TOOL_DATA);
+            }
+        }
+        List<SheetConfig> out = new ArrayList<>();
+        for (int r = tool.getFirstRowNum() + 1; r <= tool.getLastRowNum(); r++) {
+            Row row = tool.getRow(r);
+            String sheet = ExcelCells.text(row, at.get("sheet"));
+            if (sheet.isEmpty()) continue;
+            int excelRow = r + 1;
+            int start = number(row, at.get("start_row"), "start_row", excelRow);
+            int end = number(row, at.get("end_row"), "end_row", excelRow);
+            if (start < 1) {
+                throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": 'start_row' must be >= 1, got " + start);
+            }
+            if (end < start) {
+                throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": 'end_row' (" + end + ") is before 'start_row' ("
+                        + start + ")");
+            }
+            if (end - start + 1 > MAX_ROW_SPAN) {
+                throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": rows " + start + "-" + end + " span more than "
+                        + MAX_ROW_SPAN + " rows");
+            }
+            out.add(new SheetConfig(sheet, ExcelCells.text(row, at.get("device")), start, end,
+                    letter(row, at.get("test_no_col"), "test_no_col", excelRow), letter(row, at.get("scope_col"), "scope_col", excelRow),
+                    letter(row, at.get("result_col"), "result_col", excelRow),
+                    letter(row, at.get("test_date_col"), "test_date_col", excelRow), letter(row, at.get("pic_col"), "pic_col", excelRow),
+                    letter(row, at.get("ticket_id_col"), "ticket_id_col", excelRow),
+                    letter(row, at.get("note_col"), "note_col", excelRow)));
+        }
+        return out;
+    }
+
+    private static int number(Row row, int col, String name, int excelRow) {
+        String text = ExcelCells.text(row, col);
+        if (text.isEmpty()) {
+            throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": '" + name + "' is empty");
+        }
+        try {
+            return (int) Double.parseDouble(text);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": '" + name + "' must be a number, got '" + text + "'");
+        }
+    }
+
+    private static String letter(Row row, int col, String name, int excelRow) {
+        String text = ExcelCells.text(row, col).toUpperCase();
+        if (text.isEmpty()) {
+            throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": '" + name + "' is empty");
+        }
+        if (ExcelCells.column(text) < 0) {
+            throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": '" + name + "' is not a column letter, got '" + text + "'");
+        }
+        return text;
+    }
+
+    /** The cases of one block: a row without Scope is not a case. */
+    private static List<TestCase> cases(Sheet sheet, SheetConfig b) {
+        int no = ExcelCells.column(b.testNoCol());
+        int scope = ExcelCells.column(b.scopeCol());
+        int result = ExcelCells.column(b.resultCol());
+        int date = ExcelCells.column(b.testDateCol());
+        int pic = ExcelCells.column(b.picCol());
+        int ticket = ExcelCells.column(b.ticketIdCol());
+        int note = ExcelCells.column(b.noteCol());
+        List<TestCase> out = new ArrayList<>();
+        int last = Math.min(b.endRow(), sheet.getLastRowNum() + 1);
+        for (int r = b.startRow(); r <= last; r++) {
+            Row row = sheet.getRow(r - 1);
+            String s = ExcelCells.text(row, scope);
+            if (s.isEmpty()) continue;
+            out.add(new TestCase(b.sheet(), b.device(), r, ExcelCells.text(row, no), s, ExcelCells.text(row, result),
+                    ExcelCells.date(row, date), ExcelCells.text(row, pic), ExcelCells.text(row, ticket), ExcelCells.text(row, note)));
+        }
+        return out;
+    }
+
+    /** A sheet as rows of trimmed text, up to its last row; a row as wide as its last cell. */
+    private static List<List<String>> grid(Sheet sheet) {
+        List<List<String>> rows = new ArrayList<>();
+        for (int r = 0; r <= sheet.getLastRowNum(); r++) {
+            Row row = sheet.getRow(r);
+            List<String> cells = new ArrayList<>();
+            if (row != null && row.getLastCellNum() > 0) {
+                for (int c = 0; c < row.getLastCellNum(); c++) {
+                    cells.add(ExcelCells.text(row.getCell(c)));
+                }
+            }
+            rows.add(cells);
+        }
+        return rows;
+    }
+
+    private interface WorkbookFn<T> {
+        T apply(Workbook wb) throws Exception;
+    }
+
+    private interface Change {
+        void apply(Workbook wb) throws Exception;
+    }
+
+    private static <T> T withWorkbook(Path file, WorkbookFn<T> fn) {
+        try (Workbook wb = WorkbookFactory.create(file.toFile(), null, true)) {
+            return fn.apply(wb);
+        } catch (Failed e) {
+            throw e;
+        } catch (Exception e) {
+            throw failed(file, e);
+        }
+    }
+
+    /** Loads the file, changes it, saves to a temp file beside it, then moves that over the file. */
+    private static void rewrite(Path file, Change change) {
+        if (Files.exists(file.resolveSibling("~$" + file.getFileName()))) {
+            throw new Failed(file.getFileName() + " is open in Excel: close it, then apply again");
+        }
+        Path tmp = null;
+        try {
+            XSSFWorkbook wb;
+            try (InputStream in = Files.newInputStream(file)) {
+                wb = new XSSFWorkbook(in);
+            }
+            try (wb) {
+                change.apply(wb);
+                tmp = Files.createTempFile(file.toAbsolutePath().getParent(), ".tt-", ".xlsx");
+                try (OutputStream out = Files.newOutputStream(tmp)) {
+                    wb.write(out);
+                }
+            }
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            tmp = null;
+        } catch (Failed e) {
+            throw e;
+        } catch (Exception e) {
+            throw failed(file, e);
+        } finally {
+            if (tmp != null) {
+                try {
+                    Files.deleteIfExists(tmp);
+                } catch (IOException ignored) {
+                    // the temp file is left beside the workbook; the next write replaces nothing of it
+                }
+            }
+        }
+    }
+
+    private static Failed failed(Path file, Exception e) {
+        String why = e.getMessage() == null || e.getMessage().isBlank() ? e.getClass().getSimpleName() : e.getMessage();
+        return new Failed(file.getFileName() + ": " + why);
+    }
+}

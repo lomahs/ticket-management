@@ -35,6 +35,15 @@ describe('User management', () => {
     await waitFor(() => expect(bodies).toEqual([{ overrides: { planning: 'write' } }]));
   });
 
+  it('offers Testing write only to a PIM', async () => {
+    const pim = members.find((m) => m.id === 'binh')!;
+    server.use(http.get('*/api/v1/admin/users', () => HttpResponse.json([row('an'), row('binh', {}, { member: { ...pim, role: 'PIM' } })])));
+    renderApp('/admin/users');
+    const option = async (aria: string) => [...((await screen.findByLabelText(aria)) as HTMLSelectElement).options].find((o) => o.value === 'write')!;
+    expect((await option('An Testing')).disabled).toBe(true);
+    expect((await option(`${pim.name} Testing`)).disabled).toBe(false);
+  });
+
   it('resets an override', async () => {
     const bodies: unknown[] = [];
     server.use(

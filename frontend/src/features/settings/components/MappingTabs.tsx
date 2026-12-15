@@ -5,10 +5,9 @@ import type { Schemas } from '../../../shared/api/types';
 import { Button, Select, TextField, type Option } from '../../../shared/ds';
 import { f2 } from '../../../shared/format/dates';
 import { STATUS } from '../../../shared/format/labels';
-import { useToast } from '../../../shared/state/toast';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { fieldMappingQuery, statusMappingQuery, useCheckFieldMapping, useSaveFieldMapping, useSaveStatusMapping } from '../api';
-import { Busy, ErrText, Section } from './common';
+import { Busy, ErrText, SaveButton, Section, useDone } from './common';
 
 const RESULT: Record<string, [string, string]> = {
   not_mapped: ['Not mapped', 'var(--hl-red-fg)'], not_found: ['Field not found in Jira', 'var(--hl-red-fg)'],
@@ -19,7 +18,7 @@ export function FieldMappingTab() {
   const q = useQuery(fieldMappingQuery);
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
-  return <FieldMappingForm v={q.data} />;
+  return <FieldMappingForm key={JSON.stringify(q.data)} v={q.data} />;
 }
 
 type Target = 'planned_start' | 'planned_end' | 'effort' | 'remaining';
@@ -35,7 +34,7 @@ function fieldOptions(f: Schemas['AppField'], catalog: Schemas['JiraField'][]): 
 }
 
 function FieldMappingForm({ v }: { v: Schemas['FieldMappingView'] }) {
-  const toast = useToast();
+  const done = useDone();
   const save = useSaveFieldMapping();
   const check = useCheckFieldMapping();
   const mappable = v.fields.filter((f) => f.mappable);
@@ -102,7 +101,7 @@ function FieldMappingForm({ v }: { v: Schemas['FieldMappingView'] }) {
         {check.data && <Busy>Read from {check.data.key} · {check.data.summary}</Busy>}
         {check.isError && <ErrText>{errorMessage(check.error)}</ErrText>}
         <span className="spacer" />
-        <Button disabled={save.isPending} onClick={() => save.mutate(map, { onSuccess: () => toast('Field mapping saved'), onError: (e) => toast(errorMessage(e), true) })}>Save</Button>
+        <SaveButton pending={save.isPending} onClick={() => void done(save.mutateAsync(map), 'Field mapping saved')} />
       </div>
     </Section>
   );
@@ -112,11 +111,11 @@ export function StatusMappingTab() {
   const q = useQuery(statusMappingQuery);
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
-  return <StatusMappingForm rows={q.data} />;
+  return <StatusMappingForm key={JSON.stringify(q.data)} rows={q.data} />;
 }
 
 function StatusMappingForm({ rows }: { rows: Schemas['StatusRow'][] }) {
-  const toast = useToast();
+  const done = useDone();
   const save = useSaveStatusMapping();
   const [map, setMap] = useState<Record<string, string>>(Object.fromEntries(rows.map((r) => [r.name, r.mapped ?? ''])));
   const opts = [{ value: '', label: 'Automatic (by Jira category)' }, ...(['N', 'W', 'R', 'C'] as const).map((k) => ({ value: k, label: STATUS[k].label }))];
@@ -140,10 +139,9 @@ function StatusMappingForm({ rows }: { rows: Schemas['StatusRow'][] }) {
         </div>
       </div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 20px', borderTop: '1px solid var(--border-subtle)' }}>
-        <Button disabled={save.isPending || !rows.length}
-          onClick={() => save.mutate(Object.fromEntries(Object.entries(map).map(([k, v]) => [k, (v || null) as 'N' | null])), {
-            onSuccess: () => toast('Status mapping saved'), onError: (e) => toast(errorMessage(e), true),
-          })}>Save</Button>
+        <SaveButton pending={save.isPending} disabled={!rows.length}
+          onClick={() => void done(save.mutateAsync(Object.fromEntries(Object.entries(map).map(([k, v]) => [k, (v || null) as 'N' | null]))),
+            'Status mapping saved')} />
       </div>
     </Section>
   );

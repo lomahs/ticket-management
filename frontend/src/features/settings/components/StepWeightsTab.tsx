@@ -1,16 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { errorMessage } from '../../../shared/api/errors';
 import type { Schemas } from '../../../shared/api/types';
-import { Button, Select, TextField } from '../../../shared/ds';
+import { Select, TextField } from '../../../shared/ds';
 import { STEPS } from '../../../shared/format/labels';
 import { ankenLabel } from '../../../shared/state/anken';
-import { useToast } from '../../../shared/state/toast';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { jiraQuery, stepWeightsQuery, useResetStepWeights, useSaveStepWeights } from '../api';
 import { useSettingsTarget } from './AnkenPicker';
-import { ErrText, Section } from './common';
+import { ErrText, SaveButton, Section, useDone } from './common';
 
 /**
  * Settings → Step weights: the share of the Create estimate each step takes, and how a BA's day is shared between Create and
@@ -44,7 +42,7 @@ const reporterOf = (r?: string | null): Reporter => (r === 'BA' || r === 'BAL' ?
  * function's BA and BAL carry in every effort number (its PIC; 0 and 0: counted for nobody).
  */
 function WeightsForm({ anken, v }: { anken: string | null; v: Schemas['StepWeightsView'] }) {
-  const toast = useToast();
+  const done = useDone();
   const save = useSaveStepWeights(anken);
   const reset = useResetStepWeights(anken ?? '');
   const [w, setW] = useState<Record<string, string>>(Object.fromEntries(STEPS.map((s) => [s.k, String(v.weights[s.k] ?? 0)])));
@@ -107,12 +105,9 @@ function WeightsForm({ anken, v }: { anken: string | null; v: Schemas['StepWeigh
         <span className="eyebrow">How the detail plan and Auto allocate share each day of a BA: Create (and tickets), and the BA&apos;s part of the Fix comments that can start, the function whose Create ended first first. What one side does not use goes to the other: with no Fix comment to do, Create takes the whole day. The BAL&apos;s reviews take the BAL&apos;s whole day.</span>
       </div>
       <div style={{ display: 'flex', gap: 8 }}>
-        <Button disabled={badWeight || badShare || badDay || save.isPending} onClick={() => save.mutate(body(), {
-          onSuccess: () => toast('Step weights saved'), onError: (e) => toast(errorMessage(e), true),
-        })}>Save</Button>
-        {anken && v.own && <Button appearance="subtle" disabled={reset.isPending} onClick={() => reset.mutate(undefined, {
-          onSuccess: () => toast(`${anken} uses the default weights`), onError: (e) => toast(errorMessage(e), true),
-        })}>Use default</Button>}
+        <SaveButton pending={save.isPending} disabled={badWeight || badShare || badDay} onClick={() => void done(save.mutateAsync(body()), 'Step weights saved')} />
+        {anken && v.own && <SaveButton appearance="subtle" pending={reset.isPending} busy="Resetting…"
+          onClick={() => void done(reset.mutateAsync(), `${anken} uses the default weights`)}>Use default</SaveButton>}
         {badWeight && <ErrText>Every weight is a number of 0 or more.</ErrText>}
         {badShare && <ErrText>Each share is 0 to 100 %, and the BA and BAL shares of a step are 100 % at most together.</ErrText>}
         {badDay && <ErrText>The Create and Fix comment parts of a BA&apos;s day are 0 or more, and not both 0.</ErrText>}

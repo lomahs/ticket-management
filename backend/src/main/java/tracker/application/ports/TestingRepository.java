@@ -1,0 +1,39 @@
+package tracker.application.ports;
+
+import java.util.List;
+import java.util.Map;
+
+import org.jspecify.annotations.Nullable;
+
+import tracker.domain.testing.TestCase;
+
+/** The uploaded test case files of each anken, their cases and function link, the folders and the testing config. */
+public interface TestingRepository {
+    /** @param taskName with {@code functionName}, the function the file is linked to; both null when not linked */
+    record TestFile(long id, String epic, String name, @Nullable String taskName, @Nullable String functionName, int blocks,
+                    String uploadedAt, String uploadedBy) {
+    }
+
+    @Nullable String folder(String epic);
+
+    void saveFolder(String epic, String path);
+
+    /** By name. */
+    List<TestFile> files(String epic);
+
+    /** Adds or updates the file (its link kept) and replaces its cases, in one transaction; returns its id. */
+    long upload(String epic, String name, int blocks, List<TestCase> cases, String by, String at);
+
+    void remove(long fileId);
+
+    /** Links the file to a function, or unlinks it with nulls; a function linked to another file is refused by the store. */
+    void link(long fileId, @Nullable String taskName, @Nullable String functionName);
+
+    /** The cases of every file of the anken, by file id, in sheet order. */
+    Map<Long, List<TestCase>> cases(String epic);
+
+    /** The stored configs by name. */
+    Map<String, String> configs();
+
+    void saveConfig(String name, String json, String by, String at);
+}

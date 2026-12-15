@@ -467,7 +467,7 @@
     },
     "/api/v1/anken/{epic}/members/{memberId}" : {
       "delete" : {
-        "operationId" : "remove",
+        "operationId" : "remove_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "epic",
@@ -729,6 +729,485 @@
         "tags" : [ "daily-api" ]
       }
     },
+    "/api/v1/devices" : {
+      "get" : {
+        "operationId" : "devices",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/DeviceRow"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      },
+      "post" : {
+        "operationId" : "create",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DeviceIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceRow"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      }
+    },
+    "/api/v1/devices/borrowings" : {
+      "get" : {
+        "operationId" : "borrowings",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/BorrowingRow"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      },
+      "post" : {
+        "operationId" : "request",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/BorrowingIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BorrowingRow"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      }
+    },
+    "/api/v1/devices/borrowings/{id}/{action}" : {
+      "post" : {
+        "operationId" : "act",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "in" : "path",
+          "name" : "action",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BorrowingRow"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      }
+    },
+    "/api/v1/devices/catalog" : {
+      "get" : {
+        "operationId" : "catalog",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      }
+    },
+    "/api/v1/devices/catalog/paper-sizes" : {
+      "post" : {
+        "operationId" : "addPaperSize",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NameIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      }
+    },
+    "/api/v1/devices/catalog/paper-sizes/{id}" : {
+      "delete" : {
+        "operationId" : "deletePaperSize",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      },
+      "put" : {
+        "operationId" : "savePaperSize",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NameIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      }
+    },
+    "/api/v1/devices/catalog/projects" : {
+      "post" : {
+        "operationId" : "addProject",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NameIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      }
+    },
+    "/api/v1/devices/catalog/projects/{id}" : {
+      "delete" : {
+        "operationId" : "deleteProject",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      },
+      "put" : {
+        "operationId" : "saveProject",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NameIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      }
+    },
+    "/api/v1/devices/catalog/types" : {
+      "post" : {
+        "operationId" : "addType",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TypeIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      }
+    },
+    "/api/v1/devices/catalog/types/{id}" : {
+      "delete" : {
+        "operationId" : "deleteType",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      },
+      "put" : {
+        "operationId" : "saveType",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TypeIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      }
+    },
+    "/api/v1/devices/{id}" : {
+      "delete" : {
+        "operationId" : "hide",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      },
+      "put" : {
+        "operationId" : "update",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DeviceIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DeviceRow"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "devices-api" ]
+      }
+    },
     "/api/v1/effort/analysis" : {
       "get" : {
         "operationId" : "analysis",
@@ -757,7 +1236,7 @@
     },
     "/api/v1/effort/burndown" : {
       "get" : {
-        "operationId" : "burndown",
+        "operationId" : "burndown_1",
         "parameters" : [ {
           "in" : "query",
           "name" : "anken",
@@ -1643,7 +2122,7 @@
     },
     "/api/v1/onboarding/{epic}/link" : {
       "post" : {
-        "operationId" : "link",
+        "operationId" : "link_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "epic",
@@ -3962,6 +4441,533 @@
         "tags" : [ "system-api" ]
       }
     },
+    "/api/v1/testing/browse" : {
+      "post" : {
+        "operationId" : "browse",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PathIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PathOut"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/config" : {
+      "get" : {
+        "operationId" : "config",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "string"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/config/{name}" : {
+      "put" : {
+        "operationId" : "saveConfig",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : {
+                    "type" : "string"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/burndown" : {
+      "get" : {
+        "operationId" : "burndown",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "file",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "in" : "query",
+          "name" : "phase",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TestBurndownView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/cases" : {
+      "get" : {
+        "operationId" : "cases",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/CaseRow"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/clear" : {
+      "post" : {
+        "operationId" : "clear",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ClearIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ClearResult"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/daily" : {
+      "get" : {
+        "operationId" : "daily",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TestDailyView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/files/{id}" : {
+      "delete" : {
+        "operationId" : "remove",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/files/{id}/function" : {
+      "put" : {
+        "operationId" : "link",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/LinkIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/functions" : {
+      "get" : {
+        "operationId" : "functions",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/FunctionOption"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/load" : {
+      "post" : {
+        "operationId" : "load",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/source" : {
+      "get" : {
+        "operationId" : "source",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      },
+      "put" : {
+        "operationId" : "setFolder",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PathIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/summary" : {
+      "get" : {
+        "operationId" : "summary",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SummaryView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/tool-data" : {
+      "post" : {
+        "operationId" : "toolData",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ToolDataIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ToolDataResult"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/upload" : {
+      "post" : {
+        "operationId" : "upload",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/FilesIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
     "/api/v1/ticket-check" : {
       "get" : {
         "operationId" : "view",
@@ -4531,6 +5537,18 @@
         },
         "required" : [ "candidates", "epic_key", "members", "not_members" ]
       },
+      "AnkenOption" : {
+        "type" : "object",
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "key", "title" ]
+      },
       "AnkenPrefixIn" : {
         "type" : "object",
         "properties" : {
@@ -4840,6 +5858,27 @@
         },
         "required" : [ "created", "updated" ]
       },
+      "BlockDiff" : {
+        "type" : "object",
+        "properties" : {
+          "device" : {
+            "type" : "string"
+          },
+          "fields" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "sheet" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "device", "fields", "kind", "sheet" ]
+      },
       "BoardRow" : {
         "type" : "object",
         "properties" : {
@@ -4912,6 +5951,127 @@
           }
         },
         "required" : [ "exists", "match", "phase", "workflow" ]
+      },
+      "Borrowing" : {
+        "type" : "object",
+        "properties" : {
+          "borrower_id" : {
+            "type" : "string"
+          },
+          "decided_at" : {
+            "type" : [ "string", "null" ]
+          },
+          "decided_by" : {
+            "type" : [ "string", "null" ]
+          },
+          "device_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "handed_over_at" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time"
+          },
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "project" : {
+            "$ref" : "#/components/schemas/ProjectRef"
+          },
+          "requested_at" : {
+            "type" : "string"
+          },
+          "requested_by" : {
+            "type" : "string"
+          },
+          "returned_at" : {
+            "type" : [ "string", "null" ],
+            "format" : "date-time"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "pending", "accepted", "rejected", "cancelled", "handed_over", "returned" ]
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        },
+        "required" : [ "borrower_id", "decided_at", "decided_by", "device_id", "from", "handed_over_at", "id", "note", "project", "requested_at", "requested_by", "returned_at", "status", "to" ]
+      },
+      "BorrowingIn" : {
+        "type" : "object",
+        "properties" : {
+          "borrower_id" : {
+            "type" : [ "string", "null" ]
+          },
+          "device_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "from" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "project" : {
+            "$ref" : "#/components/schemas/ProjectRef"
+          },
+          "to" : {
+            "type" : "string",
+            "format" : "date-time"
+          }
+        }
+      },
+      "BorrowingRow" : {
+        "type" : "object",
+        "properties" : {
+          "asset_code" : {
+            "type" : "string"
+          },
+          "borrowing" : {
+            "$ref" : "#/components/schemas/Borrowing"
+          },
+          "device_name" : {
+            "type" : "string"
+          },
+          "overdue" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "asset_code", "borrowing", "device_name", "overdue" ]
+      },
+      "Burndown" : {
+        "type" : "object",
+        "properties" : {
+          "days" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Point"
+            }
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "without_plan" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [ "days", "total", "without_plan" ]
       },
       "BurndownChart" : {
         "type" : "object",
@@ -5186,6 +6346,86 @@
         },
         "required" : [ "jira_write", "planning_push" ]
       },
+      "CaseRow" : {
+        "type" : "object",
+        "properties" : {
+          "case_no" : {
+            "type" : "string"
+          },
+          "device" : {
+            "type" : "string"
+          },
+          "family" : {
+            "type" : "string"
+          },
+          "file_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "note" : {
+            "type" : "string"
+          },
+          "pic" : {
+            "type" : "string"
+          },
+          "result" : {
+            "type" : "string"
+          },
+          "row" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "scope" : {
+            "type" : "string"
+          },
+          "scope_group" : {
+            "type" : "string"
+          },
+          "sheet" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "test_date" : {
+            "type" : [ "string", "null" ]
+          },
+          "ticket_id" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "case_no", "device", "family", "file_id", "note", "pic", "result", "row", "scope", "scope_group", "sheet", "status", "test_date", "ticket_id" ]
+      },
+      "Catalog" : {
+        "type" : "object",
+        "properties" : {
+          "anken" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AnkenOption"
+            }
+          },
+          "paper_sizes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PaperSize"
+            }
+          },
+          "projects" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DeviceProject"
+            }
+          },
+          "types" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DeviceType"
+            }
+          }
+        },
+        "required" : [ "anken", "paper_sizes", "projects", "types" ]
+      },
       "CellBody" : {
         "type" : "object",
         "properties" : {
@@ -5301,6 +6541,64 @@
           }
         },
         "required" : [ "card", "epic_key", "problems", "task_key", "task_name" ]
+      },
+      "ClearBlock" : {
+        "type" : "object",
+        "properties" : {
+          "device" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "sheet" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "device", "rows", "sheet" ]
+      },
+      "ClearIn" : {
+        "type" : "object",
+        "properties" : {
+          "apply" : {
+            "type" : "boolean"
+          },
+          "files" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "keep" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
+      "ClearResult" : {
+        "type" : "object",
+        "properties" : {
+          "blocks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ClearBlock"
+            }
+          },
+          "error" : {
+            "type" : [ "string", "null" ]
+          },
+          "file" : {
+            "type" : "string"
+          },
+          "rows" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "blocks", "error", "file", "rows" ]
       },
       "CopyIn" : {
         "type" : "object",
@@ -5479,6 +6777,36 @@
           }
         },
         "required" : [ "actual_remain_h", "diff_h", "pct", "plan_remain_h" ]
+      },
+      "DailyRow" : {
+        "type" : "object",
+        "properties" : {
+          "counts" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          },
+          "date" : {
+            "type" : "string"
+          },
+          "device" : {
+            "type" : "string"
+          },
+          "executed" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "file_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "pic" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "counts", "date", "device", "executed", "file_id", "pic" ]
       },
       "DailyStep" : {
         "type" : "object",
@@ -5895,6 +7223,18 @@
         },
         "required" : [ "days" ]
       },
+      "Derive" : {
+        "type" : "object",
+        "properties" : {
+          "from" : {
+            "type" : "string"
+          },
+          "when" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "from", "when" ]
+      },
       "DetailImportBody" : {
         "type" : "object",
         "properties" : {
@@ -5986,6 +7326,172 @@
           }
         },
         "required" : [ "by_hand", "days", "issues", "last_version_at", "lines", "over_day", "problems", "push_blockers", "rows", "tasks", "window" ]
+      },
+      "Device" : {
+        "type" : "object",
+        "properties" : {
+          "asset_code" : {
+            "type" : "string"
+          },
+          "brand" : {
+            "type" : "string"
+          },
+          "expires_on" : {
+            "type" : [ "string", "null" ],
+            "format" : "date"
+          },
+          "hidden" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "imported_on" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "ios_version" : {
+            "type" : [ "string", "null" ]
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "other_info" : {
+            "type" : "string"
+          },
+          "paper_size_ids" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int64"
+            }
+          },
+          "responsible" : {
+            "$ref" : "#/components/schemas/ProjectRef"
+          },
+          "source" : {
+            "type" : "string",
+            "enum" : [ "admin", "customer" ]
+          },
+          "type_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "using_member_id" : {
+            "type" : [ "string", "null" ]
+          },
+          "using_project_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "asset_code", "brand", "expires_on", "hidden", "id", "imported_on", "ios_version", "name", "other_info", "paper_size_ids", "responsible", "source", "type_id", "using_member_id", "using_project_id" ]
+      },
+      "DeviceIn" : {
+        "type" : "object",
+        "properties" : {
+          "asset_code" : {
+            "type" : "string"
+          },
+          "brand" : {
+            "type" : "string"
+          },
+          "expires_on" : {
+            "type" : [ "string", "null" ],
+            "format" : "date"
+          },
+          "imported_on" : {
+            "type" : "string",
+            "format" : "date"
+          },
+          "ios_version" : {
+            "type" : [ "string", "null" ]
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "other_info" : {
+            "type" : "string"
+          },
+          "paper_size_ids" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int64"
+            }
+          },
+          "responsible" : {
+            "$ref" : "#/components/schemas/ProjectRef"
+          },
+          "source" : {
+            "type" : "string",
+            "enum" : [ "admin", "customer" ]
+          },
+          "type_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "using_member_id" : {
+            "type" : [ "string", "null" ]
+          },
+          "using_project_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "DeviceProject" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "name" ]
+      },
+      "DeviceRow" : {
+        "type" : "object",
+        "properties" : {
+          "device" : {
+            "$ref" : "#/components/schemas/Device"
+          },
+          "expired" : {
+            "type" : "boolean"
+          },
+          "open" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Borrowing"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "overdue" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "device", "expired", "open", "overdue" ]
+      },
+      "DeviceType" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "ios", "printer", "other" ]
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "kind", "name" ]
       },
       "DraftBody" : {
         "type" : "object",
@@ -6443,6 +7949,113 @@
         },
         "required" : [ "catalog", "fields" ]
       },
+      "FileCounts" : {
+        "type" : "object",
+        "properties" : {
+          "issues" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "worked" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "issues", "total", "worked" ]
+      },
+      "FileInfo" : {
+        "type" : "object",
+        "properties" : {
+          "function" : {
+            "type" : [ "string", "null" ]
+          },
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "phase" : {
+            "type" : [ "string", "null" ]
+          },
+          "task" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "function", "id", "name", "phase", "task" ]
+      },
+      "FileRow" : {
+        "type" : "object",
+        "properties" : {
+          "blocks" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "cases" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "changed" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "error" : {
+            "type" : [ "string", "null" ]
+          },
+          "function" : {
+            "type" : [ "string", "null" ]
+          },
+          "has_tool_data" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int64"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "phase" : {
+            "type" : [ "string", "null" ]
+          },
+          "state" : {
+            "type" : "string"
+          },
+          "suggestion" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Suggestion"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "task" : {
+            "type" : [ "string", "null" ]
+          },
+          "uploaded_at" : {
+            "type" : [ "string", "null" ]
+          },
+          "uploaded_by" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "blocks", "cases", "changed", "error", "function", "has_tool_data", "id", "name", "phase", "state", "suggestion", "task", "uploaded_at", "uploaded_by" ]
+      },
+      "FilesIn" : {
+        "type" : "object",
+        "properties" : {
+          "files" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
       "FunctionCreateIn" : {
         "type" : "object",
         "properties" : {
@@ -6529,6 +8142,36 @@
           }
         },
         "required" : [ "ba", "bal", "create_hours", "parent_key" ]
+      },
+      "FunctionOption" : {
+        "type" : "object",
+        "properties" : {
+          "counts" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/FileCounts"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "create_plan_estimate_h" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "file_id" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int64"
+          },
+          "function" : {
+            "type" : "string"
+          },
+          "phase" : {
+            "type" : "string"
+          },
+          "task" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "counts", "create_plan_estimate_h", "file_id", "function", "phase", "task" ]
       },
       "FunctionPreview" : {
         "type" : "object",
@@ -6634,6 +8277,30 @@
           }
         },
         "required" : [ "epic_key", "function_id", "name", "phase", "steps", "task_key" ]
+      },
+      "Group" : {
+        "type" : "object",
+        "properties" : {
+          "excluded" : {
+            "type" : "boolean"
+          },
+          "fallback" : {
+            "type" : "boolean"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "match" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [ "excluded", "fallback", "key", "label", "match" ]
       },
       "HandPicks" : {
         "type" : "object",
@@ -7115,6 +8782,7 @@
         },
         "required" : [ "status" ]
       },
+      "JsonNode" : { },
       "KeysOut" : {
         "type" : "object",
         "properties" : {
@@ -7173,6 +8841,17 @@
           }
         },
         "required" : [ "date_from", "date_to", "member_id", "type" ]
+      },
+      "LinkIn" : {
+        "type" : "object",
+        "properties" : {
+          "function" : {
+            "type" : [ "string", "null" ]
+          },
+          "task" : {
+            "type" : [ "string", "null" ]
+          }
+        }
       },
       "LoginIn" : {
         "type" : "object",
@@ -7695,6 +9374,15 @@
         },
         "required" : [ "backlog", "delay", "due_next", "due_today", "member_id", "next_day", "open_count", "related", "related_scope", "remaining_h", "today" ]
       },
+      "NameIn" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "name" ]
+      },
       "NameRulePreview" : {
         "type" : "object",
         "properties" : {
@@ -8076,6 +9764,19 @@
         },
         "required" : [ "anken_prefix", "draft", "epic_key", "finished_at", "labels", "saved_at", "saved_by", "started_at", "started_by", "step", "title" ]
       },
+      "PaperSize" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "name" ]
+      },
       "ParentOption" : {
         "type" : "object",
         "properties" : {
@@ -8112,6 +9813,23 @@
           }
         },
         "required" : [ "end", "functions", "group", "key", "name", "phase", "prefix", "start", "summary", "workflow" ]
+      },
+      "PathIn" : {
+        "type" : "object",
+        "properties" : {
+          "path" : {
+            "type" : [ "string", "null" ]
+          }
+        }
+      },
+      "PathOut" : {
+        "type" : "object",
+        "properties" : {
+          "path" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "path" ]
       },
       "PersonPatchIn" : {
         "type" : "object",
@@ -8269,6 +9987,23 @@
         },
         "required" : [ "card", "color_step" ]
       },
+      "PlanCell" : {
+        "type" : "object",
+        "properties" : {
+          "cases" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "date" : {
+            "type" : "string"
+          },
+          "file_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        },
+        "required" : [ "cases", "date", "file_id" ]
+      },
       "PlanChangeIn" : {
         "type" : "object",
         "properties" : {
@@ -8389,6 +10124,26 @@
         },
         "required" : [ "capacity", "days", "end", "projects", "rows", "start" ]
       },
+      "Point" : {
+        "type" : "object",
+        "properties" : {
+          "actual_remaining" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "date" : {
+            "type" : "string"
+          },
+          "off" : {
+            "type" : "boolean"
+          },
+          "plan_remaining" : {
+            "type" : "number",
+            "format" : "double"
+          }
+        },
+        "required" : [ "actual_remaining", "date", "off", "plan_remaining" ]
+      },
       "PreviewStep" : {
         "type" : "object",
         "properties" : {
@@ -8442,6 +10197,18 @@
           "step" : {
             "type" : "integer",
             "format" : "int32"
+          }
+        }
+      },
+      "ProjectRef" : {
+        "type" : "object",
+        "properties" : {
+          "epic" : {
+            "type" : [ "string", "null" ]
+          },
+          "project_id" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int64"
           }
         }
       },
@@ -8701,6 +10468,47 @@
           }
         }
       },
+      "SheetConfig" : {
+        "type" : "object",
+        "properties" : {
+          "device" : {
+            "type" : "string"
+          },
+          "end_row" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "note_col" : {
+            "type" : "string"
+          },
+          "pic_col" : {
+            "type" : "string"
+          },
+          "result_col" : {
+            "type" : "string"
+          },
+          "scope_col" : {
+            "type" : "string"
+          },
+          "sheet" : {
+            "type" : "string"
+          },
+          "start_row" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "test_date_col" : {
+            "type" : "string"
+          },
+          "test_no_col" : {
+            "type" : "string"
+          },
+          "ticket_id_col" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "device", "end_row", "note_col", "pic_col", "result_col", "scope_col", "sheet", "start_row", "test_date_col", "test_no_col", "ticket_id_col" ]
+      },
       "ShiftBody" : {
         "type" : "object",
         "properties" : {
@@ -8735,6 +10543,24 @@
         },
         "required" : [ "captured_at", "captured_by", "date" ]
       },
+      "SourceView" : {
+        "type" : "object",
+        "properties" : {
+          "files" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FileRow"
+            }
+          },
+          "loaded_at" : {
+            "type" : [ "string", "null" ]
+          },
+          "path" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "files", "loaded_at", "path" ]
+      },
       "StartIn" : {
         "type" : "object",
         "properties" : {
@@ -8744,6 +10570,55 @@
           }
         },
         "required" : [ "key" ]
+      },
+      "Status" : {
+        "type" : "object",
+        "properties" : {
+          "derive" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Derive"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "empty" : {
+            "type" : "boolean"
+          },
+          "excluded" : {
+            "type" : "boolean"
+          },
+          "executed" : {
+            "type" : "boolean"
+          },
+          "fallback" : {
+            "type" : "boolean"
+          },
+          "issue" : {
+            "type" : "boolean"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "label" : {
+            "type" : "string"
+          },
+          "match" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "remaining" : {
+            "type" : "boolean"
+          },
+          "review" : {
+            "type" : "boolean"
+          },
+          "tone" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "derive", "empty", "excluded", "executed", "fallback", "issue", "key", "label", "match", "remaining", "review", "tone" ]
       },
       "StatusMappingIn" : {
         "type" : "object",
@@ -8998,6 +10873,84 @@
           }
         },
         "required" : [ "default_id", "types" ]
+      },
+      "Suggestion" : {
+        "type" : "object",
+        "properties" : {
+          "function" : {
+            "type" : "string"
+          },
+          "task" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "function", "task" ]
+      },
+      "SummaryRow" : {
+        "type" : "object",
+        "properties" : {
+          "counts" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          },
+          "device" : {
+            "type" : "string"
+          },
+          "family" : {
+            "type" : "string"
+          },
+          "file_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "scope_group" : {
+            "type" : "string"
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "counts", "device", "family", "file_id", "scope_group", "total" ]
+      },
+      "SummaryView" : {
+        "type" : "object",
+        "properties" : {
+          "files" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FileInfo"
+            }
+          },
+          "phases" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "rows" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SummaryRow"
+            }
+          },
+          "scopes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Group"
+            }
+          },
+          "statuses" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Status"
+            }
+          }
+        },
+        "required" : [ "files", "phases", "rows", "scopes", "statuses" ]
       },
       "SyncIn" : {
         "type" : "object",
@@ -9275,6 +11228,39 @@
         },
         "required" : [ "anken_prefix", "task_rule", "tasks" ]
       },
+      "TestBurndownView" : {
+        "type" : "object",
+        "properties" : {
+          "chart" : {
+            "$ref" : "#/components/schemas/Burndown"
+          },
+          "linked" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FunctionOption"
+            }
+          }
+        },
+        "required" : [ "chart", "linked" ]
+      },
+      "TestDailyView" : {
+        "type" : "object",
+        "properties" : {
+          "plan" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PlanCell"
+            }
+          },
+          "rows" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DailyRow"
+            }
+          }
+        },
+        "required" : [ "plan", "rows" ]
+      },
       "Thresholds" : {
         "type" : "object",
         "properties" : {
@@ -9549,6 +11535,63 @@
           }
         },
         "required" : [ "days", "end", "rows", "start" ]
+      },
+      "ToolDataIn" : {
+        "type" : "object",
+        "properties" : {
+          "apply" : {
+            "type" : "boolean"
+          },
+          "files" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }
+      },
+      "ToolDataResult" : {
+        "type" : "object",
+        "properties" : {
+          "action" : {
+            "type" : "string"
+          },
+          "changes" : {
+            "type" : "boolean"
+          },
+          "detected" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SheetConfig"
+            }
+          },
+          "diff" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/BlockDiff"
+            }
+          },
+          "error" : {
+            "type" : [ "string", "null" ]
+          },
+          "file" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "action", "changes", "detected", "diff", "error", "file" ]
+      },
+      "TypeIn" : {
+        "type" : "object",
+        "properties" : {
+          "kind" : {
+            "type" : "string",
+            "enum" : [ "ios", "printer", "other" ]
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "kind", "name" ]
       },
       "UpdateIn" : {
         "type" : "object",

@@ -42,9 +42,10 @@ export function TicketPanel() {
   const open = useOpenTicket();
   const back = useTicketBack();
   if (!key) return null;
+  // above every layer of a page (Detail plan's toolbar is 40, its menus 50), below tips (60) and dialogs (70)
   return (
     <aside aria-label={`Ticket ${key}`} style={{
-      position: 'fixed', top: PANEL_TOP, bottom: 8, right: 8, width: 440, maxWidth: 'calc(100vw - 16px)', zIndex: 30, borderRadius: 16, overflow: 'hidden',
+      position: 'fixed', top: PANEL_TOP, bottom: 8, right: 8, width: 440, maxWidth: 'calc(100vw - 16px)', zIndex: 55, borderRadius: 16, overflow: 'hidden',
       background: 'var(--surface-card)', border: '1px solid var(--border-subtle)', boxShadow: 'var(--shadow-overlay)', display: 'flex', flexDirection: 'column',
     }}>
       <TicketBody key={key} ticketKey={key} back={back} close={back ? back.close : () => open(null)} />

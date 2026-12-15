@@ -19,7 +19,7 @@ export function StructureTab() {
   return (
     <>
       <AnkenPicker anken={anken} untracked={t.untracked} onCopied={() => setRev((r) => r + 1)} />
-      {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : <StructureForm key={`${anken ?? ''}:${rev}`} anken={anken} v={q.data} />}
+      {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : <StructureForm key={`${anken ?? ''}:${rev}:${JSON.stringify(q.data)}`} anken={anken} v={q.data} />}
     </>
   );
 }

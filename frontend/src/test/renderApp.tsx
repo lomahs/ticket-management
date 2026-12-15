@@ -30,6 +30,8 @@ export const server = setupServer(
   http.get('*/api/v1/settings/daily-capture', () => HttpResponse.json({ time: '18:00' })),
   http.get('*/api/v1/admin/access-requests', () => HttpResponse.json([])),
   http.get('*/api/v1/onboarding', () => HttpResponse.json([])),
+  // Settings saves run a full sync after them
+  http.post('*/api/v1/sync', () => HttpResponse.json(meta.sync)),
 );
 
 export function renderApp(url: string) {

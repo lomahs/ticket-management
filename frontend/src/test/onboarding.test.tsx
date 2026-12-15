@@ -226,6 +226,58 @@ describe('onboarding', () => {
     expect(await screen.findByText('Created 1 Tasks in Jira')).toBeTruthy();
   });
 
+  it('Create in Jira says it is creating, then lists the new Task and toasts', async () => {
+    onboarding({ step: 2, anken_prefix: 'PAY' });
+    let createdKey: string | null = null;
+    let finish = () => {};
+    server.use(
+      http.get('*/api/v1/onboarding/PAY-1100/tasks', () => HttpResponse.json({ anken_prefix: 'PAY', task_rule: '[{anken_prefix}] {sub_phase}', tasks: [
+        { match: '[*] ITA Prepare', phase: 'ITA', existing_key: createdKey, name: '[PAY] ITA Prepare', recognised: true },
+      ] })),
+      http.post('*/api/v1/onboarding/PAY-1100/tasks/preview', () => HttpResponse.json({ updates: [], creates: [
+        { ref: 'task:0', subtask: false, parent: 'PAY-1100', summary: '[PAY] ITA Prepare', request: { method: 'POST', path: '/rest/api/3/issue', body: '{}' } },
+      ] })),
+      http.post('*/api/v1/onboarding/PAY-1100/tasks', async () => {
+        await new Promise<void>((r) => { finish = r; });
+        createdKey = 'PAY-1600';
+        return HttpResponse.json({ updated: [], created: { 'task:0': 'PAY-1600' } });
+      }),
+    );
+    renderApp('/onboarding/PAY-1100/tasks');
+    fireEvent.click(await screen.findByRole('button', { name: 'Review 1 Tasks' }));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Tasks to create' })).getByRole('button', { name: 'Create in Jira' }));
+    const busy = await screen.findByRole('button', { name: 'Creating in Jira…' });
+    expect((busy as HTMLButtonElement).disabled).toBe(true);
+    finish();
+    expect(await screen.findByText('Created 1 Tasks in Jira')).toBeTruthy();
+    expect(screen.getByText('1 found · 0 missing')).toBeTruthy();
+    expect(screen.getByText('PAY-1600')).toBeTruthy();
+  });
+
+  it('toasts Create in Jira also when the step was left before Jira answered', async () => {
+    onboarding({ step: 2, anken_prefix: 'PAY' });
+    let finish = () => {};
+    server.use(
+      http.get('*/api/v1/onboarding/PAY-1100/tasks', () => HttpResponse.json({ anken_prefix: 'PAY', task_rule: '[{anken_prefix}] {sub_phase}', tasks: [
+        { match: '[*] ITA Prepare', phase: 'ITA', existing_key: null, name: '[PAY] ITA Prepare', recognised: true },
+      ] })),
+      http.post('*/api/v1/onboarding/PAY-1100/tasks/preview', () => HttpResponse.json({ updates: [], creates: [
+        { ref: 'task:0', subtask: false, parent: 'PAY-1100', summary: '[PAY] ITA Prepare', request: { method: 'POST', path: '/rest/api/3/issue', body: '{}' } },
+      ] })),
+      http.post('*/api/v1/onboarding/PAY-1100/tasks', async () => {
+        await new Promise<void>((r) => { finish = r; });
+        return HttpResponse.json({ updated: [], created: { 'task:0': 'PAY-1600' } });
+      }),
+    );
+    const { router } = renderApp('/onboarding/PAY-1100/tasks');
+    fireEvent.click(await screen.findByRole('button', { name: 'Review 1 Tasks' }));
+    fireEvent.click(within(await screen.findByRole('region', { name: 'Tasks to create' })).getByRole('button', { name: 'Create in Jira' }));
+    await screen.findByRole('button', { name: 'Creating in Jira…' });
+    await router.navigate({ to: '/onboarding' });
+    finish();
+    expect(await screen.findByText('Created 1 Tasks in Jira')).toBeTruthy();
+  });
+
   it('warns when the template would not recognise the Task pattern\'s name', async () => {
     onboarding({ step: 2 });
     server.use(http.get('*/api/v1/onboarding/PAY-1100/tasks', () => HttpResponse.json({ anken_prefix: 'PAY', task_rule: '{sub_phase} ({anken_prefix})', tasks: [

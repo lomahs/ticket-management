@@ -9,15 +9,20 @@ const OFF_W = 0.4;
 export interface BurndownLines { baseline: boolean; plan: boolean; actual: boolean }
 const ALL_LINES: BurndownLines = { baseline: true, plan: true, actual: true };
 
+/** What the chart counts: hours of effort (Effort) or test cases (Testing). */
+export type BurndownUnit = 'h' | 'cases';
+const num = (unit: BurndownUnit, n: number) => (unit === 'h' ? f2(n) : String(Math.round(n * 100) / 100));
+const amount = (unit: BurndownUnit, n: number) => (unit === 'h' ? f2(n) + 'h' : `${num(unit, n)} cases`);
+
 /**
  * Remaining effort per day: the plan (dashed), the actual remaining (solid; a dot when it has a single day) and the Baseline plan
  * when the anken has one (dotted), with a marker on `today`. Point k is the end of day k, drawn at the centre of its column; day 0
  * is the baseline, the day before the start. Off days have a narrower, grey column. `show` hides lines. With `onPick`, a day
  * is picked by a click and `picked` is marked.
  */
-export function BurndownChart({ b, today, todayLabel = 'Today', height = 320, empty, show = ALL_LINES, picked, onPick }: {
+export function BurndownChart({ b, today, todayLabel = 'Today', height = 320, empty, show = ALL_LINES, picked, onPick, unit = 'h' }: {
   b: Schemas['BurndownChart']; today: string; todayLabel?: string; height?: number; empty: string; show?: BurndownLines;
-  picked?: string; onPick?: (date: string) => void;
+  picked?: string; onPick?: (date: string) => void; unit?: BurndownUnit;
 }) {
   const [hov, setHov] = useState<number | null>(null);
   const days = b.days;
@@ -48,13 +53,13 @@ export function BurndownChart({ b, today, todayLabel = 'Today', height = 320, em
       <div style={{ position: 'relative', height }}>
         {[0, 1, 2, 3, 4].map((i) => (
           <span key={i} style={{ position: 'absolute', right: 0, top: i * 25 + '%', transform: 'translateY(-50%)', font: '500 11px/1 var(--font-mono)', color: 'var(--text-muted)' }}>
-            {f2((yMax * (4 - i)) / 4)}h
+            {unit === 'h' ? f2((yMax * (4 - i)) / 4) + 'h' : num(unit, (yMax * (4 - i)) / 4)}
           </span>
         ))}
       </div>
       <div
         role="img"
-        aria-label={`Burndown: ${f2(b.plan_remaining_h)}h planned and ${f2(b.actual_remaining_h)}h actually remaining of ${f2(E)}h`}
+        aria-label={`Burndown: ${amount(unit, b.plan_remaining_h)} planned and ${amount(unit, b.actual_remaining_h)} actually remaining of ${amount(unit, E)}`}
         onMouseLeave={() => setHov(null)}
         style={{ position: 'relative', height, borderLeft: '1px solid var(--border-strong)', borderBottom: '1px solid var(--border-strong)' }}
       >
@@ -84,7 +89,7 @@ export function BurndownChart({ b, today, todayLabel = 'Today', height = 320, em
           <span key={k} data-actual={days[k].date} style={{ position: 'absolute', left: mid[k] * 100 + '%', top: (1 - Math.max(0, h) / yMax) * 100 + '%', width: 7, height: 7,
             marginLeft: -3.5, marginTop: -3.5, borderRadius: '50%', background: 'var(--st-wip)', pointerEvents: 'none' }} />
         ))}
-        {hd && hov != null && <Tip d={hd} baseline={hov === 0} left={mid[hov] * 100} flip={mid[hov] > 0.6} />}
+        {hd && hov != null && <Tip d={hd} unit={unit} baseline={hov === 0} left={mid[hov] * 100} flip={mid[hov] > 0.6} />}
       </div>
       <div />
       <div style={{ position: 'relative', height: 22 }}>
@@ -98,7 +103,7 @@ export function BurndownChart({ b, today, todayLabel = 'Today', height = 320, em
   );
 }
 
-function Tip({ d, baseline, left, flip }: { d: Schemas['BurndownDay']; baseline: boolean; left: number; flip: boolean }) {
+function Tip({ d, unit, baseline, left, flip }: { d: Schemas['BurndownDay']; unit: BurndownUnit; baseline: boolean; left: number; flip: boolean }) {
   const a = d.actual_remaining_h;
   const gap = a == null ? 0 : a - d.plan_remaining_h;
   const row = { display: 'flex', justifyContent: 'space-between', gap: 12, color: 'var(--text-muted)' };
@@ -109,12 +114,12 @@ function Tip({ d, baseline, left, flip }: { d: Schemas['BurndownDay']; baseline:
       border: '1px solid var(--border-subtle)', pointerEvents: 'none', display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12, zIndex: 2,
     }}>
       <span style={{ fontWeight: 700, color: 'var(--text-heading)' }}>{WDN[D(d.date).getUTCDay()]} {dm(d.date)}{baseline ? ' · baseline' : ''}</span>
-      {d.baseline_remaining_h != null && <span style={row}>Baseline plan<b style={{ color: 'var(--text-link)' }}>{f2(d.baseline_remaining_h)}h</b></span>}
-      <span style={row}>Plan<b style={{ color: 'var(--text-heading)' }}>{f2(d.plan_remaining_h)}h</b></span>
-      <span style={row}>Actual<b style={{ color: 'var(--st-wip)' }}>{a == null ? '—' : f2(a) + 'h'}</b></span>
+      {d.baseline_remaining_h != null && <span style={row}>Baseline plan<b style={{ color: 'var(--text-link)' }}>{amount(unit, d.baseline_remaining_h)}</b></span>}
+      <span style={row}>Plan<b style={{ color: 'var(--text-heading)' }}>{amount(unit, d.plan_remaining_h)}</b></span>
+      <span style={row}>Actual<b style={{ color: 'var(--st-wip)' }}>{a == null ? '—' : amount(unit, a)}</b></span>
       {a != null && (
         <span style={{ fontSize: 11, fontWeight: 600, color: gap > 0.005 ? 'var(--hl-red-fg)' : gap < -0.005 ? 'var(--tn-res)' : 'var(--text-heading)' }}>
-          {(gap > 0 ? '+' : '') + f2(gap)}h vs plan
+          {(gap > 0 ? '+' : '') + amount(unit, gap)} vs plan
         </span>
       )}
     </div>

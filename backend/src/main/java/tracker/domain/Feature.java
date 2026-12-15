@@ -1,7 +1,7 @@
 package tracker.domain;
 
 public enum Feature {
-    MY_WORK("my_work"), OVERVIEW("overview"), MATRIX("matrix"), TICKET("ticket"), PLANNING("planning"), EFFORT("effort"), QA("qa"), CALENDAR("calendar"), MEMBERS("members");
+    MY_WORK("my_work"), OVERVIEW("overview"), MATRIX("matrix"), TICKET("ticket"), PLANNING("planning"), EFFORT("effort"), TESTING("testing"), QA("qa"), CALENDAR("calendar"), MEMBERS("members"), DEVICES("devices");
 
     private final String value;
 

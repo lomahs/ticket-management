@@ -259,6 +259,13 @@ class AnkenScopeApiTest extends ApiTestSupport {
         return Stream.of(
                 Arguments.of("/api/v1/anken", List.of("/api/v1/anken?" + other), "/api/v1/anken"),
                 Arguments.of("/api/v1/anken/{epic}", List.of("/api/v1/anken/PAY-1300"), "/api/v1/anken/PAY-1100"),
+                Arguments.of("/api/v1/testing/{epic}/source", List.of("/api/v1/testing/PAY-1300/source"), "/api/v1/testing/PAY-1100/source"),
+                Arguments.of("/api/v1/testing/{epic}/functions", List.of("/api/v1/testing/PAY-1300/functions"), "/api/v1/testing/PAY-1100/functions"),
+                Arguments.of("/api/v1/testing/{epic}/summary", List.of("/api/v1/testing/PAY-1300/summary"), "/api/v1/testing/PAY-1100/summary"),
+                Arguments.of("/api/v1/testing/{epic}/daily", List.of("/api/v1/testing/PAY-1300/daily"), "/api/v1/testing/PAY-1100/daily"),
+                Arguments.of("/api/v1/testing/{epic}/burndown", List.of("/api/v1/testing/PAY-1300/burndown"), "/api/v1/testing/PAY-1100/burndown"),
+                Arguments.of("/api/v1/testing/{epic}/cases", List.of("/api/v1/testing/PAY-1300/cases"), "/api/v1/testing/PAY-1100/cases"),
+                Arguments.of("/api/v1/testing/config", List.of("/api/v1/testing/config"), "/api/v1/testing/config"),
                 Arguments.of("/api/v1/anken/{epic}/matrix", List.of("/api/v1/anken/PAY-1300/matrix"), "/api/v1/anken/PAY-1100/matrix"),
                 Arguments.of("/api/v1/daily", List.of("/api/v1/daily?" + other), "/api/v1/daily?anken=PAY-1100"),
                 Arguments.of("/api/v1/ticket-check", List.of("/api/v1/ticket-check?" + other), "/api/v1/ticket-check"),
@@ -335,6 +342,7 @@ class AnkenScopeApiTest extends ApiTestSupport {
                     || api == AnkenMembersApi.class // needs the members feature: see ApiAnkenMembersTest
                     || api == AllocationApi.class // needs the members feature: see ApiAllocationTest
                     || api == OnboardingApi.class // admins only: see ApiWritesTest.onboardingIsForAdmins
+                    || api == DevicesApi.class // the Devices area is team-wide; its anken options: ApiDevicesTest
                     || !e.getKey().getMethodsCondition().getMethods().contains(RequestMethod.GET)) {
                 continue;
             }

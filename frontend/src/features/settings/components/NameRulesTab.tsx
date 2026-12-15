@@ -4,11 +4,10 @@ import { errorMessage } from '../../../shared/api/errors';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, TextField } from '../../../shared/ds';
 import { STEPS } from '../../../shared/format/labels';
-import { useToast } from '../../../shared/state/toast';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { namePreviewQuery, nameRulesQuery, taskNamePreviewQuery, useSaveNameRules } from '../api';
 import { AnkenPicker, useSettingsTarget } from './AnkenPicker';
-import { ErrText, Section, useDebounced } from './common';
+import { ErrText, SaveButton, Section, useDebounced, useDone } from './common';
 
 const TOKENS: [string, string][] = [['anken_name', 'Anken name'], ['anken_prefix', 'Anken prefix'], ['os_task', 'OS task'], ['sub_phase_prefix', 'Sub-phase prefix'], ['function', 'Function name'], ['step', 'Step']];
 const DEFAULT_RULE = '[{anken_prefix}][{os_task}][{sub_phase_prefix}]_{function}_{step?}';
@@ -52,13 +51,13 @@ export function NameRulesTab() {
   return (
     <>
       <AnkenPicker anken={anken} untracked={t.untracked} onCopied={() => setRev((r) => r + 1)} />
-      {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : <NameRulesForm key={`${anken ?? ''}:${rev}`} anken={anken} v={q.data} />}
+      {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : <NameRulesForm key={`${anken ?? ''}:${rev}:${JSON.stringify(q.data)}`} anken={anken} v={q.data} />}
     </>
   );
 }
 
 function NameRulesForm({ v, anken }: { v: Schemas['NameRulesView']; anken: string | null }) {
-  const toast = useToast();
+  const done = useDone();
   const save = useSaveNameRules(anken);
   const [rule, setRule] = useState(v.rule);
   const [aliases, setAliases] = useState<Record<string, string>>(v.aliases);
@@ -129,9 +128,8 @@ function NameRulesForm({ v, anken }: { v: Schemas['NameRulesView']; anken: strin
           ))}
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <Button disabled={save.isPending || !!p?.error || !!tp?.error} onClick={() => save.mutate({ rule, aliases, task_rule: taskRule }, {
-            onSuccess: () => toast('Name rules saved'), onError: (e) => toast(errorMessage(e), true),
-          })}>Save</Button>
+          <SaveButton pending={save.isPending} disabled={!!p?.error || !!tp?.error}
+            onClick={() => void done(save.mutateAsync({ rule, aliases, task_rule: taskRule }), 'Name rules saved')} />
         </div>
       </Section>
     </>

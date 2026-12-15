@@ -8,7 +8,7 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => { server.resetHandlers(); cleanup(); localStorage.clear(); });
 afterAll(() => server.close());
 
-const TAB_LABELS = ['Overview', 'Daily', 'Function matrix', 'Tickets', 'Ticket check', 'Planning', 'Effort'];
+const TAB_LABELS = ['Overview', 'Daily', 'Function matrix', 'Tickets', 'Ticket check', 'Planning', 'Effort', 'Testing'];
 const request = (id: number) => ({
   id, email: `p${id}@acme.vn`, name: `P${id}`, note: '', requested_at: '2026-10-06T08:00:00Z', status: 'pending',
   decided_by: null, decided_at: null, member_id: null,
