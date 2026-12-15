@@ -11,9 +11,21 @@ public interface SyncRunRepository {
                    @Nullable String error) {
     }
 
-    int start(boolean full, Instant at);
+    default int start(boolean full, Instant at) {
+        return start(full, true, at);
+    }
+
+    int start(boolean full, boolean global, Instant at);
+
+    void interruptRunning(Instant at);
+
+    Optional<SyncRun> findLatestGlobal();
+
+    Optional<SyncRun> findLatestFullOk();
 
     void finish(int runId, Instant at, String status, int issues, @Nullable String error);
+
+    Optional<SyncRun> findById(int id);
 
     Optional<SyncRun> findLatest();
 

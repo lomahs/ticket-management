@@ -16,5 +16,7 @@ public interface IssueRepository {
 
     void save(Issue issue);
 
+    void updateClassification(Issue issue);
+
     void deleteAll(Collection<String> keys);
 }

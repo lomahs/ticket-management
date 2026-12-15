@@ -129,6 +129,16 @@ class JdbcIssueRepository implements IssueRepository {
     }
 
     @Override
+    public void updateClassification(Issue i) {
+        jdbc.sql("""
+                UPDATE issues SET epic_key = :epic, phase = :phase, function_id = :id, function_name = :name, step = :step
+                WHERE "key" = :key
+                """).param("epic", i.epicKey()).param("phase", i.phase()).param("id", i.functionId())
+                .param("name", i.functionName()).param("step", i.step() == null ? null : i.step().value())
+                .param("key", i.key()).update();
+    }
+
+    @Override
     public void deleteAll(Collection<String> keys) {
         for (List<String> chunk : chunks(List.copyOf(keys))) { // worklogs and events go with them (ON DELETE CASCADE)
             jdbc.sql("DELETE FROM issues WHERE \"key\" IN (:keys)").param("keys", chunk).update();

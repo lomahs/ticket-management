@@ -67,10 +67,12 @@ describe('onboarding', () => {
   });
 
   it('looks an epic up and tracks it', async () => {
+    let finish!: () => void;
+    const importing = new Promise<void>((resolve) => { finish = resolve; });
     let started: unknown = null;
     server.use(
       http.get('*/api/v1/onboarding/lookup', ({ request }) => HttpResponse.json({ key: new URL(request.url).searchParams.get('key'), title: 'Refund automation', project: 'PAY', tracked: false, onboarding: false })),
-      http.post('*/api/v1/onboarding', async ({ request }) => { started = await request.json(); return HttpResponse.json({ ...ONB, epic_key: 'PAY-1500', step: 2 }); }),
+      http.post('*/api/v1/onboarding', async ({ request }) => { started = await request.json(); await importing; return HttpResponse.json({ ...ONB, epic_key: 'PAY-1500', step: 2 }); }),
       http.get('*/api/v1/onboarding/PAY-1500', () => HttpResponse.json({ ...ONB, epic_key: 'PAY-1500', step: 2 })),
       http.get('*/api/v1/onboarding/PAY-1500/tasks', () => HttpResponse.json({ anken_prefix: '', task_rule: '[{anken_prefix}][{os_task}] {sub_phase}', tasks: [] })),
       http.get('*/api/v1/onboarding/PAY-1500/members', () => HttpResponse.json(PEOPLE)),
@@ -82,6 +84,8 @@ describe('onboarding', () => {
     expect(screen.getByText('Not yet')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Track & continue' }));
     await waitFor(() => expect(started).toEqual({ key: 'PAY-1500' }));
+    expect(await screen.findByText('Importing PAY-1500 from Jira… This can take a minute.')).toBeTruthy();
+    finish();
     await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/PAY-1500/tasks'));
   });
 
@@ -157,11 +161,13 @@ describe('onboarding', () => {
   });
 
   it('links the epic of an anken planned without it, then opens Setting Phase under the epic', async () => {
+    let finish!: () => void;
+    const importing = new Promise<void>((resolve) => { finish = resolve; });
     let linked: unknown = null;
     server.use(
       http.get('*/api/v1/onboarding/draft-1', () => HttpResponse.json(DRAFT)),
       http.get('*/api/v1/onboarding/lookup', ({ request }) => HttpResponse.json({ key: new URL(request.url).searchParams.get('key'), title: 'Refund automation', project: 'PAY', tracked: false, onboarding: false })),
-      http.post('*/api/v1/onboarding/draft-1/link', async ({ request }) => { linked = await request.json(); return HttpResponse.json({ ...DRAFT, epic_key: 'PAY-1500', draft: false }); }),
+      http.post('*/api/v1/onboarding/draft-1/link', async ({ request }) => { linked = await request.json(); await importing; return HttpResponse.json({ ...DRAFT, epic_key: 'PAY-1500', draft: false }); }),
       http.get('*/api/v1/onboarding/PAY-1500', () => HttpResponse.json({ ...DRAFT, epic_key: 'PAY-1500', draft: false })),
       http.get('*/api/v1/onboarding/PAY-1500/tasks', () => HttpResponse.json({ anken_prefix: '', task_rule: '[{anken_prefix}][{os_task}] {sub_phase}', tasks: [] })),
       http.get('*/api/v1/onboarding/PAY-1500/members', () => HttpResponse.json(PEOPLE)),
@@ -172,6 +178,12 @@ describe('onboarding', () => {
     fireEvent.click(within(link).getByRole('button', { name: 'Look up in Jira' }));
     fireEvent.click(await within(link).findByRole('button', { name: 'Link PAY-1500' }));
     await waitFor(() => expect(linked).toEqual({ key: 'PAY-1500' }));
+    const notice = await screen.findByText('Importing PAY-1500 from Jira… This can take a minute.');
+    expect(notice.classList.contains('muted')).toBe(true);
+    expect(notice.style.fontSize).toBe('12px');
+    expect(notice.parentElement?.style.gap).toBe('12px');
+    expect(notice.parentElement?.style.alignItems).toBe('center');
+    finish();
     await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding/PAY-1500/tasks'));
   });
 

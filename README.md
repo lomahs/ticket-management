@@ -70,12 +70,15 @@ Other settings (environment variables): `SPRING_DATASOURCE_URL` (JDBC URL), `TRA
    copied into every new epic you add (re-adding an epic you removed restores its earlier settings; use **Copy from…**
    Default to reset it), and at start-up into every tracked epic that has no settings yet (so an upgrade
    starts each anken from the current settings). **Copy from…** copies the phases & tasks and the name rules of the
-   Default or of another anken into the selected one. Saving or copying runs a full sync; an invalid save changes
-   nothing.
+   Default or of another anken into the selected one. Saving or copying reclassifies cached Tasks and sub-tasks immediately.
+   Invalid saves leave the current settings intact.
 6. Status mapping (after the first sync): which Jira statuses count as NYS / WIP / Resolved / Closed.
 7. Members appear as they are seen on issues; give them a role (BA / BAL / JM) and country.
 
-The API syncs on the chosen interval and from the Sync button; screens read only the local database.
+The API syncs on the chosen interval and from the Sync button. Adding an epic validates its key and imports just
+that epic in the background. Removing it clears its cached Jira data. Changing field IDs or status mappings starts
+a background full sync. The top bar shows progress and screens refresh when the sync finishes. An idle browser
+picks up syncs started elsewhere on its next metadata refresh.
 
 The Jira token is stored encrypted and never returned by the API.
 
@@ -153,7 +156,7 @@ work is over capacity. The demo seeds allocations from 2026-09-01 (`an` 5h PAY-1
 with most of their open sub-tasks).
 
 **Onboarding a new anken** (Onboarding, admins only) takes an anken from its epic to its master schedule in five steps, each
-saved so the PIM can stop and resume: 1 look the epic up in Jira and track it; 2 Setting Phase: create the missing template
+saved so the PIM can stop and resume: 1 look the epic up in Jira and wait for its initial import; 2 Setting Phase: create the missing template
 Tasks, named by the Task pattern with the anken prefix (a name its template would not recognise is flagged); 3 the estimation,
 each row under a Task of the epic that matches the Task pattern (its phase and subphase are the Task's; the import file has
 the columns Task (a Jira key), Function, Steps, Effort (h)); 4 the members and their

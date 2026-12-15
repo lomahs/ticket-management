@@ -88,6 +88,13 @@ public final class JiraCloudReader implements JiraReader {
     private record Client(String base, Map<String, String> headers, JiraConfig cfg) {
     }
 
+    @Override
+    public JiraCloudReader withFields(List<String> fields) {
+        JiraConfig cfg = config.get();
+        JiraConfig fixed = new JiraConfig(cfg.url(), cfg.email(), cfg.token(), fields);
+        return new JiraCloudReader(() -> fixed, sleep, transport);
+    }
+
     private Client client() {
         JiraConfig cfg = config.get();
         if (cfg.url() == null || cfg.url().isEmpty()) {

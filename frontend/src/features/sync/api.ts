@@ -18,6 +18,6 @@ export function useSyncNow(on: { done?: (r: SyncResult) => void; failed?: (e: un
     mutationFn: runSync,
     onSuccess: on.done,
     onError: on.failed,
-    onSettled: () => qc.invalidateQueries(),
+    onSettled: () => { void qc.invalidateQueries({ queryKey: ['meta'] }); },
   });
 }

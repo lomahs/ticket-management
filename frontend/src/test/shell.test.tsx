@@ -63,6 +63,50 @@ describe('app shell', () => {
     expect(within(screen.getByRole('menu', { name: 'Account' })).queryByRole('button', { name: 'Sync Jira' })).toBeNull();
   });
 
+  it('polls a server sync and refreshes screens once when it finishes', async () => {
+    let reads = 0;
+    let work = 0;
+    server.use(
+      http.get('*/api/v1/meta', () => HttpResponse.json(++reads === 1
+        ? { ...fixtures.meta, sync: { ...fixtures.meta.sync, status: 'running', finished_at: null } }
+        : fixtures.meta)),
+      http.get('*/api/v1/my-work', () => { work++; return HttpResponse.json(fixtures.myWork); }),
+    );
+    renderApp('/my-work?member=binh');
+    const sync = await screen.findByRole('button', { name: 'Sync Jira' }) as HTMLButtonElement;
+    await waitFor(() => expect(sync.textContent).toContain('Syncing…'));
+    expect(sync.disabled).toBe(true);
+    await waitFor(() => expect(work).toBe(2), { timeout: 4500 });
+    expect(sync.disabled).toBe(false);
+    await waitFor(() => expect(reads).toBe(3));
+  });
+
+  it('a Save reports success while a refetch is blocked and immediately checks meta', async () => {
+    let saved = false;
+    let unblock!: () => void;
+    const gate = new Promise<void>((resolve) => { unblock = resolve; });
+    server.use(
+      http.get('*/api/v1/settings/status-mapping', async () => {
+        if (saved) await gate;
+        return HttpResponse.json([{ name: 'Open', category: 'new', mapped: null, effective: 'N' }]);
+      }),
+      http.put('*/api/v1/settings/status-mapping', () => { saved = true; return HttpResponse.json([]); }),
+      http.get('*/api/v1/meta', () => HttpResponse.json(saved
+        ? { ...fixtures.meta, sync: { ...fixtures.meta.sync, status: 'running', finished_at: null } }
+        : fixtures.meta)),
+    );
+    renderApp('/settings/status-mapping');
+    const button = await screen.findByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    try {
+      fireEvent.click(button);
+      expect(await screen.findByText('Status mapping saved')).toBeTruthy();
+      expect(button.disabled).toBe(false);
+      expect(await screen.findByText('Syncing…')).toBeTruthy();
+    } finally {
+      unblock();
+    }
+  });
+
   it('marks a failed sync on the sync button', async () => {
     server.use(http.get('*/api/v1/meta', () => HttpResponse.json({ ...fixtures.meta, sync: { ...fixtures.meta.sync, status: 'failed', error: 'boom' } })));
     renderApp('/my-work?member=binh');

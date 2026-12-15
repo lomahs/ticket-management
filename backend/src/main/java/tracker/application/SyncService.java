@@ -28,12 +28,14 @@ import tracker.application.dto.UserSnapshot;
 import tracker.application.dto.WorklogSnapshot;
 import tracker.application.ports.AnkenRepository;
 import tracker.application.ports.IssueRepository;
+import tracker.application.ports.JiraError;
 import tracker.application.ports.JiraReader;
 import tracker.application.ports.MemberRepository;
 import tracker.application.ports.SettingsRepository;
 import tracker.application.ports.SyncRunRepository.SyncRun;
 import tracker.application.ports.SyncRunRepository;
 import tracker.application.settings.TrackerSettings;
+import tracker.application.settings.TrackerSettings.FieldMapping;
 import tracker.domain.Anken;
 import tracker.domain.EventField;
 import tracker.domain.Issue;
@@ -41,10 +43,8 @@ import tracker.domain.IssueEvent;
 import tracker.domain.IssueKind;
 import tracker.domain.Member;
 import tracker.domain.MemberIds;
-import tracker.domain.Naming;
 import tracker.domain.Permission;
 import tracker.domain.Status;
-import tracker.domain.StepKind;
 import tracker.domain.Text;
 import tracker.domain.Worklog;
 
@@ -71,11 +71,32 @@ public class SyncService {
     public record SyncResult(int runId, String status, int issues, @Nullable String error) {
     }
 
-    private record Fetched(List<EpicSnapshot> epics, List<IssueSnapshot> issues) {
+    private record Snapshot(IssueSnapshot issue, FieldMapping fields) {
+        static Snapshot newer(Snapshot old, Snapshot refreshed) {
+            String a = old.issue.updated();
+            String b = refreshed.issue.updated();
+            return Text.hasText(a) && Text.hasText(b) && Instant.parse(a).isAfter(Instant.parse(b)) ? old : refreshed;
+        }
+    }
+
+    private record Fetched(List<EpicSnapshot> epics, List<Snapshot> issues) {
     }
 
     /** One sync at a time (scheduler, Sync button, settings changes). */
     private final ReentrantLock running = new ReentrantLock();
+    private final ReentrantLock refreshReads = new ReentrantLock();
+    private final ReentrantLock refreshing = new ReentrantLock();
+
+    /** Each read observes overlapping commits until it applies. Guarded by refreshing. */
+    private static final class FetchWindow {
+        final Map<String, Snapshot> refreshed = new LinkedHashMap<>();
+        final Set<String> removed = new HashSet<>();
+        final Map<String, EpicSnapshot> imported = new HashMap<>();
+        final Set<String> complete = new HashSet<>();
+    }
+
+    private final Set<FetchWindow> windows = new HashSet<>();
+    private final ReentrantLock onboarding = new ReentrantLock();
     private final JiraReader reader;
     private final SettingsRepository settings;
     private final MemberRepository members;
@@ -99,22 +120,27 @@ public class SyncService {
 
     /** Syncs all issues of the tracked epics ({@code full}) or those changed since the last good sync. */
     public SyncResult run(boolean full) {
+        return run(true, full, Set.of());
+    }
+
+    SyncResult run(boolean global, boolean full, Set<String> selected) {
         requireNoTransaction();
         running.lock();
         try {
             Optional<SyncRun> lastOk = runs.findLatestOk();
-            int runId = runs.start(full, Instant.now(clock));
+            int runId = runs.start(full, global, Instant.now(clock));
             try {
                 Instant since = full ? null : lastOk.map(r -> r.startedAt().minus(INCREMENTAL_MARGIN)).orElse(null);
-                List<String> epics = List.copyOf(settings.load().jira.epics);
-                Fetched fetched = fetch(epics, since);
-                int n = tx.execute(status -> apply(epics, fetched, full));
+                int n = importIssues(since, global, full, selected);
                 runs.finish(runId, Instant.now(clock), "ok", n, null);
                 return new SyncResult(runId, "ok", n, null);
-            } catch (RuntimeException e) { // recorded on the run; the stored data stays as it was
+            } catch (RuntimeException | Error e) { // also close the running row before propagating an Error
                 String error = e.getClass().getSimpleName() + ": " + e.getMessage();
                 log.warn("sync {} failed: {}", runId, error);
                 runs.finish(runId, Instant.now(clock), "failed", 0, error);
+                if (e instanceof Error errorCause) {
+                    throw errorCause;
+                }
                 return new SyncResult(runId, "failed", 0, error);
             }
         } finally {
@@ -122,23 +148,152 @@ public class SyncService {
         }
     }
 
+    private int importIssues(@Nullable Instant since, boolean global, boolean full, Set<String> selected) {
+        FetchWindow window = new FetchWindow();
+        TrackerSettings start = begin(window);
+        try {
+            List<String> epics = start.jira.epics.stream().filter(k -> global || selected.contains(k)).toList();
+            List<String> complete = epics.stream().filter(k -> full || selected.contains(k)).toList();
+            List<String> partial = epics.stream().filter(k -> !complete.contains(k)).toList();
+            Fetched fetched = fetch(complete, null, start.fieldMapping);
+            Fetched incremental = fetch(partial, since, start.fieldMapping);
+            refreshing.lock();
+            try {
+                FetchWindow committed = new FetchWindow();
+                tx.executeWithoutResult(status -> {
+                    TrackerSettings s = settings.load();
+                    apply(s, complete, fetched, true, window, committed);
+                    apply(s, partial, incremental, false, window, committed);
+                    if (start.syncRevision == s.syncRevision) {
+                        s.pendingEpics.removeAll(complete.stream().filter(k -> !window.removed.contains(k)).toList());
+                        if (global && full) {
+                            s.pendingFull = false;
+                        }
+                    }
+                    settings.save(s);
+                });
+                publish(window, committed);
+                return committed.refreshed.size();
+            } finally {
+                refreshing.unlock();
+            }
+        } finally {
+            end(window);
+        }
+    }
+
+    private TrackerSettings begin(FetchWindow window) {
+        refreshing.lock();
+        try {
+            TrackerSettings start = settings.load();
+            windows.add(window);
+            return start;
+        } finally {
+            refreshing.unlock();
+        }
+    }
+
+    /** Only publish successful commits. Incremental reads contribute rows but never declare a whole epic complete. */
+    private void publish(FetchWindow source, FetchWindow committed) {
+        for (FetchWindow other : windows) {
+            if (other != source) {
+                other.imported.putAll(committed.imported);
+                other.complete.addAll(committed.complete);
+                committed.refreshed.forEach((key, item) -> other.refreshed.merge(key, item, Snapshot::newer));
+            }
+        }
+    }
+
+    private void end(FetchWindow window) {
+        localChange(() -> windows.remove(window));
+    }
+
+    /** Called under the local change lock. A subsequent re-add needs its own initial read. */
+    public void removed(String key) {
+        windows.forEach(w -> w.removed.add(key));
+    }
+
+    /** Onboarding waits for this epic alone. Keep ticket refreshes free during the Jira search. */
+    public void importEpic(String key) {
+        requireNoTransaction();
+        onboarding.lock();
+        FetchWindow window = new FetchWindow();
+        try {
+            TrackerSettings start = begin(window);
+            if (!start.pendingEpics.contains(key)) {
+                return;
+            }
+            List<String> scope = List.of(key);
+            Fetched fetched = fetch(scope, null, start.fieldMapping);
+            refreshing.lock();
+            try {
+                FetchWindow committed = new FetchWindow();
+                tx.executeWithoutResult(status -> {
+                    TrackerSettings s = settings.load();
+                    if (!s.jira.epics.contains(key) || window.removed.contains(key)) {
+                        throw new JiraError(key + " is no longer tracked");
+                    }
+                    apply(s, scope, fetched, true, window, committed);
+                    s.pendingEpics.remove(key);
+                    settings.save(s);
+                });
+                publish(window, committed);
+            } finally {
+                refreshing.unlock();
+            }
+        } finally {
+            end(window);
+            onboarding.unlock();
+        }
+    }
+
+    private JiraReader readerFor(FieldMapping fm) {
+        return reader.withFields(java.util.stream.Stream.of(fm.plannedStart, fm.plannedEnd, fm.effort, fm.remaining)
+                .filter(Text::hasText).distinct().toList());
+    }
+
     /** Re-reads specific issues after writing them to Jira; keys Jira no longer has are skipped. */
     public void refresh(List<String> keys) {
         requireNoTransaction();
-        running.lock();
+        refreshReads.lock();
+        FetchWindow window = new FetchWindow();
         try {
-            List<IssueSnapshot> snaps = keys.stream().map(reader::findIssue).flatMap(Optional::stream).toList();
-            tx.executeWithoutResult(status -> {
-                TrackerSettings s = settings.load();
-                Mapper mapper = new Mapper(s, s.jira.epics);
-                for (IssueSnapshot snap : snaps) {
-                    Issue parent = snap.parentKey() != null && !mapper.epics.contains(snap.parentKey())
-                            ? issues.findByKey(snap.parentKey()).orElse(null) : null;
-                    issues.save(mapper.issue(snap, parent));
+            FieldMapping fields = begin(window).fieldMapping;
+            JiraReader source = readerFor(fields);
+            List<Snapshot> snaps = keys.stream().map(source::findIssue).flatMap(Optional::stream)
+                    .map(i -> new Snapshot(i, fields)).toList();
+            refreshing.lock();
+            try {
+                // A bulk or onboarding import could have committed while these keys were being read.
+                FetchWindow committed = new FetchWindow();
+                for (Snapshot snap : snaps) {
+                    String key = snap.issue.key();
+                    Snapshot concurrent = window.refreshed.get(key);
+                    committed.refreshed.put(key, concurrent == null ? snap : Snapshot.newer(concurrent, snap));
                 }
-            });
+                tx.executeWithoutResult(status -> {
+                    TrackerSettings s = settings.load();
+                    List<String> epics = s.jira.epics.stream().filter(k -> !window.removed.contains(k)).toList();
+                    Set<String> saved = saveIssues(s, epics, new ArrayList<>(committed.refreshed.values()), null);
+                    committed.refreshed.keySet().retainAll(saved);
+                });
+                publish(window, committed);
+            } finally {
+                refreshing.unlock();
+            }
         } finally {
-            running.unlock();
+            end(window);
+            refreshReads.unlock();
+        }
+    }
+
+    /** Serialize a local settings transaction with final application of Jira reads. */
+    public void localChange(Runnable change) {
+        refreshing.lock();
+        try {
+            change.run();
+        } finally {
+            refreshing.unlock();
         }
     }
 
@@ -149,46 +304,123 @@ public class SyncService {
         }
     }
 
-    private Fetched fetch(List<String> epics, @Nullable Instant since) {
+    private Fetched fetch(List<String> epics, @Nullable Instant since, FieldMapping fields) {
         if (epics.isEmpty()) {
             return new Fetched(List.of(), List.of());
         }
+        JiraReader reader = readerFor(fields);
         List<EpicSnapshot> found = epics.stream().map(reader::findEpic).flatMap(Optional::stream).toList();
-        return new Fetched(found, reader.search(epics, since));
+        return new Fetched(found, reader.search(epics, since).stream().map(i -> new Snapshot(i, fields)).toList());
     }
 
-    private int apply(List<String> epics, Fetched fetched, boolean full) {
+    private void apply(TrackerSettings s, List<String> requested, Fetched fetched, boolean full,
+                       FetchWindow window, FetchWindow committed) {
+        List<String> epics = requested.stream().filter(s.jira.epics::contains).filter(k -> !window.removed.contains(k)).toList();
         if (epics.isEmpty()) {
-            return 0;
+            return;
         }
-        TrackerSettings s = settings.load();
-        fetched.epics().forEach(e -> anken.save(new Anken(e.key(), e.project(), e.summary(), e.dueDate(),
-                e.statusName() == null && e.statusCategory() == null ? null : status(s, e.statusName(), e.statusCategory()).value())));
-        anken.deleteAllExcept(epics);
-        List<IssueSnapshot> snaps = fetched.issues();
-        if (full && snaps.isEmpty() && !issues.findByEpics(epics).isEmpty()) {
+        if (full) {
+            committed.complete.addAll(epics);
+        }
+        for (String key : epics) {
+            EpicSnapshot e = window.imported.get(key);
+            if (e == null) {
+                e = fetched.epics.stream().filter(item -> item.key().equals(key)).findFirst().orElse(null);
+            }
+            if (e == null) {
+                continue; // Missing metadata does not invalidate the issue search.
+            }
+            committed.imported.put(key, e);
+            anken.save(new Anken(e.key(), e.project(), e.summary(), e.dueDate(), e.statusName() == null && e.statusCategory() == null
+                    ? null : status(s, e.statusName(), e.statusCategory()).value()));
+        }
+        List<Issue> stored = issues.findByEpics(epics);
+        Map<String, String> parentEpics = new HashMap<>();
+        stored.stream().filter(i -> i.kind() == IssueKind.PARENT).forEach(i -> parentEpics.put(i.key(), i.epicKey()));
+        for (Snapshot item : fetched.issues) {
+            if (epics.contains(item.issue.parentKey())) {
+                parentEpics.put(item.issue.key(), item.issue.parentKey());
+            }
+        }
+        Map<String, Snapshot> merged = new LinkedHashMap<>();
+        for (Snapshot item : fetched.issues) {
+            String parent = item.issue.parentKey();
+            String epic = epics.contains(parent) ? parent : parentEpics.get(parent);
+            if (epic != null && (!window.complete.contains(epic) || window.refreshed.containsKey(item.issue.key()))) {
+                merged.put(item.issue.key(), item);
+            }
+        }
+        // Only the original search can authorize deletion. A concurrent write cannot turn an empty search into a good one.
+        if (full && merged.isEmpty() && stored.stream().anyMatch(i -> !window.complete.contains(i.epicKey()))) {
             throw new EmptySyncException("Jira returned no issues for the tracked epics; kept the existing data "
                     + "(check the service account's access)");
         }
-        snaps.forEach(snap -> s.statusMapping.seen.put(snap.statusName(), snap.statusCategory()));
+        for (Snapshot item : window.refreshed.values()) {
+            if (epics.contains(item.issue.parentKey())) {
+                parentEpics.put(item.issue.key(), item.issue.parentKey());
+            }
+        }
+        for (Snapshot item : window.refreshed.values()) {
+            String parent = item.issue.parentKey();
+            if (epics.contains(parent) || parentEpics.containsKey(parent)) {
+                merged.merge(item.issue.key(), item, Snapshot::newer);
+            }
+        }
+        Set<String> saved = saveIssues(s, epics, new ArrayList<>(merged.values()), stored);
+        merged.keySet().retainAll(saved);
+        if (full) {
+            issues.deleteAll(stored.stream().map(Issue::key).filter(k -> !merged.containsKey(k)).toList());
+        }
+        committed.refreshed.putAll(merged);
+    }
+
+    private Set<String> saveIssues(TrackerSettings s, List<String> epics, List<Snapshot> snaps, @Nullable List<Issue> stored) {
+        if (snaps.isEmpty()) {
+            return Set.of();
+        }
+        snaps.forEach(i -> s.statusMapping.seen.put(i.issue.statusName(), i.issue.statusCategory()));
         Mapper mapper = new Mapper(s, epics);
-        Map<String, Issue> parents = new LinkedHashMap<>();
-        issues.findByEpics(epics).stream().filter(i -> i.kind() == IssueKind.PARENT).forEach(i -> parents.put(i.key(), i));
-        List<IssueSnapshot> ordered = new ArrayList<>(snaps); // parents first, so sub-tasks find their phase
-        ordered.sort(Comparator.comparing((IssueSnapshot snap) -> !mapper.isPhaseParent(snap)));
-        for (IssueSnapshot snap : ordered) {
-            Issue i = mapper.issue(snap, snap.parentKey() == null ? null : parents.get(snap.parentKey()));
+        List<Snapshot> ordered = new ArrayList<>(snaps);
+        ordered.sort(Comparator.comparing(i -> !mapper.isPhaseParent(i.issue)));
+        Map<String, Issue> parents = new HashMap<>();
+        if (stored != null) {
+            stored.stream().filter(i -> i.kind() == IssueKind.PARENT).forEach(i -> parents.put(i.key(), i));
+        }
+        Set<String> changed = new HashSet<>();
+        Set<String> saved = new HashSet<>();
+        for (Snapshot item : ordered) {
+            IssueSnapshot snap = item.issue;
+            Issue parent = mapper.isPhaseParent(snap) || snap.parentKey() == null ? null :
+                    parents.computeIfAbsent(snap.parentKey(), key -> issues.findByKey(key).orElse(null));
+            if (!mapper.isPhaseParent(snap) && (parent == null || parent.kind() != IssueKind.PARENT
+                    || !mapper.epics.contains(parent.epicKey()))) {
+                continue;
+            }
+            Issue i = mapper.issue(snap, parent, item.fields);
             if (i.kind() == IssueKind.PARENT) {
+                Issue old = stored == null ? issues.findByKey(i.key()).orElse(null) : parents.get(i.key());
                 parents.put(i.key(), i);
+                if (old != null && (!old.summary().equals(i.summary()) || !old.phase().equals(i.phase())
+                        || !old.epicKey().equals(i.epicKey()))) {
+                    changed.add(i.key());
+                }
             }
             issues.save(i);
+            saved.add(i.key());
         }
-        if (full) {
-            Set<String> seen = new HashSet<>(snaps.stream().map(IssueSnapshot::key).toList());
-            issues.deleteAll(issues.findAll().stream().map(Issue::key).filter(k -> !seen.contains(k)).toList());
+        if (!changed.isEmpty()) {
+            List<Issue> children = stored != null ? stored : issues.findByEpics(
+                    changed.stream().map(k -> parents.get(k).epicKey()).distinct().toList());
+            for (Issue child : children) {
+                if (!saved.contains(child.key()) && changed.contains(child.parentKey())) {
+                    Issue updated = mapper.classification.derive(child, parents.get(child.parentKey()));
+                    if (!updated.equals(child)) {
+                        issues.updateClassification(updated);
+                    }
+                }
+            }
         }
-        settings.save(s);
-        return snaps.size();
+        return saved;
     }
 
     /** Effective status of a Jira status: the admin's mapping, else its category. */
@@ -206,12 +438,13 @@ public class SyncService {
     private final class Mapper {
         final TrackerSettings s;
         final Set<String> epics;
-        final Map<String, Naming.CompiledRule> rules = new HashMap<>();
+        final IssueClassification classification;
         final Map<String, Member> byAccount = new HashMap<>();
         final Set<String> ids = new HashSet<>();
 
         Mapper(TrackerSettings settings, List<String> epics) {
             this.s = settings;
+            classification = new IssueClassification(s);
             this.epics = new HashSet<>(epics);
             for (Member m : members.findAll()) {
                 if (Text.hasText(m.jiraAccountId())) {
@@ -219,15 +452,6 @@ public class SyncService {
                 }
                 ids.add(m.id());
             }
-        }
-
-        /** The rule of one epic, compiled on first use; the default when the epic is unknown. */
-        Naming.CompiledRule ruleOf(@Nullable String epic) {
-            String key = epic == null ? "" : epic;
-            return rules.computeIfAbsent(key, k -> {
-                TrackerSettings.NameRules nr = s.nameRulesOf(epic);
-                return Naming.compileRule(nr.rule, nr.aliases);
-            });
         }
 
         boolean isPhaseParent(IssueSnapshot snap) {
@@ -274,30 +498,11 @@ public class SyncService {
             return Text.hasText(raw) ? String.valueOf(JiraValues.hours(Double.parseDouble(raw.strip()), fieldId)) : null;
         }
 
-        Issue issue(IssueSnapshot snap, @Nullable Issue parent) {
+        Issue issue(IssueSnapshot snap, @Nullable Issue parent, FieldMapping fm) {
             boolean isParent = isPhaseParent(snap);
-            String epic = isParent ? snap.parentKey() : (parent != null ? parent.epicKey() : null);
-            String functionId = null;
-            String functionName = null;
-            StepKind step = null;
-            // A function step has a step under a workflow Task; a single ticket (no function id, a name) matches the rule
-            // without one, or sits under a Task whose template turns the workflow off. A Summary matching nothing is neither.
-            if (!isParent) {
-                boolean workflow = parent == null || s.structureOf(epic).hasWorkflow(parent.summary());
-                Naming.Parsed p = Naming.parseSummary(ruleOf(epic), snap.summary());
-                String key = p != null ? Naming.functionKey(p) : null;
-                if (workflow && key != null && p.step() != null) {
-                    functionId = key;
-                    functionName = p.values().get("function");
-                    step = p.step();
-                } else if (p != null || !workflow) {
-                    functionName = p != null ? Naming.itemName(p, snap.summary()) : snap.summary().strip();
-                }
-            }
             String assigneeId = member(snap.assignee());
             List<Worklog> worklogs = snap.worklogs().stream()
                     .map((WorklogSnapshot w) -> new Worklog(w.date(), memberOf(w.author()), w.hours(), w.comment(), Text.hasText(w.entered()) ? w.entered() : null)).toList();
-            TrackerSettings.FieldMapping fm = s.fieldMapping;
             List<IssueEvent> events = new ArrayList<>();
             for (ChangeSnapshot c : snap.changes()) {
                 if (c.field().equals("assignee")) {
@@ -315,16 +520,16 @@ public class SyncService {
                     .map(c -> c.fromUser() != null ? member(c.fromUser()) : member(c.toUser())).orElseGet(() -> member(snap.reporter()));
             Double hours = JiraValues.hours(snap.fields().get(fm.effort), fm.effort);
             Double remaining = JiraValues.hours(snap.fields().get(fm.remaining), fm.remaining);
-            return new Issue(
+            return classification.derive(new Issue(
                     snap.key(), snap.project(),
                     isParent ? snap.parentKey() : (parent != null ? parent.epicKey() : ""),
                     snap.parentKey(), isParent ? IssueKind.PARENT : IssueKind.SUBTASK, snap.summary(),
-                    isParent ? s.structureOf(epic).phaseOfTask(snap.summary()) : (parent != null ? parent.phase() : ""),
+                    "",
                     status(s, snap.statusName(), snap.statusCategory()), assigneeId,
                     JiraValues.date(snap.fields().get(fm.plannedStart)), JiraValues.date(snap.fields().get(fm.plannedEnd)),
                     hours != null ? hours : 0,
-                    remaining != null ? remaining : hours != null ? hours : 0, snap.created(), snap.statusName(), functionId, functionName, step, worklogs, events, reporterId,
-                    snap.labels());
+                    remaining != null ? remaining : hours != null ? hours : 0, snap.created(), snap.statusName(), null, null, null, worklogs, events, reporterId,
+                    snap.labels()), parent);
         }
     }
 }

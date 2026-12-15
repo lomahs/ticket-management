@@ -29,7 +29,7 @@ function StructureForm({ v, anken }: { v: Schemas['StructureView']; anken: strin
   const importFile = useImportStructure(anken);
   return (
     <StructureEditor v={v} onSave={save.mutateAsync} onImport={importFile.mutateAsync} saving={save.isPending} importing={importFile.isPending}
-      saved="Phases & tasks saved · synced" extra={(form) => <Seen anken={anken} v={v} form={form} />} />
+      saved="Phases & tasks saved" extra={(form) => <Seen anken={anken} v={v} form={form} />} />
   );
 }
 

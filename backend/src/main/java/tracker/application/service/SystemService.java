@@ -12,7 +12,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 import tracker.application.JiraCalls;
-import tracker.application.SyncService;
+import tracker.application.SyncCoordinator;
 import tracker.application.TrackerContext;
 import tracker.application.TrackerContextLoader;
 import tracker.application.ports.AnkenRepository;
@@ -70,10 +70,10 @@ public class SystemService {
     private final JiraCalls calls;
     private final AnkenRepository anken;
     private final SyncRunRepository runs;
-    private final SyncService sync;
+    private final SyncCoordinator sync;
     private final TrackerContextLoader context;
 
-    public SystemService(Mode mode, JiraCalls calls, AnkenRepository anken, SyncRunRepository runs, SyncService sync,
+    public SystemService(Mode mode, JiraCalls calls, AnkenRepository anken, SyncRunRepository runs, SyncCoordinator sync,
                          TrackerContextLoader context) {
         this.mode = mode;
         this.calls = calls;
@@ -85,6 +85,10 @@ public class SystemService {
 
     public SyncStatus syncStatus() {
         Optional<SyncRun> latest = runs.findLatest();
+        if (sync.busy()) {
+            return new SyncStatus("running", latest.map(SyncRun::startedAt).orElse(null), null, null,
+                    runs.findLatestOk().map(SyncRun::finishedAt).orElse(null));
+        }
         return new SyncStatus(latest.map(SyncRun::status).orElse(null), latest.map(SyncRun::startedAt).orElse(null),
                 latest.map(SyncRun::finishedAt).orElse(null), latest.map(SyncRun::error).orElse(null),
                 runs.findLatestOk().map(SyncRun::finishedAt).orElse(null));
@@ -124,7 +128,9 @@ public class SystemService {
     }
 
     public SyncStatus runSync(boolean full) {
-        sync.run(full);
-        return syncStatus();
+        var result = sync.request(full).join();
+        var run = runs.findById(result.runId()).orElseThrow();
+        return new SyncStatus(run.status(), run.startedAt(), run.finishedAt(), run.error(),
+                runs.findLatestOk().map(SyncRun::finishedAt).orElse(null));
     }
 }

@@ -344,7 +344,7 @@ public class SettingsApi {
     public record CopyIn(@NotBlank String from) {
     }
 
-    /** Copies the Phases & Tasks and name rules of "default" or another anken onto this one, then runs a full sync. */
+    /** Copies the Phases & Tasks and name rules of "default" or another anken onto this one, then reclassifies its issues. */
     @Open(Rule.ADMIN)
     @PostMapping("/settings/anken/{epic}/copy")
     public AnkenSettingsView copySettings(@PathVariable String epic, @RequestBody @Valid CopyIn body) {

@@ -19,7 +19,9 @@ import org.springframework.stereotype.Service;
 import tracker.application.AppError.Conflict;
 import tracker.application.AppError.Invalid;
 import tracker.application.AppError.NotFound;
+import tracker.application.IssueClassification;
 import tracker.application.JiraValues;
+import tracker.application.SyncCoordinator;
 import tracker.application.SyncService;
 import tracker.application.dto.IssueSnapshot;
 import tracker.application.dto.JiraField;
@@ -54,7 +56,7 @@ import tracker.domain.WorkStructure;
 
 /**
  * Settings that decide what is read from Jira: the connection and tracked epics, the field and status mappings, and the
- * Summary naming rule. Changes that alter the synced data run a full sync afterwards.
+ * Summary naming rule. Stored summaries are reclassified locally. Mapping changes require a Jira import.
  */
 @Service
 public class JiraSettingsService {
@@ -70,9 +72,11 @@ public class JiraSettingsService {
     private final JiraReaderFactory readers;
     private final SecretBox secrets;
     private final SyncService sync;
+    private final SyncCoordinator coordinator;
 
     public JiraSettingsService(SettingsStore settings, AnkenRepository anken, IssueRepository issues, SyncRunRepository runs,
-                               JiraReader reader, JiraReaderFactory readers, SecretBox secrets, SyncService sync, OnboardingRepository onboarding) {
+                               JiraReader reader, JiraReaderFactory readers, SecretBox secrets, SyncService sync, OnboardingRepository onboarding,
+                               SyncCoordinator coordinator) {
         this.onboarding = onboarding;
         this.settings = settings;
         this.anken = anken;
@@ -82,6 +86,7 @@ public class JiraSettingsService {
         this.readers = readers;
         this.secrets = secrets;
         this.sync = sync;
+        this.coordinator = coordinator;
     }
 
     // --- Jira connection & epics ------------------------------------------------------------------------------------
@@ -140,7 +145,7 @@ public class JiraSettingsService {
                 known.containsKey(k) ? known.get(k).title() : "",
                 known.containsKey(k) ? known.get(k).project() : k.split("-", -1)[0], ankenPrefixOf(s, onboarding, k))).toList();
         return new JiraSettingsView(s.jira.url, s.jira.email, masked, s.jira.interval, s.jira.status, epics,
-                runs.findLatestOk().map(SyncRun::finishedAt).orElse(null));
+                runs.findLatestFullOk().map(SyncRun::finishedAt).orElse(null));
     }
 
     /**
@@ -199,24 +204,59 @@ public class JiraSettingsService {
         if (settings.load().jira.epics.contains(k)) {
             throw new Conflict(k + " is already tracked", "key");
         }
-        // JiraError propagates: Jira being unreachable is not a problem with the key
-        reader.findEpic(k).orElseThrow(() -> new NotFound(k + " was not found or is not an Epic", "key"));
-        settings.update(s -> {
-            if (!s.jira.epics.contains(k)) {
-                s.jira.epics.add(k);
-            }
-            s.anken.computeIfAbsent(k, e -> TrackerSettings.AnkenSettings.copyOf(s.structure, s.nameRules));
-        });
-        sync.run(true);
+        coordinator.settingsChanged(track(lookupEpic(k)));
         return jiraSettings();
+    }
+
+    private TrackerSettings track(EpicLookup epic) {
+        return settings.update(s -> {
+            String k = epic.key();
+            if (s.jira.epics.contains(k)) {
+                throw new Conflict(k + " is already tracked", "key");
+            }
+            s.jira.epics.add(k);
+            s.anken.computeIfAbsent(k, e -> TrackerSettings.AnkenSettings.copyOf(s.structure, s.nameRules));
+            anken.save(new Anken(k, epic.project(), epic.title(), ""));
+            s.pendingEpics.add(k);
+        });
+    }
+
+    /** Reuse onboarding's validation and wait only for the initial import of this epic. */
+    void importForOnboarding(EpicLookup epic) {
+        if (!epic.tracked()) {
+            track(epic);
+        }
+        try {
+            sync.importEpic(epic.key());
+        } catch (RuntimeException failure) {
+            try {
+                TrackerSettings pending = settings.load();
+                if (pending.pendingEpics.contains(epic.key())) {
+                    coordinator.settingsChanged(pending);
+                }
+            } catch (RuntimeException retryFailure) {
+                failure.addSuppressed(retryFailure);
+            }
+            throw failure;
+        }
     }
 
     public JiraSettingsView removeEpic(String key) {
         if (!settings.load().jira.epics.contains(key)) {
             throw new NotFound(key + " is not tracked", "key");
         }
-        settings.update(s -> s.jira.epics.remove(key));
-        sync.run(true);
+        sync.localChange(() -> {
+            settings.update(s -> {
+                s.jira.epics.remove(key);
+                s.pendingEpics.remove(key);
+                if (s.jira.epics.isEmpty()) {
+                    s.pendingFull = false;
+                }
+                issues.deleteAll(issues.findByEpics(List.of(key)).stream().map(Issue::key).toList());
+                anken.deleteAllExcept(s.jira.epics);
+            });
+            sync.removed(key);
+        });
         return jiraSettings();
     }
 
@@ -285,22 +325,42 @@ public class JiraSettingsService {
     }
 
     public FieldMappingView fieldMapping() {
+        return fieldMapping(catalog());
+    }
+
+    private FieldMappingView fieldMapping(List<JiraField> catalogFields) {
         TrackerSettings.FieldMapping fm = settings.load().fieldMapping;
         List<AppField> fields = new ArrayList<>(TARGETS.stream()
                 .map(t -> new AppField(t.key(), t.label(), t.usedFor(), t.expects(), t.types(), fm.get(t.key()), true)).toList());
         fields.addAll(FIXED);
-        return new FieldMappingView(fields, catalog());
+        return new FieldMappingView(fields, catalogFields);
     }
 
     /** @param mapping target → Jira field id ("" for none) */
     public FieldMappingView saveFieldMapping(Map<String, String> mapping) {
-        settings.update(s -> mapping.forEach((target, fieldId) -> {
-            if (TARGETS.stream().anyMatch(t -> t.key().equals(target))) {
-                s.fieldMapping.set(target, fieldId.strip());
+        saveMapping(s -> {
+            boolean changed = false;
+            for (Target t : TARGETS) {
+                String key = t.key();
+                if (mapping.containsKey(key) && !mapping.get(key).strip().equals(s.fieldMapping.get(key))) {
+                    s.fieldMapping.set(key, mapping.get(key).strip());
+                    changed = true;
+                }
             }
-        }));
-        sync.run(true);
-        return fieldMapping();
+            return changed;
+        });
+        return fieldMapping(List.of());
+    }
+
+    private void saveMapping(java.util.function.Predicate<TrackerSettings> change) {
+        settings.updateIfChanged(s -> {
+            if (!change.test(s)) {
+                return false;
+            }
+            s.pendingFull = !s.jira.epics.isEmpty();
+            s.syncRevision++;
+            return true;
+        }).filter(s -> s.pendingFull).ifPresent(coordinator::settingsChanged);
     }
 
     /** Reads a sample issue with the given field ids (targets left out use the saved ones). */
@@ -358,8 +418,13 @@ public class JiraSettingsService {
                 byName.put(name, status.value());
             }
         });
-        settings.update(s -> s.statusMapping.byName = byName);
-        sync.run(true);
+        saveMapping(s -> {
+            if (s.statusMapping.byName.equals(byName)) {
+                return false;
+            }
+            s.statusMapping.byName = byName;
+            return true;
+        });
         return statusMapping();
     }
 
@@ -451,18 +516,47 @@ public class JiraSettingsService {
         return StructureImport.rows(cells, Text.orElse(nr.taskRule, TaskNames.DEFAULT_RULE));
     }
 
+    private void reclassify(TrackerSettings s, @Nullable String target) {
+        List<String> epics = s.jira.epics.stream()
+                .filter(e -> target == null ? !s.anken.containsKey(e) : e.equals(target)).toList();
+        if (epics.isEmpty()) {
+            return;
+        }
+        IssueClassification classifier = new IssueClassification(s);
+        Map<String, Issue> parents = new LinkedHashMap<>();
+        List<Issue> rows = new ArrayList<>(issues.findByEpics(epics));
+        rows.sort(Comparator.comparing(i -> i.kind() != IssueKind.PARENT));
+        for (Issue row : rows) {
+            Issue parent = parents.get(row.parentKey());
+            if (row.kind() == IssueKind.SUBTASK && parent == null) {
+                continue;
+            }
+            Issue updated = classifier.derive(row, parent);
+            if (row.kind() == IssueKind.PARENT) {
+                parents.put(row.key(), updated);
+            }
+            if (!updated.equals(row)) {
+                issues.updateClassification(updated);
+            }
+        }
+    }
+
     /** @param epic the anken to save for; null or blank saves the default for new anken */
     public StructureView saveStructure(@Nullable String epic, WorkStructure draft) {
         String e = tracked(epic);
         WorkStructure ws = checked(draft);
-        settings.update(s -> {
+        sync.localChange(() -> settings.updateIfChanged(s -> {
+            if (s.structureOf(e).equals(ws)) {
+                return false;
+            }
             if (e == null) {
                 s.structure = ws;
             } else {
                 ankenSettings(s, e).structure = ws;
             }
-        });
-        sync.run(true);
+            reclassify(s, e);
+            return true;
+        }));
         return structure(e);
     }
 
@@ -481,20 +575,18 @@ public class JiraSettingsService {
 
     /**
      * A draft anken's own Phases & Tasks become {@code to}'s, replacing what it had; a draft that kept the default changes nothing.
-     * The draft's settings go, and a tracked {@code to} is synced.
+     * The draft's settings go, and a tracked {@code to} is reclassified.
      */
     public void moveStructure(String from, String to) {
-        TrackerSettings.AnkenSettings own = settings.load().anken.get(from);
-        if (own == null) {
-            return;
-        }
-        settings.update(s -> {
-            s.anken.remove(from);
+        sync.localChange(() -> settings.updateIfChanged(s -> {
+            var own = s.anken.remove(from);
+            if (own == null) {
+                return false;
+            }
             ankenSettings(s, to).structure = own.structure;
-        });
-        if (settings.load().jira.epics.contains(to)) {
-            sync.run(true);
-        }
+            reclassify(s, to);
+            return true;
+        }));
     }
 
     /** Drops the settings of an anken of its own: a discarded draft's. */
@@ -618,7 +710,7 @@ public class JiraSettingsService {
     }
 
     /**
-     * Copies the Phases & Tasks and the name rules of {@code from} onto {@code epic}, then runs a full sync.
+     * Copies the Phases & Tasks and the name rules of {@code from} onto {@code epic}, then reclassifies its issues.
      *
      * @param from "default" or a tracked epic key
      */
@@ -631,13 +723,18 @@ public class JiraSettingsService {
             throw new Invalid("Pick another anken to copy from", "from");
         }
         String source = "default".equals(from) ? null : tracked(from);
-        settings.update(s -> {
+        sync.localChange(() -> settings.updateIfChanged(s -> {
             TrackerSettings.AnkenSettings copy = TrackerSettings.AnkenSettings.copyOf(s.structureOf(source), s.nameRulesOf(source));
             TrackerSettings.AnkenSettings own = s.anken.get(target);
             copy.ankenPrefix = own == null ? null : own.ankenPrefix; // the prefix is the anken's own, not part of what is copied
+            if (own != null && own.structure.equals(copy.structure) && own.nameRules.rule.equals(copy.nameRules.rule)
+                    && own.nameRules.aliases.equals(copy.nameRules.aliases) && own.nameRules.taskRule.equals(copy.nameRules.taskRule)) {
+                return false;
+            }
             s.anken.put(target, copy);
-        });
-        sync.run(true);
+            reclassify(s, target);
+            return true;
+        }));
         return new AnkenSettingsView(structure(target), nameRules(target));
     }
 
@@ -745,15 +842,22 @@ public class JiraSettingsService {
                 throw new Invalid(e.getMessage(), "task_rule");
             }
         }
-        settings.update(s -> {
+        sync.localChange(() -> settings.updateIfChanged(s -> {
             TrackerSettings.NameRules nr = scope == null ? s.nameRules : ankenSettings(s, scope).nameRules;
+            boolean classify = !r.equals(nr.rule) || !al.equals(nr.aliases);
+            if (!classify && (tr == null || tr.equals(nr.taskRule))) {
+                return false;
+            }
             nr.rule = r;
             nr.aliases = al;
             if (tr != null) {
                 nr.taskRule = tr;
             }
-        });
-        sync.run(true);
+            if (classify) {
+                reclassify(s, scope);
+            }
+            return true;
+        }));
         return nameRules(scope);
     }
 }

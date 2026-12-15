@@ -28,8 +28,7 @@ export function useStartOnboarding() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (key: string) => unwrap(http.POST('/api/v1/onboarding', { body: { key } })),
-    // tracking an epic runs a full sync: every screen reads again
-    onSuccess: () => qc.invalidateQueries(),
+    onSuccess: () => { void qc.invalidateQueries(); },
   });
 }
 
@@ -47,8 +46,7 @@ export function useLinkEpic(draft: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (key: string) => unwrap(http.POST('/api/v1/onboarding/{epic}/link', { params: { path: { epic: draft } }, body: { key } })),
-    // tracking an epic runs a full sync: every screen reads again
-    onSuccess: () => qc.invalidateQueries(),
+    onSuccess: () => { void qc.invalidateQueries(); },
   });
 }
 

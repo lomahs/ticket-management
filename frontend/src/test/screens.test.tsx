@@ -684,7 +684,7 @@ describe('screens render API data at their URLs', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Copy from…' }));
       fireEvent.change(screen.getByLabelText('Copy from'), { target: { value: 'default' } });
       fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-      expect(await screen.findByText('Copied settings from Default for new anken. Sync started.')).toBeTruthy();
+      expect(await screen.findByText('Copied settings from Default for new anken.')).toBeTruthy();
     });
 
     it('copy from another anken', async () => {
@@ -703,7 +703,7 @@ describe('screens render API data at their URLs', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Copy from…' }));
       fireEvent.change(screen.getByLabelText('Copy from'), { target: { value: 'PAY-1300' } });
       fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
-      expect(await screen.findByText('Copied settings from PAY-1300. Sync started.')).toBeTruthy();
+      expect(await screen.findByText('Copied settings from PAY-1300.')).toBeTruthy();
       expect(path).toBe('/api/v1/settings/anken/PAY-1100/copy');
       expect(body).toEqual({ from: 'PAY-1300' });
     });

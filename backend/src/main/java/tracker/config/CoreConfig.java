@@ -5,6 +5,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 
 import org.springframework.boot.ApplicationRunner;
@@ -22,6 +24,11 @@ import tracker.application.service.PlanDayLinker;
 /** Beans every profile needs: the team's clock and the encryption of the stored Jira token. */
 @Configuration(proxyBeanMethods = false)
 public class CoreConfig {
+
+    @Bean(destroyMethod = "close")
+    public ExecutorService syncWorker() {
+        return Executors.newSingleThreadExecutor(Thread.ofPlatform().name("jira-sync").factory());
+    }
 
     /** The system clock in the team's time zone; with {@code tracker.today} the date is pinned and the time keeps moving. */
     @Bean

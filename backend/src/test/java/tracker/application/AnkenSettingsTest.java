@@ -88,6 +88,46 @@ class AnkenSettingsTest {
     }
 
     @Test
+    void reclassifiesLocallyWithoutRewritingHistory(@Autowired tracker.application.ports.IssueRepository issues,
+            @Autowired tracker.application.ports.SyncRunRepository runs, @Autowired SyncService sync) {
+        var before = runs.findLatest();
+        String epic = "PAY-1100";
+        var old = issues.findByKey("PAY-1213").orElseThrow();
+        var worklogIds = jdbc.sql("SELECT id FROM worklogs ORDER BY id").query(Long.class).list();
+        var eventIds = jdbc.sql("SELECT id FROM issue_events ORDER BY id").query(Long.class).list();
+        var custom = new WorkStructure(List.of("Test"), List.of(new tracker.domain.TaskTemplate("*", "Test", "", false)));
+        jiraSettings.saveStructure(epic, custom);
+        var child = issues.findByKey(old.key()).orElseThrow();
+        assertThat(child.phase()).isEqualTo("Test");
+        assertThat(child.step()).isNull();
+        assertThat(child.worklogs()).isEqualTo(old.worklogs());
+        assertThat(child.events()).isEqualTo(old.events());
+        jiraSettings.saveStructure(null, CUSTOM);
+        assertThat(store.load().structureOf(epic)).isEqualTo(custom);
+        jiraSettings.copySettings("PAY-1300", epic);
+        jiraSettings.saveNameRules(epic, "", java.util.Map.of(), null);
+        jiraSettings.saveDraftStructure("draft-99", custom);
+        jiraSettings.moveStructure("draft-99", epic);
+        assertThat(runs.findLatest()).isEqualTo(before);
+        assertThat(jdbc.sql("SELECT id FROM worklogs ORDER BY id").query(Long.class).list()).isEqualTo(worklogIds);
+        assertThat(jdbc.sql("SELECT id FROM issue_events ORDER BY id").query(Long.class).list()).isEqualTo(eventIds);
+        var local = issues.findByEpics(List.of(epic));
+        assertThat(sync.run(true).status()).isEqualTo("ok");
+        assertThat(issues.findByEpics(List.of(epic))).isEqualTo(local);
+    }
+
+    @Test
+    void removingLastEpicClearsCacheAndKeepsSettings(@Autowired tracker.application.ports.SyncRunRepository runs) {
+        var before = runs.findLatest();
+        var keys = store.load().jira.epics;
+        keys.forEach(jiraSettings::removeEpic);
+        assertThat(jdbc.sql("SELECT count(*) FROM issues").query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql("SELECT count(*) FROM anken").query(Integer.class).single()).isZero();
+        assertThat(store.load().anken.keySet()).containsAll(keys);
+        assertThat(runs.findLatest()).isEqualTo(before);
+    }
+
+    @Test
     void unknownEpicFallsBackToTheDefault() {
         TrackerSettings s = store.load();
         assertThat(s.structureOf("NOPE-1")).isSameAs(s.structure);

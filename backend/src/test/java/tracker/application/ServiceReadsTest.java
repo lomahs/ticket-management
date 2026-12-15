@@ -651,9 +651,10 @@ class ServiceReadsTest {
     void connectionTestUsesUnsavedValuesAndTheStoredToken(@Autowired SettingsStore store, @Autowired AnkenRepository ankenRepo,
                                                          @Autowired IssueRepository issues, @Autowired SyncRunRepository runs,
                                                          @Autowired FakeJira jira, @Autowired SecretBox secrets,
-                                                         @Autowired SyncService sync, @Autowired OnboardingRepository onboardingRows) {
+                                                         @Autowired SyncService sync, @Autowired OnboardingRepository onboardingRows,
+                                                         @Autowired SyncCoordinator coordinator) {
         JiraReaderFactory checksToken = (url, email, token) -> token.startsWith("ATATT") ? jira : new Rejecting();
-        JiraSettingsService s = new JiraSettingsService(store, ankenRepo, issues, runs, jira, checksToken, secrets, sync, onboardingRows);
+        JiraSettingsService s = new JiraSettingsService(store, ankenRepo, issues, runs, jira, checksToken, secrets, sync, onboardingRows, coordinator);
         assertThat(s.testJira("https://acme-pay.atlassian.net", "x@acme.vn", null)).isEqualTo("ok");
         assertThat(s.testJira("https://elsewhere.example.com", "x@acme.vn", "short")).isEqualTo("fail");
     }

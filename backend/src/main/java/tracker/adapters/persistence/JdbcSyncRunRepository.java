@@ -29,10 +29,10 @@ class JdbcSyncRunRepository implements SyncRunRepository {
     }
 
     @Override
-    public int start(boolean full, Instant at) {
+    public int start(boolean full, boolean global, Instant at) {
         KeyHolder id = new GeneratedKeyHolder();
-        jdbc.sql("INSERT INTO sync_runs (started_at, \"full\", status, issues) VALUES (:at, :full, 'running', 0)")
-                .param("at", at.toString()).param("full", full).update(id);
+        jdbc.sql("INSERT INTO sync_runs (started_at, \"full\", status, issues, global_scope) VALUES (:at, :full, 'running', 0, :global)")
+                .param("at", at.toString()).param("full", full).param("global", global).update(id);
         return id.getKeyAs(Number.class).intValue();
     }
 
@@ -44,13 +44,36 @@ class JdbcSyncRunRepository implements SyncRunRepository {
     }
 
     @Override
+    public Optional<SyncRun> findById(int id) {
+        return jdbc.sql("SELECT * FROM sync_runs WHERE id = :id").param("id", id).query(JdbcSyncRunRepository::run).optional();
+    }
+
+    @Override
     public Optional<SyncRun> findLatest() {
         return jdbc.sql("SELECT * FROM sync_runs ORDER BY id DESC LIMIT 1").query(JdbcSyncRunRepository::run).optional();
     }
 
     @Override
+    public void interruptRunning(Instant at) {
+        jdbc.sql("UPDATE sync_runs SET status = 'failed', finished_at = :at, error = 'Sync interrupted by restart' WHERE status = 'running'")
+                .param("at", at.toString()).update();
+    }
+
+    @Override
+    public Optional<SyncRun> findLatestGlobal() {
+        return jdbc.sql("SELECT * FROM sync_runs WHERE global_scope ORDER BY id DESC LIMIT 1")
+                .query(JdbcSyncRunRepository::run).optional();
+    }
+
+    @Override
+    public Optional<SyncRun> findLatestFullOk() {
+        return jdbc.sql("SELECT * FROM sync_runs WHERE status = 'ok' AND global_scope AND full = 1 ORDER BY id DESC LIMIT 1")
+                .query(JdbcSyncRunRepository::run).optional();
+    }
+
+    @Override
     public Optional<SyncRun> findLatestOk() {
-        return jdbc.sql("SELECT * FROM sync_runs WHERE status = 'ok' ORDER BY id DESC LIMIT 1").query(JdbcSyncRunRepository::run)
+        return jdbc.sql("SELECT * FROM sync_runs WHERE status = 'ok' AND global_scope ORDER BY id DESC LIMIT 1").query(JdbcSyncRunRepository::run)
                 .optional();
     }
 }

@@ -13,6 +13,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -474,6 +477,312 @@ class SyncTest {
         Issue got = issues().get("PAY-1201");
         assertThat(got.status()).isEqualTo(Status.CLOSED);
         assertThat(got.phase()).isEqualTo("Implement_Coding");
+    }
+
+    static class BlockedReader extends StubReader {
+        final CountDownLatch searching = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+
+        BlockedReader(List<IssueSnapshot> issues) {
+            super(issues);
+        }
+
+        @Override
+        public List<IssueSnapshot> search(List<String> epicKeys, Instant since) {
+            List<IssueSnapshot> original = super.search(epicKeys, since);
+            searching.countDown();
+            try {
+                if (!release.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Search not released");
+                }
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            return original;
+        }
+    }
+
+    @Test
+    void missingEpicMetadataDoesNotBlockGlobalImports() {
+        TrackerSettings s = settings.load();
+        twoEpicSettings(TrackerSettings.AnkenSettings.copyOf(s.structure, s.nameRules));
+        run(new StubReader(List.of(PARENT, E2_EPIC_TASK), twoEpics(), null), true);
+        var before = anken.findAll();
+        var reader = new StubReader(List.of(CREATE, snap(E2_EPIC_TASK.key(), "Edited", "PAY-2000")));
+        assertThat(run(reader, false).status()).isEqualTo("ok");
+        assertThat(issues().get(E2_EPIC_TASK.key()).summary()).isEqualTo("Edited");
+        assertThat(issues()).containsKey(CREATE.key());
+        reader.issues = List.of(PARENT, E2_EPIC_TASK, REVIEW);
+        assertThat(run(reader, true).status()).isEqualTo("ok");
+        assertThat(issues()).containsOnlyKeys(PARENT.key(), E2_EPIC_TASK.key(), REVIEW.key());
+        assertThat(anken.findAll()).isEqualTo(before);
+    }
+
+    @Test
+    void localSettingsSaveDoesNotWaitForRefreshRead(@Autowired tracker.application.settings.SettingsStore store) throws Exception {
+        run(new StubReader(List.of(PARENT, CREATE)), true);
+        BlockedReader reader = new BlockedReader(List.of(CREATE)) {
+            @Override
+            public Optional<IssueSnapshot> findIssue(String key) {
+                return super.search(List.of(EPIC.key()), null).stream().findFirst();
+            }
+        };
+        SyncService service = sync(reader);
+        var jira = new tracker.application.service.JiraSettingsService(store, anken, issueRepository, runs, reader,
+                null, null, service, null, null);
+        var refresh = CompletableFuture.runAsync(() -> service.refresh(List.of(CREATE.key())));
+        try {
+            assertThat(reader.searching.await(3, TimeUnit.SECONDS)).isTrue();
+            var structure = new WorkStructure(List.of("New"), List.of(new TaskTemplate("*", "New", "")));
+            CompletableFuture.runAsync(() -> jira.saveStructure(EPIC.key(), structure)).get(2, TimeUnit.SECONDS);
+            assertThat(issues().get(CREATE.key()).phase()).isEqualTo("New");
+        } finally {
+            reader.release.countDown();
+            refresh.get(3, TimeUnit.SECONDS);
+        }
+        assertThat(issues().get(CREATE.key()).phase()).isEqualTo("New");
+    }
+
+    @Test
+    void blockedRefreshDoesNotRevertNewerBulkCommit() throws Exception {
+        var later = new IssueSnapshot(CREATE.key(), "PAY", "Later edit", "Open", "new", AN, PARENT.key(),
+                "", "2026-10-07T10:00:00Z", Map.of(), List.of(), List.of());
+        BlockedReader reader = new BlockedReader(List.of(CREATE)) {
+            @Override
+            public Optional<IssueSnapshot> findIssue(String key) {
+                return super.search(List.of(EPIC.key()), null).stream().findFirst();
+            }
+
+            @Override
+            public List<IssueSnapshot> search(List<String> epics, Instant since) {
+                return List.of(PARENT, later);
+            }
+        };
+        SyncService service = sync(reader);
+        var refresh = CompletableFuture.runAsync(() -> service.refresh(List.of(CREATE.key())));
+        try {
+            assertThat(reader.searching.await(3, TimeUnit.SECONDS)).isTrue();
+            var bulk = CompletableFuture.supplyAsync(() -> service.run(true));
+            assertThat(bulk.get(2, TimeUnit.SECONDS).status()).isEqualTo("ok");
+        } finally {
+            reader.release.countDown();
+            refresh.get(3, TimeUnit.SECONDS);
+        }
+        assertThat(issues().get(CREATE.key()).summary()).isEqualTo("Later edit");
+    }
+
+    @Test
+    void onboardingMergesIncrementalCommitDuringItsSearch() throws Exception {
+        run(new StubReader(List.of(PARENT, CREATE)), true);
+        TrackerSettings s = settings.load();
+        s.pendingEpics.add(EPIC.key());
+        settings.save(s);
+        var newer = new IssueSnapshot(CREATE.key(), "PAY", "Bulk edit", "Open", "new", AN, PARENT.key(),
+                "", "2026-10-07T10:00:00Z", Map.of(), List.of(), List.of());
+        BlockedReader reader = new BlockedReader(List.of(PARENT, CREATE, OTHER)) {
+            @Override
+            public Optional<EpicSnapshot> findEpic(String key) {
+                return searching.getCount() == 0 ? Optional.of(new EpicSnapshot(key, "PAY", "Renamed", "")) : super.findEpic(key);
+            }
+
+            @Override
+            public List<IssueSnapshot> search(List<String> epics, Instant since) {
+                return since == null ? super.search(epics, null) : List.of(newer, REVIEW);
+            }
+        };
+        SyncService service = sync(reader);
+        var importing = CompletableFuture.runAsync(() -> service.importEpic(EPIC.key()));
+        try {
+            assertThat(reader.searching.await(3, TimeUnit.SECONDS)).isTrue();
+            assertThat(service.run(false).status()).isEqualTo("ok");
+        } finally {
+            reader.release.countDown();
+            importing.get(3, TimeUnit.SECONDS);
+        }
+        assertThat(issues().get(CREATE.key()).summary()).isEqualTo("Bulk edit");
+        assertThat(issues()).containsOnlyKeys(PARENT.key(), CREATE.key(), REVIEW.key(), OTHER.key());
+        assertThat(anken.findAll().getFirst().title()).isEqualTo("Renamed");
+    }
+
+    @Test
+    void refreshCompletesWhileFullSearchIsBlocked() throws Exception {
+        run(new StubReader(List.of(PARENT, CREATE)), true);
+        BlockedReader reader = new BlockedReader(List.of(PARENT, CREATE));
+        SyncService service = sync(reader);
+        var bulk = CompletableFuture.supplyAsync(() -> service.run(true));
+        try {
+            assertThat(reader.searching.await(3, TimeUnit.SECONDS)).isTrue();
+            reader.issues = List.of(snap(CREATE.key(), "Edited", PARENT.key()), REVIEW);
+            CompletableFuture.runAsync(() -> service.refresh(List.of(CREATE.key(), REVIEW.key()))).get(2, TimeUnit.SECONDS);
+            assertThat(issues().get(CREATE.key()).summary()).isEqualTo("Edited");
+        } finally {
+            reader.release.countDown();
+            assertThat(bulk.get(3, TimeUnit.SECONDS).status()).isEqualTo("ok");
+        }
+        assertThat(issues().get(CREATE.key()).summary()).isEqualTo("Edited");
+        assertThat(issues()).containsKey(REVIEW.key());
+    }
+
+    @Test
+    void newerBulkParentAndRefreshedChildUseTheirOwnFields() throws Exception {
+        IssueSnapshot later = new IssueSnapshot(PARENT.key(), "PAY", "[Later] New", "New", "new", AN, "PAY-1100",
+                "", "2026-10-06T06:01:00-04:00", Map.of("timeoriginalestimate", 7200), List.of(), List.of());
+        BlockedReader reader = new BlockedReader(List.of(later, CREATE));
+        SyncService service = sync(reader);
+        var bulk = CompletableFuture.supplyAsync(() -> service.run(true));
+        try {
+            assertThat(reader.searching.await(3, TimeUnit.SECONDS)).isTrue();
+            TrackerSettings s = settings.load();
+            s.fieldMapping.effort = "hours";
+            settings.save(s);
+            reader.issues = List.of(PARENT, snap(CREATE.key(), CREATE.summary(), PARENT.key(), "Open", "new", AN,
+                    Map.of("hours", 7), List.of(), List.of(new ChangeSnapshot("2026-10-06", "field:hours", "1", "7"))));
+            service.refresh(List.of(PARENT.key(), CREATE.key()));
+        } finally {
+            reader.release.countDown();
+        }
+        assertThat(bulk.get().status()).isEqualTo("ok");
+        assertThat(issues().get(PARENT.key()).estimateH()).isEqualTo(2);
+        Issue child = issues().get(CREATE.key());
+        assertThat(child.phase()).isEqualTo("Later");
+        assertThat(child.estimateH()).isEqualTo(7);
+        assertThat(child.events()).hasSize(1);
+    }
+
+    @Test
+    void changedParentReclassifiesUnchangedChildren() {
+        run(new StubReader(List.of(PARENT, CREATE)), true);
+        run(new StubReader(List.of(snap(PARENT.key(), "[Later] New", "PAY-1100"))), false);
+        assertThat(issues().get(CREATE.key()).phase()).isEqualTo("Later");
+    }
+
+    @Test
+    void emptySearchWithRefreshStillFailsAndClearsRegistration() throws Exception {
+        run(new StubReader(List.of(PARENT, CREATE)), true);
+        BlockedReader reader = new BlockedReader(List.of());
+        SyncService service = sync(reader);
+        var bulk = CompletableFuture.supplyAsync(() -> service.run(true));
+        try {
+            assertThat(reader.searching.await(3, TimeUnit.SECONDS)).isTrue();
+            reader.issues = List.of(REVIEW);
+            service.refresh(List.of(REVIEW.key()));
+        } finally {
+            reader.release.countDown();
+        }
+        assertThat(bulk.get().status()).isEqualTo("failed");
+        assertThat(issues()).containsKeys(CREATE.key(), REVIEW.key());
+        reader.issues = List.of(PARENT);
+        assertThat(service.run(true).status()).isEqualTo("ok");
+        assertThat(issues()).containsOnlyKeys(PARENT.key());
+    }
+
+    @Test
+    void failedRefreshPublishesNothing() throws Exception {
+        BlockedReader reader = new BlockedReader(List.of(PARENT, CREATE)) {
+            @Override
+            public Optional<IssueSnapshot> findIssue(String key) {
+                if (key.equals("bad")) {
+                    throw new JiraAuthError("failed");
+                }
+                return Optional.of(REVIEW);
+            }
+        };
+        SyncService service = sync(reader);
+        var bulk = CompletableFuture.supplyAsync(() -> service.run(true));
+        try {
+            assertThat(reader.searching.await(3, TimeUnit.SECONDS)).isTrue();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.refresh(List.of(REVIEW.key(), "bad")))
+                    .isInstanceOf(JiraAuthError.class);
+        } finally {
+            reader.release.countDown();
+        }
+        assertThat(bulk.get().status()).isEqualTo("ok");
+        assertThat(issues()).doesNotContainKey(REVIEW.key());
+    }
+
+    @Test
+    void scopedImportLeavesOtherEpicsAndCheckpointAlone() {
+        twoEpicSettings(TrackerSettings.AnkenSettings.copyOf(settings.load().structure, settings.load().nameRules));
+        run(new StubReader(List.of(PARENT, CREATE, E2_EPIC_TASK), twoEpics(), null), true);
+        var checkpoint = runs.findLatestOk();
+        var reader = new StubReader(List.of(PARENT));
+        assertThat(sync(reader).run(false, false, java.util.Set.of("PAY-1100")).status()).isEqualTo("ok");
+        assertThat(issues()).containsOnlyKeys(PARENT.key(), E2_EPIC_TASK.key());
+        assertThat(anken.findAll()).hasSize(2);
+        assertThat(runs.findLatestOk()).isEqualTo(checkpoint);
+        assertThat(runs.findLatestFullOk()).isEqualTo(checkpoint);
+        assertThat(runs.findLatest()).isNotEqualTo(checkpoint);
+    }
+
+    @Test
+    void removedEpicCannotReturnAndChangedMappingRemainsPending() throws Exception {
+        BlockedReader reader = new BlockedReader(List.of(PARENT, CREATE));
+        SyncService service = sync(reader);
+        var bulk = CompletableFuture.supplyAsync(() -> service.run(true));
+        try {
+            assertThat(reader.searching.await(3, TimeUnit.SECONDS)).isTrue();
+            TrackerSettings s = settings.load();
+            s.jira.epics.clear();
+            s.pendingFull = true;
+            s.syncRevision++;
+            s.fieldMapping.effort = "hours";
+            settings.save(s);
+        } finally {
+            reader.release.countDown();
+        }
+        assertThat(bulk.get().status()).isEqualTo("ok");
+        assertThat(issues()).isEmpty();
+        assertThat(anken.findAll()).isEmpty();
+        assertThat(settings.load().pendingFull).isTrue();
+    }
+
+    @Test
+    void targetedImportOverlapsBulkAndPublishesItsScope() throws Exception {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        BlockedReader reader = new BlockedReader(List.of(PARENT, CREATE)) {
+            @Override
+            public List<IssueSnapshot> search(List<String> epics, Instant since) {
+                if (calls.incrementAndGet() == 1) {
+                    return super.search(epics, since);
+                }
+                return List.of(PARENT, REVIEW);
+            }
+        };
+        SyncService service = sync(reader);
+        var bulk = CompletableFuture.supplyAsync(() -> service.run(true));
+        try {
+            assertThat(reader.searching.await(3, TimeUnit.SECONDS)).isTrue();
+            TrackerSettings s = settings.load();
+            s.pendingEpics.add("PAY-1100");
+            settings.save(s);
+            CompletableFuture.runAsync(() -> service.importEpic("PAY-1100")).get(2, TimeUnit.SECONDS);
+            assertThat(issues()).containsOnlyKeys(PARENT.key(), REVIEW.key());
+        } finally {
+            reader.release.countDown();
+        }
+        assertThat(bulk.get().status()).isEqualTo("ok");
+        assertThat(issues()).containsOnlyKeys(PARENT.key(), REVIEW.key());
+        assertThat(settings.load().pendingEpics).isEmpty();
+    }
+
+    @Test
+    void abandonedRunIsFailedAndOutstandingWorkSurvivesReadFailure() {
+        int abandoned = runs.start(true, NOW);
+        runs.interruptRunning(NOW.plusSeconds(20));
+        var interrupted = runs.findById(abandoned).orElseThrow();
+        assertThat(interrupted.status()).isEqualTo("failed");
+        assertThat(interrupted.finishedAt()).isEqualTo(NOW.plusSeconds(20));
+        assertThat(interrupted.error()).contains("restart");
+        TrackerSettings s = settings.load();
+        s.pendingFull = true;
+        s.pendingEpics.add("PAY-1100");
+        settings.save(s);
+        assertThat(run(new StubReader(List.of(), Map.of(), new JiraAuthError("offline")), true).status()).isEqualTo("failed");
+        assertThat(settings.load().pendingFull).isTrue();
+        assertThat(settings.load().pendingEpics).containsExactly("PAY-1100");
+        run(new StubReader(List.of(PARENT)), true);
+        assertThat(settings.load().pendingFull).isFalse();
+        assertThat(settings.load().pendingEpics).isEmpty();
     }
 
     @Test

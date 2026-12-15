@@ -102,7 +102,7 @@ function FieldMappingForm({ v }: { v: Schemas['FieldMappingView'] }) {
         {check.data && <Busy>Read from {check.data.key} · {check.data.summary}</Busy>}
         {check.isError && <ErrText>{errorMessage(check.error)}</ErrText>}
         <span className="spacer" />
-        <Button disabled={save.isPending} onClick={() => save.mutate(map, { onSuccess: () => toast('Field mapping saved · synced'), onError: (e) => toast(errorMessage(e), true) })}>Save</Button>
+        <Button disabled={save.isPending} onClick={() => save.mutate(map, { onSuccess: () => toast('Field mapping saved'), onError: (e) => toast(errorMessage(e), true) })}>Save</Button>
       </div>
     </Section>
   );
@@ -142,7 +142,7 @@ function StatusMappingForm({ rows }: { rows: Schemas['StatusRow'][] }) {
       <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '12px 20px', borderTop: '1px solid var(--border-subtle)' }}>
         <Button disabled={save.isPending || !rows.length}
           onClick={() => save.mutate(Object.fromEntries(Object.entries(map).map(([k, v]) => [k, (v || null) as 'N' | null])), {
-            onSuccess: () => toast('Status mapping saved · synced'), onError: (e) => toast(errorMessage(e), true),
+            onSuccess: () => toast('Status mapping saved'), onError: (e) => toast(errorMessage(e), true),
           })}>Save</Button>
       </div>
     </Section>

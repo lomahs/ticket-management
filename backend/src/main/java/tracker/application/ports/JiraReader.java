@@ -14,6 +14,11 @@ import tracker.application.dto.JiraTransition;
 
 /** Reads a Jira site. Failures to reach it raise {@link JiraError}. */
 public interface JiraReader {
+    /** Bind mapped field IDs for a fetch. Readers serving complete snapshots need no configuration. */
+    default JiraReader withFields(List<String> fields) {
+        return this;
+    }
+
     /** Parent tickets of the epics and their sub-tasks, optionally only those updated since a moment (null: all). */
     List<IssueSnapshot> search(List<String> epicKeys, @Nullable Instant updatedSince);
 

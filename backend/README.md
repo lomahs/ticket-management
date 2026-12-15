@@ -76,7 +76,16 @@ Needs a JDK 25 (`java -version`). Maven comes with the wrapper (`./mvnw`). From 
 | `TRACKER_BREAKGLASS_PASSWORD_HASH` | bcrypt hash for the user `breakglass`; off when unset. `htpasswd -bnBC 12 "" 'pw' \| tr -d ':\n'` | none |
 
 Paths are relative to `backend/` (the working directory of the scripts). Without the demo profile a sync runs when
-the interval set in Settings → Jira has passed since the last one (checked every minute).
+the interval set in Settings → Jira has passed since the last global run (checked every minute).
+
+`SyncCoordinator` runs one bulk import at a time and combines pending work. Settings record outstanding imports
+in the same transaction as a mapping change or epic addition. Startup marks abandoned runs failed and resumes
+outstanding imports. Only successful global runs advance the incremental checkpoint. Manual sync waits for its
+result and daily capture runs after sync completion, using stored data on failure.
+
+Ticket refreshes and initial Onboarding imports can commit during a bulk Jira fetch. SyncService reconciles
+overlapping snapshots by Jira update time before applying parents and children. Phase and naming changes
+reclassify stored summaries locally, including Tasks currently hidden by the screen filters.
 
 Sign-in is LDAP with server-side sessions in memory (a restart signs everyone out). Behind HTTPS or a reverse proxy set
 `server.servlet.session.cookie.secure=true` and `server.forward-headers-strategy=native` (or `framework`): the login

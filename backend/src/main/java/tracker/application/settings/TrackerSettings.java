@@ -20,6 +20,11 @@ import tracker.domain.WorkStructure;
 
 /** Tracker settings: what the admin configures, stored as JSON documents by key (see {@link SettingsDocuments}). */
 public class TrackerSettings {
+    /** Jira imports still required by committed settings, including after a failed read or restart. */
+    public long syncRevision;
+    public boolean pendingFull;
+    public List<String> pendingEpics = new ArrayList<>();
+
     public JiraConnection jira = new JiraConnection();
     public FieldMapping fieldMapping = new FieldMapping();
     public NameRules nameRules = new NameRules();

@@ -50,7 +50,7 @@ export function AnkenPicker({ anken, untracked, onCopied }: { anken: string | nu
           <>
             <Select aria-label="Copy from" value={from} options={fromOpts} onChange={setFrom} style={{ minWidth: 240 }} />
             <Button disabled={!from || copy.isPending} onClick={() => copy.mutate(from, {
-              onSuccess: () => { toast(`Copied settings from ${from === 'default' ? 'Default for new anken' : from}. Sync started.`); setCopying(false); setFrom(''); onCopied(); },
+              onSuccess: () => { toast(`Copied settings from ${from === 'default' ? 'Default for new anken' : from}.`); setCopying(false); setFrom(''); onCopied(); },
               onError: (e) => toast(errorMessage(e), true),
             })}>Copy</Button>
             <Button appearance="subtle" onClick={() => { setCopying(false); setFrom(''); }}>Cancel</Button>

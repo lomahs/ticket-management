@@ -86,8 +86,11 @@ class OnboardingTest {
     }
 
     @Test
-    void startTracksTheEpicAndMakesThePimAMember() {
+    void startTracksTheEpicAndMakesThePimAMember(@Autowired tracker.application.ports.SyncRunRepository runs) {
+        var before = runs.findLatest();
         OnboardingView v = onboarding.start(PIM, EPIC);
+        assertThat(settings.load().pendingEpics).doesNotContain(EPIC);
+        assertThat(runs.findLatest()).isEqualTo(before);
         assertThat(v.step()).isEqualTo(2);
         assertThat(v.title()).isEqualTo("Refund automation");
         assertThat(v.startedBy()).isEqualTo("minh.hoang@acme.vn");

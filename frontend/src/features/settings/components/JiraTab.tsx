@@ -64,7 +64,7 @@ function JiraForm({ j }: { j: Schemas['JiraSettingsView'] }) {
     onSuccess: (r) => { setStatus(r.status ?? null); setForm((f) => ({ ...f, token: '' })); toast('Jira connection saved'); },
     onError: (e) => toast(errorMessage(e), true),
   });
-  const add = () => epicIn.trim() && addEpic.mutate(epicIn, { onSuccess: () => { setEpicIn(''); toast(`Tracking ${epicIn.trim().toUpperCase()} · synced`); } });
+  const add = () => epicIn.trim() && addEpic.mutate(epicIn, { onSuccess: () => { setEpicIn(''); toast(`Tracking ${epicIn.trim().toUpperCase()}`); } });
 
   return (
     <Section title="Jira Cloud connection" sub="A service account reads issues and worklogs, and writes Planned Start/End, assignee and status changes.">
@@ -77,7 +77,7 @@ function JiraForm({ j }: { j: Schemas['JiraSettingsView'] }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div>
           <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-heading)' }}>Tracked epics</div>
-          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Each epic is one anken; its project and title are read from Jira. Adding or removing one runs a full sync. The anken prefix (e.g. BookUI) names its Tasks and sub-tasks and shows in the anken switcher.</div>
+          <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Each epic is one anken; its project and title are read from Jira. New epics import in the background. Removing one clears its cached Jira data. The anken prefix (e.g. BookUI) names its Tasks and sub-tasks and shows in the anken switcher.</div>
         </div>
         <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 12 }}>
           {j.epics.map((e) => (

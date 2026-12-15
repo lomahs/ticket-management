@@ -3,7 +3,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import type { Schemas } from '../../../shared/api/types';
-import { Button, TextField } from '../../../shared/ds';
+import { Button, Icon, TextField } from '../../../shared/ds';
 import { relTime } from '../../../shared/format/dates';
 import { useToast } from '../../../shared/state/toast';
 import { onboardingQuery, useLinkEpic, useLookupEpic, useStartDraft, useStartOnboarding } from '../api';
@@ -54,7 +54,7 @@ export function NewOnboardingPage() {
             </form>
             {lookup.isError && <Alert>{errorMessage(lookup.error)}</Alert>}
             {e && <EpicCard e={e} note={e.tracked ? 'The epic is tracked already: its onboarding starts (or resumes) here.'
-              : 'Continuing adds it to Settings › Jira › Tracked epics and runs a full sync.'} />}
+              : 'Continuing adds it to Settings › Jira › Tracked epics and imports its Tasks and sub-tasks.'} />}
           </>
         ) : (
           <>
@@ -69,6 +69,7 @@ export function NewOnboardingPage() {
       <div className="card action-bar">
         <Link to="/onboarding" style={{ fontSize: 13, fontWeight: 600 }}>Cancel</Link>
         <span className="spacer" />
+        {start.isPending && <ImportNotice epic={start.variables} />}
         {mode === 'draft'
           ? <Button disabled={!name.trim() || draft.isPending} onClick={go}>Start without epic</Button>
           : <Button disabled={!e || start.isPending} onClick={go}>{e?.tracked ? 'Continue' : 'Track & continue'}</Button>}
@@ -89,6 +90,15 @@ function Choice({ checked, onChange, title, sub }: { checked: boolean; onChange:
         <span className="muted" style={{ fontSize: 12 }}>{sub}</span>
       </span>
     </label>
+  );
+}
+
+function ImportNotice({ epic }: { epic: string }) {
+  return (
+    <div role="status" className="muted ob-importing" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+      <span><Icon name="refresh-cw" size={16} /></span>
+      Importing {epic} from Jira… This can take a minute.
+    </div>
   );
 }
 
@@ -150,9 +160,10 @@ function LinkEpic({ draft }: { draft: string }) {
       {lookup.isError && <Alert>{errorMessage(lookup.error)}</Alert>}
       {e && (
         <>
-          <EpicCard e={e} note={`${e.tracked ? '' : 'Linking adds it to Settings › Jira › Tracked epics and runs a full sync. '}`
+          <EpicCard e={e} note={`${e.tracked ? '' : 'Linking adds it to Settings › Jira › Tracked epics and imports its Tasks and sub-tasks. '}`
             + 'The estimation, members and detail plan move under it; then create its Tasks in Setting Phase and push the plan.'} />
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12 }}>
+            {link.isPending && <ImportNotice epic={link.variables} />}
             <Button iconBefore="link" disabled={link.isPending || e.onboarding} title={e.onboarding ? 'The epic is being onboarded already' : undefined}
               onClick={() => link.mutate(e.key, {
                 onSuccess: (o) => {

@@ -306,6 +306,38 @@ class ServiceWritesTest {
     }
 
     @Test
+    void ticketApplyCompletesDuringBulkFetch(@Autowired JiraReader jira, @Autowired JiraCalls calls,
+            @Autowired TrackerContextLoader loader, @Autowired tracker.application.ports.SettingsRepository settings,
+            @Autowired tracker.application.ports.MemberRepository members, @Autowired IssueRepository issues,
+            @Autowired tracker.application.ports.AnkenRepository ankens, @Autowired tracker.application.ports.SyncRunRepository runs,
+            @Autowired org.springframework.transaction.support.TransactionTemplate tx) throws Exception {
+        var reader = new SyncTest.BlockedReader(jira.search(Dataset.TRACKED_EPICS, null)) {
+            @Override
+            public Optional<tracker.application.dto.EpicSnapshot> findEpic(String key) {
+                return jira.findEpic(key);
+            }
+
+            @Override
+            public Optional<tracker.application.dto.IssueSnapshot> findIssue(String key) {
+                return jira.findIssue(key);
+            }
+        };
+        SyncService service = new SyncService(reader, settings, members, issues, ankens, runs, tx, SyncTest.CLOCK);
+        TicketService panel = new TicketService(loader, calls, jira, service);
+        var review = panel.preview(ALL, "PAY-1213", want(null, null, null, null, null, 6.5));
+        var bulk = java.util.concurrent.CompletableFuture.supplyAsync(() -> service.run(true));
+        try {
+            assertThat(reader.searching.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            var edit = java.util.concurrent.CompletableFuture.supplyAsync(() -> panel.apply(ADMIN, ALL, "PAY-1213", expected(review)));
+            assertThat(edit.get(2, java.util.concurrent.TimeUnit.SECONDS).card().estimateH()).isEqualTo(6.5);
+        } finally {
+            reader.release.countDown();
+        }
+        assertThat(bulk.get().status()).isEqualTo("ok");
+        assertThat(panel.detail(ALL, "PAY-1213").card().estimateH()).isEqualTo(6.5);
+    }
+
+    @Test
     void ticketRemainingIsWrittenThroughTimeTracking() {
         double estimate = tickets.detail(ALL, "PAY-1213").card().estimateH();
         double before = tickets.detail(ALL, "PAY-1213").card().remainingH();

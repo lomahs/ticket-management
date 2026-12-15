@@ -52,7 +52,7 @@ export const structurePreviewQuery = (anken: string | null, body: Schemas['Struc
 /** Settings writes can re-sync or change derived data everywhere, so they refresh every screen. */
 function useSettingsWrite<T, R>(fn: (v: T) => Promise<R>) {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries() });
+  return useMutation({ mutationFn: fn, onSuccess: () => { void qc.invalidateQueries(); } });
 }
 
 export const useSaveJira = () => useSettingsWrite((b: Schemas['JiraIn']) => unwrap(http.PUT('/api/v1/settings/jira', { body: b })));
@@ -84,7 +84,7 @@ export const useSaveStepWeights = (anken: string | null) => useSettingsWrite((bo
   unwrap(http.PUT('/api/v1/settings/step-weights', { body, params: { query: ankenParam(anken) } })));
 export const useResetStepWeights = (anken: string) => useSettingsWrite(() =>
   unwrap(http.DELETE('/api/v1/settings/step-weights', { params: { query: { anken } } })));
-/** Copies another anken's (or the default's) structure and name rules into `epic`; runs a full sync. */
+/** Copies another anken's (or the default's) structure and name rules into `epic`; reclassifies cached issues. */
 export const useCopyAnkenSettings = (epic: string) => useSettingsWrite((from: string) =>
   unwrap(http.POST('/api/v1/settings/anken/{epic}/copy', { params: { path: { epic } }, body: { from } })));
 export const useAddHoliday = () => useSettingsWrite((b: Schemas['HolidayIn']) => unwrap(http.POST('/api/v1/holidays', { body: b })));

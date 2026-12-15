@@ -176,14 +176,12 @@ public class OnboardingService {
     }
 
     /**
-     * Step 1: tracks the epic when it is not yet (a full sync) and starts its onboarding at step 2; the PIM becomes a member of
-     * the anken. An epic being onboarded already resumes. Not one transaction: tracking runs a sync.
+     * Step 1: tracks the epic when it is not yet (one epic import) and starts its onboarding at step 2; the PIM becomes a member of
+     * the anken. An epic being onboarded already resumes. The Jira read precedes the local transfer.
      */
     public OnboardingView start(Viewer actor, String key) {
         JiraSettingsService.EpicLookup e = jira.lookupEpic(key);
-        if (!e.tracked()) {
-            jira.addEpic(e.key());
-        }
+        jira.importForOnboarding(e);
         Onboarding existing = repo.find(e.key()).orElse(null);
         if (existing != null) {
             return view(existing);
@@ -218,9 +216,9 @@ public class OnboardingService {
     }
 
     /**
-     * Links a draft anken to its epic once it exists: the epic is tracked (a full sync) when it is not yet, then everything of
+     * Links a draft anken to its epic once it exists: the epic is tracked (one epic import) when it is not yet, then everything of
      * the draft moves under it, and the estimation rows take the epic's Tasks that match their template Task. Refused when the
-     * epic is being onboarded already or has an estimation of its own. Not one transaction: tracking runs a sync.
+     * epic is being onboarded already or has an estimation of its own. The Jira read precedes the local transfer.
      */
     public OnboardingView link(Viewer actor, String draft, String key) {
         Onboarding o = require(draft);
@@ -234,10 +232,8 @@ public class OnboardingService {
         if (!estimation.findByEpic(e.key()).isEmpty()) {
             throw new Invalid(e.key() + " has an estimation already", "key");
         }
-        jira.moveStructure(draft, e.key()); // before tracking it, so its sync reads the draft's phases and Tasks
-        if (!e.tracked()) {
-            jira.addEpic(e.key());
-        }
+        jira.importForOnboarding(e);
+        jira.moveStructure(draft, e.key());
         drafts.moveTo(draft, e.key());
         save(actor, e.key(), o.step(), null, null);
         relinkTasks(e.key());

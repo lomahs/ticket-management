@@ -130,7 +130,7 @@ function NameRulesForm({ v, anken }: { v: Schemas['NameRulesView']; anken: strin
         </div>
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <Button disabled={save.isPending || !!p?.error || !!tp?.error} onClick={() => save.mutate({ rule, aliases, task_rule: taskRule }, {
-            onSuccess: () => toast('Name rules saved · synced'), onError: (e) => toast(errorMessage(e), true),
+            onSuccess: () => toast('Name rules saved'), onError: (e) => toast(errorMessage(e), true),
           })}>Save</Button>
         </div>
       </Section>
