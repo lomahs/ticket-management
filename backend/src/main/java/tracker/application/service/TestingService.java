@@ -22,7 +22,9 @@ import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 import tracker.application.service.TestingRuns.Batch;
-import tracker.application.service.TestingRuns.Outcome;
+import tracker.application.service.TestingRuns.FileProgress;
+import tracker.application.service.TestingRuns.Kind;
+import tracker.application.service.TestingRuns.State;
 import tracker.application.service.TestingRuns.RunView;
 
 import org.jspecify.annotations.Nullable;
@@ -36,6 +38,7 @@ import tracker.application.TrackerContextLoader;
 import tracker.application.ports.FolderDialog;
 import tracker.application.ports.TestWorkbooks;
 import tracker.application.ports.TestWorkbooks.ClearBlock;
+import tracker.application.ports.TestWorkbooks.Operation;
 import tracker.application.ports.TestWorkbooks.Read;
 import tracker.application.ports.TestingRepository;
 import tracker.application.ports.TestingRepository.TestFile;
@@ -49,7 +52,6 @@ import tracker.domain.Viewer;
 import tracker.domain.testing.ResultStatuses.Status;
 import tracker.domain.testing.TestLinks;
 import tracker.domain.testing.ScopeGroups.Group;
-import tracker.domain.testing.SheetConfig;
 import tracker.domain.testing.TestCase;
 import tracker.domain.testing.TestFigures;
 import tracker.domain.testing.TestFigures.DailyRow;
@@ -59,8 +61,8 @@ import tracker.domain.testing.TestPlan;
 import tracker.domain.testing.TestPlan.Burndown;
 import tracker.domain.testing.TestPlan.FunctionTests;
 import tracker.domain.testing.TestingConfig;
-import tracker.domain.testing.ToolDataDiff;
-import tracker.domain.testing.ToolDataDiff.BlockDiff;
+import tracker.domain.testing.ToolIssue;
+import tracker.domain.testing.ToolIssue.Code;
 
 /**
  * Test case management (spec 2026-12-12): the anken's folder of Excel test case files is loaded into a preview (R3, R4),
@@ -112,11 +114,6 @@ public class TestingService {
 
     /** @param loadedAt when the folder was last loaded; null when it was not since the app started */
     public record SourceView(@Nullable String path, @Nullable String loadedAt, List<FileRow> files) {
-    }
-
-    /** @param action create (no TOOL_DATA) or check; @param changes whether Apply would change the file */
-    public record ToolDataResult(String file, String action, List<SheetConfig> detected, List<BlockDiff> diff, boolean changes,
-                                 @Nullable String error) {
     }
 
     public record ClearResult(String file, List<ClearBlock> blocks, int rows, @Nullable String error) {
@@ -259,10 +256,11 @@ public class TestingService {
         Map<String, Path> paths = new TreeMap<>(TestingWorkspace.NAME_ORDER);
         for (Path file : list(dir)) paths.put(nameOf(dir, file), file);
         Map<String, Loaded> files = new ConcurrentHashMap<>();
-        return new Batch("load", List.copyOf(paths.keySet()), name -> {
+        return new Batch(Kind.LOAD, List.copyOf(paths.keySet()), name -> {
             Loaded loaded = read(paths.get(name));
             files.put(name, loaded);
-            return new Outcome(loaded.error(), null);
+            return loaded.error() == null ? FileProgress.state(name, State.DONE)
+                    : FileProgress.failed(name, ToolIssue.failure(Code.FILE_ERROR, loaded.error()));
         }, () -> workspace.publish(epic, previous, new Preview(path, Instant.now(clock).toString(), files)));
     }
 
@@ -332,51 +330,45 @@ public class TestingService {
 
     // ---- Tool: TOOL_DATA and Clear results ----
 
-    /** Create TOOL_DATA for a file without it, Check it for a file with it; written only on {@code apply} (R7). */
-    public List<ToolDataResult> toolData(AnkenScope scope, String epic, List<String> files, boolean apply) {
+    public List<FileProgress> toolData(AnkenScope scope, String epic, List<String> files, Operation operation) {
         return runs.exclusive(epic, () -> {
-            Batch batch = toolBatch(epic, files, apply);
-            return batch.names().stream().map(name -> runs.workbook(() -> batch.process().apply(name).result())).toList();
+            Batch batch = toolBatch(epic, files, operation);
+            return batch.names().stream().map(name -> runs.workbook(() -> batch.process().apply(name))).toList();
         });
     }
 
-    public RunView startToolData(String epic, List<String> files, boolean apply) {
-        return runs.start(epic, () -> toolBatch(epic, files, apply));
+    public RunView startToolData(String epic, List<String> files, Operation operation) {
+        return runs.start(epic, () -> toolBatch(epic, files, operation));
     }
 
-    private Batch toolBatch(String epic, List<String> files, boolean apply) {
+    private Batch toolBatch(String epic, List<String> files, Operation operation) {
+        if (operation == null) throw new Invalid("Choose create, check or update", "operation");
+        if (files == null || files.isEmpty()) throw new Invalid("Choose at least one file", "files");
         Preview p = requirePreview(epic);
         List<String> selected = names(p, files).stream().distinct().toList();
         TestingConfig config = config(repo.configs());
-        boolean create = selected.stream().noneMatch(name -> {
-            Read read = p.files().get(name).read();
-            return read != null && read.hasToolData();
-        });
-        return new Batch(apply ? "write" : create ? "create" : "check", selected, name -> {
-            ToolDataResult result = toolDataOne(epic, p, config, name, apply);
-            return new Outcome(result.error(), result);
-        }, () -> {});
+        return new Batch(Kind.valueOf(operation.name()), selected, name -> toolDataOne(epic, p, config, name, operation), () -> {});
     }
 
-    private ToolDataResult toolDataOne(String epic, Preview p, TestingConfig config, String name, boolean apply) {
+    private FileProgress toolDataOne(String epic, Preview p, TestingConfig config, String name, Operation operation) {
         Path file = resolve(p, name);
-        Read r = p.files().get(name).read();
-        boolean check = r != null && r.hasToolData();
-        String action = check ? "check" : "create";
         try {
-            List<SheetConfig> detected = workbooks.detect(file, config.labels());
-            List<BlockDiff> diff = check ? ToolDataDiff.diff(r.blocks(), detected) : List.of();
-            boolean changes = !detected.isEmpty() && (!check || !diff.isEmpty());
-            String error = detected.isEmpty() ? "No test case layout found by the sheet labels" : null;
-            if (apply && changes) {
-                workbooks.writeToolData(file, detected);
+            var report = workbooks.toolData(file, config.labels(), operation);
+            if (!report.issues().isEmpty()) return new FileProgress(name, State.FAILED, report.issues(), false, false);
+            if (operation == Operation.CHECK && !report.differences().isEmpty()) {
+                return new FileProgress(name, State.FAILED, report.differences(), true, false);
+            }
+            if (report.needsWrite(operation)) {
                 Loaded loaded = read(file);
                 workspace.update(epic, p, name, loaded);
-                if (loaded.error() != null) error = "TOOL_DATA written but reread failed: " + loaded.error();
+                if (loaded.error() != null) {
+                    return FileProgress.failed(name, ToolIssue.failure(Code.REREAD_FAILED, loaded.error()));
+                }
             }
-            return new ToolDataResult(name, action, detected, diff, changes, error);
+            boolean alreadyCurrent = operation == Operation.UPDATE && report.differences().isEmpty();
+            return new FileProgress(name, State.DONE, List.of(), false, alreadyCurrent);
         } catch (TestWorkbooks.Failed e) {
-            return new ToolDataResult(name, action, List.of(), List.of(), false, e.getMessage());
+            return FileProgress.failed(name, ToolIssue.failure(Code.FILE_ERROR, e.getMessage()));
         }
     }
 

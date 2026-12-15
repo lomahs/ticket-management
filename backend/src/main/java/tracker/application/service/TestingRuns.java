@@ -1,7 +1,6 @@
 package tracker.application.service;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -20,14 +19,46 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import tracker.application.AppError.Conflict;
-import tracker.application.service.TestingService.ToolDataResult;
+import tracker.domain.testing.ToolIssue;
+import tracker.domain.testing.ToolIssue.Code;
 
 /** A single operation per anken. Only the current or most recent parallel run is retained. */
 @Service
 public class TestingRuns {
-    public record FileProgress(String file, String state, @Nullable String error) {}
-    public record RunView(String runId, String kind, boolean running, int total, int completed, int failed,
-                          List<FileProgress> files, List<ToolDataResult> results, @Nullable String error) {}
+    public enum Kind {
+        LOAD, CREATE, CHECK, UPDATE;
+
+        @Override
+        public String toString() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    public enum State {
+        WAITING, WORKING, DONE, FAILED;
+
+        @Override
+        public String toString() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+    }
+
+    public record FileProgress(String file, State state, List<ToolIssue> issues, boolean canUpdate, boolean alreadyUpToDate) {
+        public FileProgress {
+            issues = List.copyOf(issues);
+        }
+
+        static FileProgress state(String file, State state) {
+            return new FileProgress(file, state, List.of(), false, false);
+        }
+
+        static FileProgress failed(String file, ToolIssue issue) {
+            return new FileProgress(file, State.FAILED, List.of(issue), false, false);
+        }
+    }
+
+    public record RunView(String runId, Kind kind, boolean running, int total, int completed, int failed,
+                          List<FileProgress> files, @Nullable String error) {}
 
     private final Set<String> busy = ConcurrentHashMap.newKeySet();
     private final Map<String, Run> current = new ConcurrentHashMap<>();
@@ -74,8 +105,7 @@ public class TestingRuns {
         }
     }
 
-    record Outcome(@Nullable String error, @Nullable ToolDataResult result) {}
-    record Batch(String kind, List<String> names, Function<String, Outcome> process, Runnable finish) {}
+    record Batch(Kind kind, List<String> names, Function<String, FileProgress> process, Runnable finish) {}
 
     RunView start(String epic, Supplier<Batch> prepare) {
         reserve(epic);
@@ -125,20 +155,18 @@ public class TestingRuns {
             String name = batch.names().get(index);
             synchronized (run) {
                 if (run.error != null) return;
-                run.files.set(index, new FileProgress(name, "working", null));
+                run.files.set(index, FileProgress.state(name, State.WORKING));
             }
-            Outcome outcome;
+            FileProgress outcome;
             try {
                 outcome = batch.process().apply(name);
             } catch (RuntimeException e) {
-                outcome = new Outcome(e.toString(), null);
+                outcome = FileProgress.failed(name, ToolIssue.failure(Code.FILE_ERROR, e.toString()));
             }
             synchronized (run) {
-                boolean bad = outcome.error() != null;
-                run.files.set(index, new FileProgress(name, bad ? "failed" : "done", outcome.error()));
-                run.results.set(index, outcome.result());
+                run.files.set(index, outcome);
                 run.completed++;
-                if (bad) run.failed++;
+                if (outcome.state() == State.FAILED) run.failed++;
             }
         } catch (RuntimeException | Error failure) {
             synchronized (run) {
@@ -154,9 +182,8 @@ public class TestingRuns {
 
     private static final class Run {
         final String id = UUID.randomUUID().toString();
-        final String kind;
+        final Kind kind;
         final List<FileProgress> files;
-        final List<ToolDataResult> results;
         int next;
         int active;
         int completed;
@@ -164,16 +191,14 @@ public class TestingRuns {
         boolean running = true;
         @Nullable String error;
 
-        Run(String kind, List<String> names) {
+        Run(Kind kind, List<String> names) {
             this.kind = kind;
             files = new ArrayList<>(names.size());
-            names.forEach(name -> files.add(new FileProgress(name, "waiting", null)));
-            results = new ArrayList<>(Collections.nCopies(names.size(), null));
+            names.forEach(name -> files.add(FileProgress.state(name, State.WAITING)));
         }
 
         synchronized RunView snapshot() {
-            return new RunView(id, kind, running, files.size(), completed, failed, List.copyOf(files),
-                    running ? List.of() : results.stream().filter(java.util.Objects::nonNull).toList(), error);
+            return new RunView(id, kind, running, files.size(), completed, failed, List.copyOf(files), error);
         }
     }
 }

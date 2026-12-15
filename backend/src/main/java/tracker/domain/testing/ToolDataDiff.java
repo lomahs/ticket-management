@@ -1,46 +1,59 @@
 package tracker.domain.testing;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 
-/**
- * What the detection would change about a TOOL_DATA sheet that exists: blocks matched on (sheet, device), as in
- * {@code test-management}.
- */
+import tracker.domain.testing.ToolIssue.Code;
+
+/** Compares validated TOOL_DATA blocks by sheet and device. */
 public final class ToolDataDiff {
     private ToolDataDiff() {
     }
 
-    /** @param kind added, removed or changed; @param fields the TOOL_DATA columns that differ, for a changed block */
-    public record BlockDiff(String sheet, String device, String kind, List<String> fields) {
+    // Match Excel sheet names the same way as Workbook.getSheet, preserving the original spelling in issues.
+    private static final Comparator<SheetConfig> BY_BLOCK = Comparator
+            .comparing(SheetConfig::sheet, String.CASE_INSENSITIVE_ORDER).thenComparing(SheetConfig::device);
+
+    public static List<ToolIssue> duplicates(List<SheetConfig> blocks) {
+        Set<SheetConfig> seen = new TreeSet<>(BY_BLOCK);
+        Set<SheetConfig> reported = new TreeSet<>(BY_BLOCK);
+        List<ToolIssue> issues = new ArrayList<>();
+        for (SheetConfig block : blocks) {
+            if (!seen.add(block) && reported.add(block)) {
+                issues.add(ToolIssue.block(Code.DUPLICATE_BLOCK, block.sheet(), block.device()));
+            }
+        }
+        return issues;
     }
 
-    /** Changed and removed blocks in the sheet's order, then the added ones in the detection's; nothing when they agree. */
-    public static List<BlockDiff> diff(List<SheetConfig> existing, List<SheetConfig> detected) {
-        Map<List<String>, SheetConfig> found = new LinkedHashMap<>();
-        detected.forEach(c -> found.put(List.of(c.sheet(), c.device()), c));
-        Map<List<String>, SheetConfig> have = new LinkedHashMap<>();
-        existing.forEach(c -> have.put(List.of(c.sheet(), c.device()), c));
-        List<BlockDiff> out = new ArrayList<>();
-        have.forEach((k, mine) -> {
-            SheetConfig theirs = found.get(k);
-            if (theirs == null) {
-                out.add(new BlockDiff(mine.sheet(), mine.device(), "removed", List.of()));
-                return;
+    /** Changes in TOOL_DATA order followed by additions in detection order. */
+    public static List<ToolIssue> diff(List<SheetConfig> existing, List<SheetConfig> detected, Set<String> sheets) {
+        Set<String> present = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        present.addAll(sheets);
+        Map<SheetConfig, SheetConfig> remaining = new TreeMap<>(BY_BLOCK);
+        detected.forEach(c -> remaining.put(c, c));
+        Set<String> removed = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        List<ToolIssue> issues = new ArrayList<>();
+        for (SheetConfig stored : existing) {
+            SheetConfig found = remaining.remove(stored);
+            if (!present.contains(stored.sheet())) {
+                if (removed.add(stored.sheet())) issues.add(ToolIssue.block(Code.SHEET_REMOVED, stored.sheet(), null));
+            } else if (found == null) {
+                issues.add(ToolIssue.block(Code.BLOCK_REMOVED, stored.sheet(), stored.device()));
+            } else {
+                for (String field : SheetConfig.COLUMNS.subList(2, SheetConfig.COLUMNS.size())) {
+                    if (!stored.get(field).equals(found.get(field))) issues.add(ToolIssue.changed(stored, found, field));
+                }
             }
-            List<String> fields = SheetConfig.COLUMNS.subList(2, SheetConfig.COLUMNS.size()).stream()
-                    .filter(f -> !mine.get(f).equals(theirs.get(f))).toList();
-            if (!fields.isEmpty()) {
-                out.add(new BlockDiff(mine.sheet(), mine.device(), "changed", fields));
-            }
-        });
-        found.forEach((k, c) -> {
-            if (!have.containsKey(k)) {
-                out.add(new BlockDiff(c.sheet(), c.device(), "added", List.of()));
-            }
-        });
-        return out;
+        }
+        for (SheetConfig block : detected) {
+            if (remaining.containsKey(block)) issues.add(ToolIssue.block(Code.BLOCK_ADDED, block.sheet(), block.device()));
+        }
+        return List.copyOf(issues);
     }
 }

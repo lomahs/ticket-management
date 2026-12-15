@@ -76,11 +76,22 @@ class ApiTestingTest extends ApiTestSupport {
             assertThat(current.json().get("running").asBoolean()).isFalse();
             assertThat(current.json().get("completed").asInt()).isEqualTo(3);
         });
-        Res preview = call(json(post(path + "/tool-data"), Map.of("files", List.of(), "apply", false)).with(as(PIM)));
-        assertThat(preview.status()).isEqualTo(202);
-        assertThat(preview.json().get("run_id").asText()).isNotEqualTo(id);
+        var file = call(get(path + "/current").with(as(PIM))).json().path("files").get(0).path("file").asText();
+        var request = Map.of("files", List.of(file), "operation", "check");
+        problem(call(json(post(path + "/tool-data"), request).with(as(AN))), 403, "forbidden");
+        problem(call(json(post(path + "/tool-data"), Map.of("files", List.of(), "operation", "check")).with(as(PIM))), 400, "invalid");
+        problem(call(json(post(path + "/tool-data"), Map.of("files", List.of(file), "apply", true)).with(as(PIM))), 400, "invalid");
+        problem(call(json(post(path + "/tool-data"), Map.of("files", List.of(file), "operation", 0)).with(as(PIM))), 400, "invalid");
+        Res check = call(json(post(path + "/tool-data"), request).with(as(PIM)));
+        assertThat(check.status()).isEqualTo(202);
+        assertThat(check.json().get("run_id").asText()).isNotEqualTo(id);
         await().until(() -> !call(get(path + "/current").with(as(PIM))).json().get("running").asBoolean());
-        assertThat(call(get(path + "/current").with(as(PIM))).json().get("results")).hasSize(3);
+        var run = call(get(path + "/current").with(as(PIM))).json();
+        assertThat(run.has("results")).isFalse();
+        assertThat(run.path("failed").asInt()).isOne();
+        assertThat(run.at("/files/0/issues/0/code").asText()).isEqualTo("HEADER_NOT_FOUND");
+        assertThat(run.at("/files/0/can_update").asBoolean()).isFalse();
+        assertThat(call(json(post(BASE + "/PAY-1100/tool-data"), request).with(as(PIM))).json()).isEqualTo(run.path("files"));
     }
 
     @Test

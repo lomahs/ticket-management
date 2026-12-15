@@ -3,6 +3,9 @@ package tracker.adapters.web;
 import java.util.List;
 import java.util.Map;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -34,7 +37,8 @@ import tracker.application.service.TestingService.TestDailyView;
 import tracker.application.service.TestingService.FunctionOption;
 import tracker.application.service.TestingService.SourceView;
 import tracker.application.service.TestingService.SummaryView;
-import tracker.application.service.TestingService.ToolDataResult;
+import tracker.application.ports.TestWorkbooks.Operation;
+import tracker.application.service.TestingRuns.FileProgress;
 import tracker.domain.AnkenScope;
 import tracker.domain.Feature;
 import tracker.domain.Level;
@@ -62,7 +66,7 @@ public class TestingApi {
     public record FilesIn(@Nullable List<String> files) {
     }
 
-    public record ToolDataIn(@Nullable List<String> files, boolean apply) {
+    public record ToolDataIn(@NotNull Operation operation, @NotEmpty List<@NotEmpty String> files) {
     }
 
     /** @param keep the statuses whose rows keep their results */
@@ -120,9 +124,9 @@ public class TestingApi {
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
     @PostMapping("/{epic}/runs/tool-data")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public RunView startToolData(@PathVariable String epic, @RequestBody ToolDataIn body, Viewer viewer) {
+    public RunView startToolData(@PathVariable String epic, @Valid @RequestBody ToolDataIn body, Viewer viewer) {
         scope(viewer, epic);
-        return testing.startToolData(epic, orEmpty(body.files()), body.apply());
+        return testing.startToolData(epic, body.files(), body.operation());
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
@@ -143,8 +147,8 @@ public class TestingApi {
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
     @PostMapping("/{epic}/tool-data")
-    public List<ToolDataResult> toolData(@PathVariable String epic, @RequestBody ToolDataIn body, Viewer viewer) {
-        return testing.toolData(scope(viewer, epic), epic, orEmpty(body.files()), body.apply());
+    public List<FileProgress> toolData(@PathVariable String epic, @Valid @RequestBody ToolDataIn body, Viewer viewer) {
+        return testing.toolData(scope(viewer, epic), epic, body.files(), body.operation());
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)

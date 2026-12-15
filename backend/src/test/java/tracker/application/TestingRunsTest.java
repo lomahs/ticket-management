@@ -24,9 +24,13 @@ import org.junit.jupiter.api.io.TempDir;
 
 import tracker.application.AppError.Conflict;
 import tracker.application.ports.TestWorkbooks;
+import tracker.application.ports.TestWorkbooks.Operation;
+import tracker.domain.testing.ToolIssue;
+import tracker.domain.testing.ToolIssue.Code;
 import tracker.application.ports.TestWorkbooks.Read;
 import tracker.application.ports.TestingRepository;
 import tracker.application.service.TestingRuns;
+import tracker.application.service.TestingRuns.State;
 import tracker.application.service.TestingService;
 import tracker.application.service.TestingWorkspace;
 import tracker.application.service.TestingWorkspace.Preview;
@@ -69,7 +73,7 @@ class TestingRunsTest {
                 var current = runs.current(EPIC);
                 assertThat(current.runId()).isEqualTo(started.runId());
                 assertThat(current.completed()).isEqualTo(1);
-                assertThat(current.files()).extracting(TestingRuns.FileProgress::state).containsExactly("working", "done");
+                assertThat(current.files()).extracting(TestingRuns.FileProgress::state).containsExactly(State.WORKING, State.DONE);
                 assertThat(workspace.get(EPIC)).isSameAs(previous);
             });
             assertThatThrownBy(() -> service.startLoad(EPIC)).isInstanceOf(Conflict.class);
@@ -77,8 +81,8 @@ class TestingRunsTest {
             assertThatThrownBy(() -> service.upload(null, EPIC, List.of(), null)).isInstanceOf(Conflict.class);
             assertThatThrownBy(() -> service.clear(null, EPIC, List.of(), List.of(), false)).isInstanceOf(Conflict.class);
             assertThatThrownBy(() -> service.load(null, EPIC)).isInstanceOf(Conflict.class);
-            assertThatThrownBy(() -> service.toolData(null, EPIC, List.of(), true)).isInstanceOf(Conflict.class);
-            assertThatThrownBy(() -> service.startToolData(EPIC, List.of(), false)).isInstanceOf(Conflict.class);
+            assertThatThrownBy(() -> service.toolData(null, EPIC, List.of(), Operation.CREATE)).isInstanceOf(Conflict.class);
+            assertThatThrownBy(() -> service.startToolData(EPIC, List.of(), Operation.CHECK)).isInstanceOf(Conflict.class);
             assertThat(runs.current(EPIC).runId()).isEqualTo(started.runId());
         } finally {
             release.countDown();
@@ -228,32 +232,56 @@ class TestingRunsTest {
     }
 
     @Test
-    void applyRereadsOnlySuccessfulWritesAndDistinguishesRereadFailure() {
+    void createRereadsOnlySuccessfulWritesAndDistinguishesRereadFailure() {
         var blocks = List.of(new SheetConfig("Cases", "Phone", 2, 4, "A", "B", "C", "D", "E", "F", "G"));
         Read read = new Read(true, blocks, List.of());
         Loaded missing = new Loaded(empty, null);
         when(repo.folder(EPIC)).thenReturn(dir.toString());
         workspace.publish(EPIC, null, new Preview(dir.toString(), "before", Map.of(
                 "ok.xlsx", missing, "locked.xlsx", missing, "bad.xlsx", missing, "unchanged.xlsx", new Loaded(read, null))));
-        when(books.detect(any(), any())).thenReturn(blocks);
-        doThrow(new TestWorkbooks.Failed("locked")).when(books).writeToolData(dir.resolve("locked.xlsx"), blocks);
+        when(books.toolData(any(), any(), eq(Operation.CREATE)))
+                .thenReturn(new TestWorkbooks.Detection(blocks, List.of(), List.of()));
+        when(books.toolData(eq(dir.resolve("locked.xlsx")), any(), eq(Operation.CREATE)))
+                .thenThrow(new TestWorkbooks.Failed("locked"));
         when(books.read(dir.resolve("ok.xlsx"))).thenReturn(read);
         when(books.read(dir.resolve("bad.xlsx"))).thenThrow(new TestWorkbooks.Failed("bad.xlsx"));
-        var files = List.of("locked.xlsx", "ok.xlsx", "unchanged.xlsx", "bad.xlsx", "ok.xlsx");
-        service.startToolData(EPIC, files, false);
+        service.startToolData(EPIC, List.of("locked.xlsx", "ok.xlsx", "bad.xlsx", "ok.xlsx"), Operation.CREATE);
         await().until(() -> !runs.current(EPIC).running());
-        verify(books, never()).writeToolData(any(), any());
-        verify(books, never()).read(any());
-        service.startToolData(EPIC, files, true);
-        await().until(() -> !runs.current(EPIC).running());
-        assertThat(runs.current(EPIC).results()).extracting(TestingService.ToolDataResult::error)
-                .containsExactly("locked", null, null, "TOOL_DATA written but reread failed: bad.xlsx");
-        verify(repo, times(2)).configs();
+        var run = runs.current(EPIC);
+        assertThat(run.failed()).isEqualTo(2);
+        assertThat(run.files()).extracting(TestingRuns.FileProgress::state).containsExactly(State.FAILED, State.DONE, State.FAILED);
+        assertThat(run.files().getFirst().issues()).containsExactly(ToolIssue.failure(Code.FILE_ERROR, "locked"));
+        assertThat(run.files().getLast().issues()).containsExactly(ToolIssue.failure(Code.REREAD_FAILED, "bad.xlsx"));
         verify(books, times(2)).read(any());
-        verify(books).read(dir.resolve("ok.xlsx"));
-        verify(books).read(dir.resolve("bad.xlsx"));
-        verify(books, never()).writeToolData(eq(dir.resolve("unchanged.xlsx")), any());
         assertThat(workspace.get(EPIC).files().get("ok.xlsx").read()).isEqualTo(read);
         assertThat(workspace.get(EPIC).files().get("bad.xlsx").error()).isEqualTo("bad.xlsx");
+    }
+
+    @Test
+    void checkPublishesDifferencesBeforeTheOtherFileFinishes() throws Exception {
+        when(repo.folder(EPIC)).thenReturn(dir.toString());
+        var loaded = new Loaded(empty, null);
+        workspace.publish(EPIC, null, new Preview(dir.toString(), "before", Map.of("a.xlsx", loaded, "b.xlsx", loaded)));
+        var release = new CountDownLatch(1);
+        var issue = ToolIssue.block(Code.BLOCK_ADDED, "Login", "iPad");
+        when(books.toolData(eq(dir.resolve("a.xlsx")), any(), eq(Operation.CHECK))).thenAnswer(call -> {
+            release.await(5, TimeUnit.SECONDS);
+            return new TestWorkbooks.Detection(List.of(), List.of(), List.of());
+        });
+        when(books.toolData(eq(dir.resolve("b.xlsx")), any(), eq(Operation.CHECK)))
+                .thenReturn(new TestWorkbooks.Detection(List.of(), List.of(), List.of(issue)));
+        try {
+            service.startToolData(EPIC, List.of("a.xlsx", "b.xlsx"), Operation.CHECK);
+            await().until(() -> runs.current(EPIC).completed() == 1);
+            var run = runs.current(EPIC);
+            assertThat(run.running()).isTrue();
+            assertThat(run.failed()).isOne();
+            assertThat(run.files().getLast().issues()).containsExactly(issue);
+            assertThat(run.files().getLast().canUpdate()).isTrue();
+        } finally {
+            release.countDown();
+        }
+        await().until(() -> !runs.current(EPIC).running());
+        verify(books, never()).read(any());
     }
 }

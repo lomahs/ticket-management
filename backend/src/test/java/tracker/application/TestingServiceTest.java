@@ -27,10 +27,14 @@ import tracker.application.service.TicketService;
 import tracker.application.service.TicketService.NewTicket;
 import tracker.application.settings.SettingsStore;
 import tracker.application.ports.TestWorkbooks;
+import tracker.application.ports.TestWorkbooks.Operation;
+import tracker.domain.testing.ToolIssue;
+import tracker.domain.testing.ToolIssue.Code;
 import tracker.application.ports.TestingRepository;
 import tracker.application.service.DetailPlanService;
 import tracker.application.service.DetailPlanService.DayHours;
 import tracker.application.service.DetailPlanService.MatrixLine;
+import tracker.application.service.TestingRuns.State;
 import tracker.application.service.TestingService;
 import tracker.application.service.TestingService.FileRow;
 import tracker.application.service.TestingService.FunctionOption;
@@ -154,24 +158,57 @@ class TestingServiceTest {
     }
 
     @Test
-    void toolDataPreviewsThenApplies() {
+    void createRejectsEntireWorkbookWhenSecondSheetIsIncomplete() throws IOException {
+        var search = twoDeviceSheet(List.of(row(1, "FPT")));
+        search.get(1).set(11, null);
+        Path file = workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "FPT"))))
+                .sheet("Search", search).write(dir, "partial.xlsx");
+        byte[] before = Files.readAllBytes(file);
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        testing.load(SCOPE, EPIC);
+
+        var result = testing.toolData(SCOPE, EPIC, List.of("partial.xlsx"), Operation.CREATE).getFirst();
+        assertThat(workbooks.read(file).hasToolData()).isFalse();
+        assertThat(Files.readAllBytes(file)).isEqualTo(before);
+        assertThat(rowOf("partial.xlsx").hasToolData()).isFalse();
+        assertThat(result.issues()).singleElement().satisfies(issue -> {
+            assertThat(issue.code()).isEqualTo(Code.RESULT_COLUMNS_MISSING);
+            assertThat(issue.sheet()).isEqualTo("Search");
+            assertThat(issue.device()).isEqualTo("iPad");
+            assertThat(issue.labels()).containsOnlyKeys("note_col");
+        });
+    }
+
+    @Test
+    void toolDataCreatesImmediatelyAndChecksCurrentContents() {
         Path f = workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "FPT", "OK"), row(2, "FPT")))).write(dir, "TC_N.xlsx");
         testing.setFolder(SCOPE, EPIC, dir.toString());
         testing.load(SCOPE, EPIC);
 
-        var preview = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), false).get(0);
-        assertThat(preview.action()).isEqualTo("create");
-        assertThat(preview.detected()).hasSize(2);
-        assertThat(preview.changes()).isTrue();
-        assertThat(workbooks.read(f).hasToolData()).isFalse();
-
-        testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), true);
+        var result = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.CREATE).getFirst();
+        assertThat(result.state()).isEqualTo(State.DONE);
+        assertThat(result.issues()).isEmpty();
         assertThat(workbooks.read(f).hasToolData()).isTrue();
         assertThat(rowOf("TC_N.xlsx")).extracting(FileRow::hasToolData, FileRow::cases).containsExactly(true, 4);
 
-        var check = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), false).get(0);
-        assertThat(check.action()).isEqualTo("check");
-        assertThat(check.changes()).isFalse();
+        var check = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.CHECK).get(0);
+        assertThat(check.state()).isEqualTo(State.DONE);
+        assertThat(check.issues()).isEmpty();
+        var exists = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.CREATE).getFirst();
+        assertThat(exists.issues()).extracting(ToolIssue::code).containsExactly(Code.TOOL_DATA_EXISTS);
+
+        file("TC_N.xlsx", 1, 0); // external change removes iPad from TOOL_DATA
+        var changed = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.CHECK).getFirst();
+        assertThat(changed.state()).isEqualTo(State.FAILED);
+        assertThat(changed.canUpdate()).isTrue();
+        assertThat(changed.issues()).extracting(ToolIssue::code).containsExactly(Code.BLOCK_ADDED);
+        assertThat(workbooks.read(f).blocks()).hasSize(1);
+        var updated = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.UPDATE).getFirst();
+        assertThat(updated.state()).isEqualTo(State.DONE);
+        assertThat(updated.alreadyUpToDate()).isFalse();
+        assertThat(workbooks.read(f).blocks()).hasSize(2);
+        var current = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.UPDATE).getFirst();
+        assertThat(current.alreadyUpToDate()).isTrue();
     }
 
     @Test
@@ -199,8 +236,8 @@ class TestingServiceTest {
         testing.setFolder(SCOPE, EPIC, inside.toString());
         testing.load(SCOPE, EPIC);
 
-        assertThatThrownBy(() -> testing.toolData(SCOPE, EPIC, List.of("../outside.xlsx"), true)).isInstanceOf(Invalid.class);
-        assertThatThrownBy(() -> testing.toolData(SCOPE, EPIC, List.of(dir.resolve("outside.xlsx").toString()), true))
+        assertThatThrownBy(() -> testing.toolData(SCOPE, EPIC, List.of("../outside.xlsx"), Operation.CREATE)).isInstanceOf(Invalid.class);
+        assertThatThrownBy(() -> testing.toolData(SCOPE, EPIC, List.of(dir.resolve("outside.xlsx").toString()), Operation.CREATE))
                 .isInstanceOf(Invalid.class);
         assertThatThrownBy(() -> testing.clear(SCOPE, EPIC, List.of("TC_Z.xlsx"), List.of(), true)).isInstanceOf(Invalid.class);
         assertThatThrownBy(() -> testing.setFolder(SCOPE, EPIC, dir.resolve("nope").toString())).isInstanceOf(Invalid.class);

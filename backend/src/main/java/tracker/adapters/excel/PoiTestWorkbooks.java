@@ -1,5 +1,7 @@
 package tracker.adapters.excel;
 
+import static tracker.adapters.excel.LayoutDetection.MAX_ROW_SPAN;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -7,10 +9,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.TreeSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
@@ -26,6 +30,9 @@ import tracker.domain.testing.ResultStatuses;
 import tracker.domain.testing.SheetConfig;
 import tracker.domain.testing.SheetLabels;
 import tracker.domain.testing.TestCase;
+import tracker.domain.testing.ToolDataDiff;
+import tracker.domain.testing.ToolIssue;
+import tracker.domain.testing.ToolIssue.Code;
 
 /**
  * The test case files with Apache POI, as {@code test-management} read and wrote them. Reads open the file read-only; writes
@@ -34,8 +41,6 @@ import tracker.domain.testing.TestCase;
 @Component
 public class PoiTestWorkbooks implements TestWorkbooks {
     public static final String TOOL_DATA = "TOOL_DATA";
-    /** A typo like end_row=1000000 would otherwise read a million rows. */
-    private static final int MAX_ROW_SPAN = 100_000;
 
     @Override
     public Read read(Path file) {
@@ -57,48 +62,81 @@ public class PoiTestWorkbooks implements TestWorkbooks {
     }
 
     @Override
-    public List<SheetConfig> detect(Path file, SheetLabels labels) {
-        return withWorkbook(file, wb -> {
-            List<SheetConfig> out = new ArrayList<>();
-            for (Sheet sheet : wb) {
-                if (!TOOL_DATA.equalsIgnoreCase(sheet.getSheetName())) {
-                    out.addAll(LayoutDetection.detect(sheet.getSheetName(), grid(sheet), labels));
-                }
-            }
-            return out;
-        });
+    public Detection toolData(Path file, SheetLabels labels, Operation operation) {
+        if (operation == Operation.CHECK) {
+            return withWorkbook(file, wb -> detect(wb, labels, operation));
+        }
+        return rewrite(file, wb -> {
+            Detection report = detect(wb, labels, operation);
+            if (report.needsWrite(operation)) writeToolData(wb, report.blocks());
+            return report;
+        }, report -> report.needsWrite(operation));
     }
 
-    @Override
-    public void writeToolData(Path file, List<SheetConfig> blocks) {
-        rewrite(file, wb -> {
-            int at = wb.getSheetIndex(TOOL_DATA);
-            if (at < 0) {
-                Sheet existing = toolSheet(wb);
-                at = existing == null ? -1 : wb.getSheetIndex(existing);
+    private static Detection detect(Workbook wb, SheetLabels labels, Operation operation) {
+        Sheet tool = toolSheet(wb);
+        if (operation == Operation.CREATE && tool != null) {
+            return Detection.failed(ToolIssue.failure(Code.TOOL_DATA_EXISTS, null));
+        }
+        if (operation != Operation.CREATE && tool == null) {
+            return Detection.failed(ToolIssue.failure(Code.TOOL_DATA_MISSING, null));
+        }
+        List<SheetConfig> existing;
+        try {
+            existing = tool == null ? List.of() : toolData(tool);
+        } catch (IllegalArgumentException e) {
+            return Detection.failed(ToolIssue.failure(Code.TOOL_DATA_INVALID, e.getMessage()));
+        }
+        List<SheetConfig> blocks = new ArrayList<>();
+        List<ToolIssue> issues = new ArrayList<>(ToolDataDiff.duplicates(existing));
+        Set<String> sheets = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        boolean candidate = false;
+        for (Sheet sheet : wb) {
+            String name = sheet.getSheetName();
+            if (TOOL_DATA.equalsIgnoreCase(name.strip())) continue;
+            sheets.add(name);
+            var layout = LayoutDetection.detect(name, grid(sheet), labels);
+            candidate |= layout.candidate();
+            if (!layout.candidate() && existing.stream().anyMatch(b -> b.sheet().equalsIgnoreCase(name))) {
+                issues.add(ToolIssue.header(name, labels));
             }
-            if (at >= 0) {
-                wb.removeSheetAt(at);
-            }
-            Sheet sheet = wb.createSheet(TOOL_DATA);
-            Row head = sheet.createRow(0);
+            issues.addAll(layout.issues());
+            blocks.addAll(layout.blocks());
+        }
+        if (!candidate && issues.isEmpty()) issues.add(ToolIssue.header(null, labels));
+        issues.addAll(ToolDataDiff.duplicates(blocks));
+        List<ToolIssue> differences = tool != null && issues.isEmpty()
+                ? ToolDataDiff.diff(existing, blocks, sheets) : List.of();
+        return new Detection(blocks, issues, differences);
+    }
+
+    private static void writeToolData(Workbook wb, List<SheetConfig> blocks) {
+        int at = wb.getSheetIndex(TOOL_DATA);
+        if (at < 0) {
+            Sheet existing = toolSheet(wb);
+            at = existing == null ? -1 : wb.getSheetIndex(existing);
+        }
+        if (at >= 0) {
+            wb.removeSheetAt(at);
+        }
+        Sheet sheet = wb.createSheet(TOOL_DATA);
+        Row head = sheet.createRow(0);
+        for (int c = 0; c < SheetConfig.COLUMNS.size(); c++) {
+            head.createCell(c).setCellValue(SheetConfig.COLUMNS.get(c));
+        }
+        for (int r = 0; r < blocks.size(); r++) {
+            Row row = sheet.createRow(r + 1);
+            SheetConfig b = blocks.get(r);
             for (int c = 0; c < SheetConfig.COLUMNS.size(); c++) {
-                head.createCell(c).setCellValue(SheetConfig.COLUMNS.get(c));
-            }
-            for (int r = 0; r < blocks.size(); r++) {
-                Row row = sheet.createRow(r + 1);
-                SheetConfig b = blocks.get(r);
-                for (int c = 0; c < SheetConfig.COLUMNS.size(); c++) {
-                    String col = SheetConfig.COLUMNS.get(c);
-                    Cell cell = row.createCell(c);
-                    if (col.equals("start_row") || col.equals("end_row")) {
-                        cell.setCellValue(Integer.parseInt(b.get(col)));
-                    } else {
-                        cell.setCellValue(b.get(col));
-                    }
+                String col = SheetConfig.COLUMNS.get(c);
+                Cell cell = row.createCell(c);
+                if (col.equals("start_row") || col.equals("end_row")) {
+                    cell.setCellValue(Integer.parseInt(b.get(col)));
+                } else {
+                    cell.setCellValue(b.get(col));
                 }
             }
-        });
+        }
     }
 
     @Override
@@ -108,6 +146,7 @@ public class PoiTestWorkbooks implements TestWorkbooks {
 
     @Override
     public void applyClear(Path file, ResultStatuses statuses, Set<String> keep) {
+        requireClosed(file);
         rewrite(file, wb -> {
             for (Clearing c : plan(wb, statuses, keep).rows()) {
                 Sheet sheet = wb.getSheet(c.block().sheet());
@@ -122,7 +161,8 @@ public class PoiTestWorkbooks implements TestWorkbooks {
                     }
                 }
             }
-        });
+            return true;
+        }, save -> save);
     }
 
     private record Clearing(SheetConfig block, int row) {
@@ -285,10 +325,6 @@ public class PoiTestWorkbooks implements TestWorkbooks {
         T apply(Workbook wb) throws Exception;
     }
 
-    private interface Change {
-        void apply(Workbook wb) throws Exception;
-    }
-
     private static <T> T withWorkbook(Path file, WorkbookFn<T> fn) {
         try (Workbook wb = WorkbookFactory.create(file.toFile(), null, true)) {
             return fn.apply(wb);
@@ -299,19 +335,25 @@ public class PoiTestWorkbooks implements TestWorkbooks {
         }
     }
 
-    /** Loads the file, changes it, saves to a temp file beside it, then moves that over the file. */
-    private static void rewrite(Path file, Change change) {
+    private static void requireClosed(Path file) {
         if (Files.exists(file.resolveSibling("~$" + file.getFileName()))) {
             throw new Failed(file.getFileName() + " is open in Excel: close it, then apply again");
         }
+    }
+
+    /** Loads the file, changes it, saves to a temp file beside it, then moves that over the file. */
+    private static <T> T rewrite(Path file, WorkbookFn<T> change, Predicate<T> save) {
         Path tmp = null;
+        T result;
         try {
             XSSFWorkbook wb;
             try (InputStream in = Files.newInputStream(file)) {
                 wb = new XSSFWorkbook(in);
             }
             try (wb) {
-                change.apply(wb);
+                result = change.apply(wb);
+                if (!save.test(result)) return result;
+                requireClosed(file);
                 tmp = Files.createTempFile(file.toAbsolutePath().getParent(), ".tt-", ".xlsx");
                 try (OutputStream out = Files.newOutputStream(tmp)) {
                     wb.write(out);
@@ -319,6 +361,7 @@ public class PoiTestWorkbooks implements TestWorkbooks {
             }
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             tmp = null;
+            return result;
         } catch (Failed e) {
             throw e;
         } catch (Exception e) {

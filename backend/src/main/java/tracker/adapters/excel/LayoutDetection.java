@@ -2,25 +2,34 @@ package tracker.adapters.excel;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 import tracker.domain.testing.SheetConfig;
 import tracker.domain.testing.SheetLabels;
+import tracker.domain.testing.ToolIssue;
+import tracker.domain.testing.ToolIssue.Code;
 
 /**
  * Detects the TOOL_DATA rows of a sheet from its labels, as {@code test-management}'s detection: a header row holds a test
  * number label and, after it, a scope label; the row with the most device cells in the window above it names the devices;
  * each device's five result columns are found on the header row or the row below, between its device cell and the next;
- * data runs from the first numbered row below the header to the last non-blank row. A block missing a column is left out.
+ * data runs from the first numbered row below the header to the last non-blank row. Every incomplete block is reported.
  */
 final class LayoutDetection {
     private LayoutDetection() {
     }
 
+    static final int MAX_ROW_SPAN = 100_000;
+
+    record Layout(boolean candidate, List<SheetConfig> blocks, List<ToolIssue> issues) {}
+
     /** @param rows the sheet's cells as trimmed text, row by row */
-    static List<SheetConfig> detect(String sheet, List<List<String>> rows, SheetLabels labels) {
+    static Layout detect(String sheet, List<List<String>> rows, SheetLabels labels) {
         List<SheetConfig> out = new ArrayList<>();
+        List<ToolIssue> issues = new ArrayList<>();
+        boolean candidate = false;
         int scan = Math.min(rows.size(), labels.maxHeaderScanRows());
         for (int h = 0; h < scan; h++) {
             List<String> row = rows.get(h);
@@ -37,8 +46,12 @@ final class LayoutDetection {
                 }
             }
             if (noCol < 0 || scopeCol < 0) continue;
+            candidate = true;
             List<int[]> devices = deviceRow(rows, h, labels);
-            if (devices.isEmpty()) continue;
+            if (devices.isEmpty()) {
+                issues.add(ToolIssue.deviceMissing(sheet, h + 1, labels));
+                continue;
+            }
             int width = Math.max(row.size(), h + 1 < rows.size() ? rows.get(h + 1).size() : 0);
             int start = firstDataRow(rows, h, noCol, labels);
             Integer end = null;
@@ -46,26 +59,37 @@ final class LayoutDetection {
                 int deviceCol = devices.get(p)[0];
                 int blockEnd = p + 1 < devices.size() ? devices.get(p + 1)[0] : width;
                 Map<String, Integer> cols = subColumns(rows, h, deviceCol, blockEnd, labels);
-                if (cols.size() < SheetLabels.RESULT_FIELDS.size()) continue;
+                String device = rows.get(devices.get(p)[1]).get(deviceCol);
+                if (cols.size() < SheetLabels.RESULT_FIELDS.size()) {
+                    Map<String, List<String>> missing = new LinkedHashMap<>();
+                    for (String field : SheetLabels.RESULT_FIELDS) {
+                        if (!cols.containsKey(field)) missing.put(field, labels.resultColumns().get(field));
+                    }
+                    issues.add(ToolIssue.columns(sheet, device, h + 1, missing));
+                    continue;
+                }
                 if (end == null) {
                     int last = cols.values().stream().mapToInt(Integer::intValue).max().orElse(noCol);
                     end = lastDataRow(rows, h, noCol, last);
                 }
-                String device = rows.get(devices.get(p)[1]).get(deviceCol);
+                if (end < start || end - start + 1 > MAX_ROW_SPAN) {
+                    issues.add(ToolIssue.block(Code.INVALID_DETECTED_RANGE, sheet, device));
+                    continue;
+                }
                 out.add(new SheetConfig(sheet, device, start, end, ExcelCells.letter(noCol), ExcelCells.letter(scopeCol),
                         ExcelCells.letter(cols.get("result_col")), ExcelCells.letter(cols.get("test_date_col")),
                         ExcelCells.letter(cols.get("pic_col")), ExcelCells.letter(cols.get("ticket_id_col")),
                         ExcelCells.letter(cols.get("note_col"))));
             }
         }
-        return out;
+        return new Layout(candidate, out, issues);
     }
 
     /** The device cells of the row above the header with the most of them, as {column, row}, left to right. */
     private static List<int[]> deviceRow(List<List<String>> rows, int header, SheetLabels labels) {
-        int floor = Math.max(header - labels.deviceRowWindow(), -1);
+        int floor = Math.max(header - labels.deviceRowWindow(), 0);
         List<int[]> best = List.of();
-        for (int r = header - 1; r > floor; r--) {
+        for (int r = header - 1; r >= floor; r--) {
             List<int[]> found = new ArrayList<>();
             List<String> row = rows.get(r);
             for (int c = 0; c < row.size(); c++) {

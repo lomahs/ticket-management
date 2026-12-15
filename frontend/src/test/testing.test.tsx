@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Schemas } from '../shared/api/types';
 import meBa from './fixtures/me-ba.json';
-import { burndownView, cases, dailyView, day, detected, functions, source, summary, testingConfig } from './fixtures/testing';
+import { burndownView, cases, dailyView, day, functions, source, summary, testingConfig } from './fixtures/testing';
 import { renderApp, server } from './renderApp';
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -17,12 +17,18 @@ let sent: { call: string; body: unknown }[] = [];
 
 let current: Schemas['RunView'] | null;
 let sourceReads: number;
-function accepted(kind: string, results: Schemas['ToolDataResult'][] = []) {
-  const files = results.map(({ file, error }) => ({ file, state: error ? 'failed' : 'done', error }));
+function progress(file: string, state: Schemas['FileProgress']['state'] = 'done', overrides: Partial<Schemas['FileProgress']> = {}): Schemas['FileProgress'] {
+  return { file, state, issues: [], already_up_to_date: false, can_update: false, ...overrides };
+}
+function issue(code: Schemas['ToolIssue']['code'], details: Partial<Schemas['ToolIssue']>): Schemas['ToolIssue'] {
+  return { code, sheet: null, device: null, header_row: null, labels: null, scan_limit: null,
+    field: null, sheet_value: null, tool_value: null, keywords: null, message: null, ...details };
+}
+function accepted(kind: Schemas['RunView']['kind'], files: Schemas['FileProgress'][] = []) {
   current = { run_id: crypto.randomUUID(), kind, running: false, files, total: files.length, completed: files.length,
-    failed: files.filter((f) => f.error).length, error: null, results };
-  return HttpResponse.json({ ...current, running: true, completed: 0, failed: 0, results: [],
-    files: files.map(({ file }) => ({ file, state: 'waiting', error: null })) }, { status: 202 });
+    failed: files.filter((f) => f.state === 'failed').length, error: null };
+  return HttpResponse.json({ ...current, running: true, completed: 0, failed: 0,
+    files: files.map(({ file }) => progress(file, 'waiting')) }, { status: 202 });
 }
 const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
 const ready = () => waitFor(() => expect(button('Load').disabled).toBe(false));
@@ -89,12 +95,11 @@ describe('Testing › Tool', () => {
     await waitFor(() => expect(sent).toEqual([{ call: 'PUT /PAY-1100/source', body: { path: '/data/other' } }, { call: 'POST /PAY-1100/runs/load', body: undefined }]));
   });
 
-  it('previews Create TOOL_DATA and applies it', async () => {
+  it('creates TOOL_DATA immediately and retains a dismissible success without values', async () => {
     const asked: unknown[] = [];
     server.use(http.post(`${API}/PAY-1100/runs/tool-data`, async ({ request }) => {
-      const body = await request.json() as { apply: boolean };
-      asked.push(body);
-      return accepted(body.apply ? 'write' : 'create', [{ file: 'TC_Sample_03.xlsx', action: 'create', detected, diff: [], changes: true, error: null }]);
+      asked.push(await request.json());
+      return accepted('create', [progress('TC_Sample_03.xlsx')]);
     }));
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
@@ -102,29 +107,28 @@ describe('Testing › Tool', () => {
     expect(within(r).getByText('Missing')).toBeTruthy();
     fireEvent.click(within(r).getByRole('button', { name: 'Actions for TC_Sample_03.xlsx' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Create TOOL_DATA' }));
-    const preview = await screen.findByRole('region', { name: 'Create TOOL_DATA · TC_Sample_03.xlsx' });
-    expect(asked).toEqual([{ files: ['TC_Sample_03.xlsx'], apply: false }]);
-    expect(within(preview).getByText('Login')).toBeTruthy();
-    expect(within(preview).getByText('iPhone')).toBeTruthy();
-    expect(within(preview).getByText('3–42')).toBeTruthy();
-    fireEvent.click(within(preview).getByRole('button', { name: 'Apply' }));
-    await waitFor(() => expect(asked).toEqual([{ files: ['TC_Sample_03.xlsx'], apply: false }, { files: ['TC_Sample_03.xlsx'], apply: true }]));
-    expect(await screen.findByText('TOOL_DATA written')).toBeTruthy();
+    const panel = await screen.findByRole('region', { name: 'Create TOOL_DATA' });
+    expect(asked).toEqual([{ files: ['TC_Sample_03.xlsx'], operation: 'create' }]);
+    expect(within(panel).getByText('Success')).toBeTruthy();
+    expect(within(panel).queryByRole('table')).toBeNull();
+    expect(within(panel).queryByText(/Login|iPhone|3–42/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
     await waitFor(() => expect(sourceReads).toBe(2));
     expect(sent.filter((s) => s.call.endsWith('/load'))).toEqual([]);
-    await waitFor(() => expect(screen.queryByRole('region', { name: /Create TOOL_DATA/ })).toBeNull());
+    fireEvent.click(button('Dismiss'));
+    expect(screen.queryByRole('region', { name: 'Create TOOL_DATA' })).toBeNull();
   });
 
   it('reconnects to a running Load and reports each completion before refreshing Source', async () => {
-    current = { run_id: 'load-1', kind: 'load', running: true, completed: 1, failed: 0, total: 3, results: [], error: null,
-      files: [{ file: 'A.xlsx', state: 'working', error: null }, { file: 'B.xlsx', state: 'done', error: null },
-        { file: 'C.xlsx', state: 'waiting', error: null }] };
+    current = { run_id: 'load-1', kind: 'load', running: true, completed: 1, failed: 0, total: 3, error: null,
+      files: [progress('A.xlsx', 'working'), progress('B.xlsx', 'done'),
+        progress('C.xlsx', 'waiting')] };
     const first = renderApp('/testing/tool?anken=PAY-1100');
     expect(await screen.findByText('1 / 3 files · 0 failed')).toBeTruthy();
     first.unmount();
     renderApp('/testing/tool?anken=PAY-1100');
-    const progress = await screen.findByRole('progressbar', { name: 'Loading test cases' });
-    expect(progress.getAttribute('value')).toBe('1');
+    const bar = await screen.findByRole('progressbar', { name: 'Loading test cases' });
+    expect(bar.getAttribute('value')).toBe('1');
     expect(screen.getByText('B.xlsx').parentElement?.textContent).toContain('Done');
     expect(screen.getByText('Working')).toBeTruthy();
     expect(screen.getByText('Waiting')).toBeTruthy();
@@ -133,11 +137,11 @@ describe('Testing › Tool', () => {
     }
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Test case folder' }), { key: 'Enter' });
     current = { ...current, completed: 2, failed: 1, files: [
-      { file: 'A.xlsx', state: 'failed', error: 'Corrupt file' }, current.files[1], { file: 'C.xlsx', state: 'working', error: null },
+      progress('A.xlsx', 'failed', { issues: [issue('FILE_ERROR', { message: 'Corrupt file' })] }), current.files[1], progress('C.xlsx', 'working'),
     ] };
     expect(await screen.findByText('2 / 3 files · 1 failed')).toBeTruthy();
     expect(screen.getByText('Failed · Corrupt file')).toBeTruthy();
-    current = { ...current, running: false, completed: 3, files: [...current.files.slice(0, 2), { file: 'C.xlsx', state: 'done', error: null }] };
+    current = { ...current, running: false, completed: 3, files: [...current.files.slice(0, 2), progress('C.xlsx', 'done')] };
     expect(await screen.findByText('3 / 3 files · 1 failed')).toBeTruthy();
     await waitFor(() => expect(sourceReads).toBe(3));
     expect(sent).toEqual([]);
@@ -148,7 +152,7 @@ describe('Testing › Tool', () => {
     const asked: unknown[] = [];
     server.use(http.post(`${API}/PAY-1100/runs/tool-data`, async ({ request }) => {
       asked.push(await request.json());
-      return accepted('create', [{ file: 'TC_Sample_03.xlsx', action: 'create', detected, diff: [], changes: true, error: null }]);
+      return accepted('create', [progress('TC_Sample_03.xlsx')]);
     }));
     const first = renderApp('/testing/tool?anken=PAY-1100');
     await ready();
@@ -167,8 +171,8 @@ describe('Testing › Tool', () => {
     fireEvent.click(button('Create TOOL_DATA in 1 selected file'));
     expect(await screen.findByRole('progressbar', { name: 'Creating TOOL_DATA' })).toBeTruthy();
     const preview = await screen.findByRole('region', { name: 'Create TOOL_DATA' });
-    expect(asked).toEqual([{ files: ['TC_Sample_03.xlsx'], apply: false }]);
-    fireEvent.click(within(preview).getByRole('button', { name: 'Discard' }));
+    expect(asked).toEqual([{ files: ['TC_Sample_03.xlsx'], operation: 'create' }]);
+    fireEvent.click(within(preview).getByRole('button', { name: 'Dismiss' }));
     first.unmount();
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
@@ -183,53 +187,50 @@ describe('Testing › Tool', () => {
         { ...extra, name: 'Bad.xlsx', state: 'error', error: 'Unreadable' }, { ...extra, name: 'Gone.xlsx', state: 'missing' }] })),
       http.post(`${API}/PAY-1100/runs/tool-data`, async ({ request }) => {
         asked.push(await request.json());
-        return accepted('create', ['TC_Sample_03.xlsx', 'New.xlsx'].map((file) => ({ file, action: 'create', detected, diff: [], changes: true, error: null })));
+        return accepted('create', ['TC_Sample_03.xlsx', 'New.xlsx'].map((file) => progress(file)));
       }),
     );
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
     fireEvent.click(button('Create TOOL_DATA in all 2 missing files'));
-    await waitFor(() => expect(asked).toEqual([{ files: ['TC_Sample_03.xlsx', 'New.xlsx'], apply: false }]));
+    await waitFor(() => expect(asked).toEqual([{ files: ['TC_Sample_03.xlsx', 'New.xlsx'], operation: 'create' }]));
   });
 
-  it.each(['write', 'create'])('silently marks an unseen completed %s run handled on first fetch', async (kind) => {
-    accepted(kind, [{ file: 'TC_Sample_03.xlsx', action: 'create', detected, diff: [], changes: true, error: null }]);
+  it.each(['update', 'create', 'check'] as const)('silently marks an unseen completed %s run handled on first fetch', async (kind) => {
+    accepted(kind, [progress('TC_Sample_03.xlsx')]);
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
     await waitFor(() => expect(sessionStorage.getItem('testing.handled.PAY-1100')).toBe(current?.run_id));
-    expect(screen.queryByText('TOOL_DATA written')).toBeNull();
+    expect(screen.queryByText('Success')).toBeNull();
     expect(screen.queryByRole('region', { name: /Create TOOL_DATA/ })).toBeNull();
     expect(sourceReads).toBe(1);
   });
 
-  it('resumes a started write on return and reports its completion only once', async () => {
-    const result = { file: 'TC_Sample_03.xlsx', action: 'create', detected, diff: [], changes: true, error: null };
+  it('restores a successful write on return without refreshing Source twice', async () => {
+    const result = progress('TC_Sample_03.xlsx');
     server.use(http.post(`${API}/PAY-1100/runs/tool-data`, async ({ request }) => {
-      const body = await request.json() as { apply: boolean };
-      if (!body.apply) return accepted('create', [result]);
-      const response = accepted('write', [result]);
-      if (current) current = { ...current, running: true, completed: 0, results: [],
-        files: [{ file: result.file, state: 'working', error: null }] };
+      expect(await request.json()).toMatchObject({ operation: 'create' });
+      const response = accepted('create', [result]);
+      if (current) current = { ...current, running: true, completed: 0,
+        files: [progress(result.file, 'working')] };
       return response;
     }));
     const first = renderApp('/testing/tool?anken=PAY-1100');
     await ready();
     fireEvent.click(button('Create TOOL_DATA in all 1 missing file'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
-    await screen.findByRole('progressbar', { name: 'Writing TOOL_DATA' });
+    await screen.findByRole('progressbar', { name: 'Creating TOOL_DATA' });
     first.unmount();
     const second = renderApp('/testing/tool?anken=PAY-1100');
-    await screen.findByRole('progressbar', { name: 'Writing TOOL_DATA' });
+    await screen.findByRole('progressbar', { name: 'Creating TOOL_DATA' });
     expect(screen.getByText('Working')).toBeTruthy();
     if (!current) throw new Error('Missing active write');
-    current = { ...current, running: false, completed: 1, results: [result],
-      files: [{ file: result.file, state: 'done', error: null }] };
-    expect(await screen.findByText('TOOL_DATA written')).toBeTruthy();
+    current = { ...current, running: false, completed: 1, files: [result] };
+    expect(await screen.findByText('Success')).toBeTruthy();
     await waitFor(() => expect(sourceReads).toBe(3));
     second.unmount();
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    expect(screen.queryByText('TOOL_DATA written')).toBeNull();
+    expect(await screen.findByText('Success')).toBeTruthy();
     expect(sourceReads).toBe(4);
   });
 
@@ -273,22 +274,66 @@ describe('Testing › Tool', () => {
     expect(screen.queryByText('Results cleared')).toBeNull();
   });
 
-  it('says how many files Apply wrote when some of them failed', async () => {
-    const ok = { action: 'check', detected, diff: [{ sheet: 'Login', device: 'iPhone', kind: 'changed', fields: ['end_row'] }], changes: true };
-    server.use(http.post(`${API}/PAY-1100/runs/tool-data`, async ({ request }) => {
-      const body = await request.json() as { apply: boolean };
-      return accepted(body.apply ? 'write' : 'check', [
-        { ...ok, file: 'TC_Sample_01.xlsx', error: null },
-        { ...ok, file: 'TC_Sample_02.xlsx', error: body.apply ? 'TC_Sample_02.xlsx is open in Excel: close it, then apply again' : null },
-      ]);
-    }));
-    renderApp('/testing/tool?anken=PAY-1100');
-    await row('TC_Sample_01.xlsx');
+  it('restores a failed Check and its Update action until dismissed', async () => {
+    const changed = progress('TC_Sample_01.xlsx', 'failed', { can_update: true, issues: [
+      issue('BLOCK_ADDED', { sheet: 'Login', device: 'iPad' }),
+    ] });
+    server.use(http.post(`${API}/PAY-1100/runs/tool-data`, () => accepted('check', [changed])));
+    const first = renderApp('/testing/tool?anken=PAY-1100');
     await ready();
     fireEvent.click(button('Check TOOL_DATA in all'));
-    const preview = await screen.findByRole('region', { name: 'Check TOOL_DATA' });
-    fireEvent.click(within(preview).getByRole('button', { name: 'Apply' }));
-    expect(await screen.findByText('TOOL_DATA written in 1 file · 1 failed: TC_Sample_02.xlsx is open in Excel: close it, then apply again')).toBeTruthy();
+    await screen.findByRole('button', { name: 'Update TOOL_DATA in 1 file' });
+    first.unmount();
+
+    const second = renderApp('/testing/tool?anken=PAY-1100');
+    const panel = await screen.findByRole('region', { name: 'Check TOOL_DATA' });
+    expect(within(panel).getByText('Sheet Login · iPad · Device block missing from TOOL_DATA.')).toBeTruthy();
+    expect(button('Update TOOL_DATA in 1 file').disabled).toBe(false);
+    fireEvent.click(button('Dismiss'));
+    second.unmount();
+
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    expect(screen.queryByRole('region', { name: 'Check TOOL_DATA' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Update TOOL_DATA/ })).toBeNull();
+  });
+
+  it('reports Check failures as they finish and updates only valid differences', async () => {
+    const asked: unknown[] = [];
+    const changed = progress('TC_Sample_01.xlsx', 'failed', { can_update: true, issues: [
+      issue('FIELD_CHANGED', { sheet: 'Login', device: 'iPhone', field: 'result_col', tool_value: 'C', sheet_value: 'D' }),
+    ] });
+    const invalid = progress('TC_Sample_02.xlsx', 'failed', { issues: [
+      issue('RESULT_COLUMNS_MISSING', { sheet: 'Search', device: 'iPad', header_row: 3, labels: { note_col: ['Note'], pic_col: ['確認者'] } }),
+    ] });
+    const matching = progress('TC_Sample_04.xlsx');
+    server.use(http.post(`${API}/PAY-1100/runs/tool-data`, async ({ request }) => {
+      const body = await request.json() as Schemas['ToolDataIn'];
+      asked.push(body);
+      if (body.operation === 'update') return accepted('update', [progress(changed.file, 'done', { already_up_to_date: true })]);
+      const response = accepted('check', [changed, invalid, matching]);
+      if (current) current = { ...current, running: true, completed: 2, files: [changed, invalid, progress(matching.file, 'working')] };
+      return response;
+    }));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    fireEvent.click(button('Check TOOL_DATA in all'));
+    expect(await screen.findByText('Sheet Login · iPhone · Result column differs (TOOL_DATA C, sheet D).')).toBeTruthy();
+    expect(screen.getByText(/Search · iPad · Missing columns on rows 3–4.*Note.*PIC.*確認者/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Update TOOL_DATA/ })).toBeNull();
+    expect(sourceReads).toBe(1);
+    if (!current) throw new Error('Missing Check');
+    current = { ...current, running: false, completed: 3, files: [changed, invalid, matching] };
+    const panel = await screen.findByRole('region', { name: 'Check TOOL_DATA' });
+    expect(within(panel).queryByRole('table')).toBeNull();
+    expect(within(panel).getAllByText('Failed')).toHaveLength(2);
+    fireEvent.click(button('Update TOOL_DATA in 1 file'));
+    expect(await screen.findByText('Success · Already up to date')).toBeTruthy();
+    expect(asked).toEqual([
+      { operation: 'check', files: [changed.file, invalid.file, matching.file] },
+      { operation: 'update', files: [changed.file] },
+    ]);
+    await waitFor(() => expect(sourceReads).toBe(2));
   });
 
   it('links a file to a function and disables it for the others', async () => {

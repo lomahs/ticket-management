@@ -20,13 +20,9 @@ import { FunctionPicker } from './FunctionPicker';
 import { TestingHead, WithAnken } from './TestingTabs';
 
 type FileRow = Schemas['FileRow'];
-type ToolResult = Schemas['ToolDataResult'];
 type ClearResult = Schemas['ClearResult'];
 
-/** A preview waiting for Apply: TOOL_DATA to create or check, or results to clear. `at`: the file it opens under (null: above the table). */
-type Preview =
-  | { kind: 'tool'; at: string | null; files: string[]; results: ToolResult[] }
-  | { kind: 'clear'; at: null; files: string[]; keep: string[]; results: ClearResult[] };
+type Preview = { keep: string[]; results: ClearResult[] };
 
 /** The last statuses kept by Clear results, in this browser. */
 const KEEP_PREF = 'testing.keep';
@@ -88,6 +84,12 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
   const remove = useRemoveFile(epic);
   const [picked, setPicked] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const resultKey = `testing.result.${epic}`;
+  const [resultId, setResultId] = useState(() => sessionStorage.getItem(resultKey));
+  const dismissResult = () => {
+    sessionStorage.removeItem(resultKey);
+    setResultId(null);
+  };
   const [clearing, setClearing] = useState(false);
   const [removing, setRemoving] = useState<FileRow | null>(null);
   const files = view.files;
@@ -108,17 +110,16 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
     if (path !== (view.path ?? '')) await setFolder.mutateAsync(path);
     await start.mutateAsync(undefined);
   };
-  const previewTool = (names: string[], at: string | null) => {
-    if (names.length && !busy) void start.mutateAsync({ files: names, apply: false, at }).catch(fail);
-  };
-  const applyTool = (names: string[]) => {
-    if (names.length && !busy) void start.mutateAsync({ files: names, apply: true }).catch(fail);
+  const tool = (operation: Schemas['ToolDataIn']['operation'], names: string[]) => {
+    if (names.length && !busy) void start.mutateAsync({ operation, files: names }).catch(fail);
   };
   useEffect(() => {
     if (!run || current.isFetching || current.isError) return;
     const seen = `testing.seen.${epic}`;
     if (run.running) {
       sessionStorage.setItem(seen, run.run_id);
+      sessionStorage.removeItem(resultKey);
+      setResultId(null);
       setClearing(false);
       setPreview(null);
       return;
@@ -129,26 +130,26 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
     // The server retains the last run for every writer. Only report work this tab followed.
     if (sessionStorage.getItem(seen) !== run.run_id) return;
     if (run.error) toast(run.error, true);
-    if (run.kind === 'load' || run.kind === 'write') {
-      setPreview(null);
-      if (run.kind === 'write' && !run.error) reportWrites(toast, 'TOOL_DATA written', run.files);
-      void qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey });
-    } else if (!run.error) {
-      const names = run.files.map((f) => f.file);
-      const inline = sessionStorage.getItem(`testing.inline.${epic}`) === run.run_id;
-      setPreview({ kind: 'tool', at: inline ? names[0] : null, files: names, results: run.results });
+    setClearing(false);
+    setPreview(null);
+    if (run.kind !== 'load') {
+      sessionStorage.setItem(resultKey, run.run_id);
+      setResultId(run.run_id);
     }
-  }, [run, current.isFetching, current.isError, epic, qc, toast]);
+    if (run.kind !== 'check') void qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey });
+  }, [run, current.isFetching, current.isError, epic, resultKey, qc, toast]);
 
   const panel = preview && !run?.running && (
-    <PreviewPanel epic={epic} preview={preview} close={() => setPreview(null)} applyTool={applyTool} blocked={busy}
+    <PreviewPanel epic={epic} preview={preview} close={() => setPreview(null)} blocked={busy}
       applied={() => { setPreview(null); void refresh(); }} />
   );
   return (
     <>
       <SourceCard view={view} write={write} busy={busy} load={load} />
       {write && current.isError && <QueryError error={current.error} />}
-      {run && (run.running || run.failed > 0) && <FileProgress run={run} />}
+      {run && (run.running || (run.kind === 'load' ? run.failed > 0 : run.run_id === resultId)) && (
+        <FileProgress run={run} busy={busy} dismiss={dismissResult} update={(names) => tool('update', names)} />
+      )}
       <section className="card" aria-label="Test case files" style={{ minWidth: 0 }}>
         <div className="tc-bar">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
@@ -162,11 +163,11 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
           {write && (
             <>
               <Button appearance="secondary" size="sm" iconBefore="file-check" disabled={busy || !missing.length}
-                onClick={() => previewTool(missing, null)}>
+                onClick={() => tool('create', missing)}>
                 Create TOOL_DATA{missing.length > 0 && <> in {selected.length ? `${missing.length} selected` : `all ${missing.length} missing`} {missing.length === 1 ? 'file' : 'files'}</>}
               </Button>
               <Button appearance="subtle" size="sm" iconBefore="scan-search" disabled={busy || !check.length}
-                onClick={() => previewTool(check, null)}>
+                onClick={() => tool('check', check)}>
                 Check TOOL_DATA in all
               </Button>
               <Button appearance="secondary" size="sm" iconBefore="eraser" disabled={busy || !chosen.length} aria-expanded={clearing}
@@ -184,7 +185,7 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
           <ClearPanel epic={epic} statuses={statuses} files={chosen} close={() => setClearing(false)}
             onPreview={(p) => { setClearing(false); setPreview(p); }} />
         )}
-        {preview?.at == null && panel}
+        {panel}
         <div style={{ overflowX: 'auto' }}>
           <table className="tc-table">
             <thead>
@@ -212,8 +213,7 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
                     </td>
                   </tr>
               {g.files.map((f) => (
-                <Fragment key={f.name}>
-                  <tr>
+                  <tr key={f.name}>
                     {write && (
                       <td>
                         <input type="checkbox" aria-label={`Select ${f.name}`} disabled={!eligible(f)} checked={selected.includes(f.name)}
@@ -245,20 +245,12 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
                     {write && (
                       <td>
                         <RowMenu f={f} busy={busy}
-                          tool={() => void previewTool([f.name], f.name)}
+                          tool={() => tool(f.has_tool_data ? 'check' : 'create', [f.name])}
                           clear={() => { setPicked([f.name]); setPreview(null); setClearing(true); }}
                           remove={() => setRemoving(f)} />
                       </td>
                     )}
                   </tr>
-                  {preview?.at === f.name && (
-                    <tr className="tc-preview-row">
-                      <td colSpan={write ? 7 : 5}>
-                        {panel}
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
               ))}
                 </Fragment>
               ))}
@@ -367,7 +359,7 @@ function ClearPanel({ epic, statuses, files, close, onPreview }: {
   const run = () => {
     writePref(KEEP_PREF, JSON.stringify(ordered));
     clear.mutateAsync({ files, keep: ordered, apply: false })
-      .then((results) => onPreview({ kind: 'clear', at: null, files, keep: ordered, results }), (e: unknown) => toast(errorMessage(e), true));
+      .then((results) => onPreview({ keep: ordered, results }), (e: unknown) => toast(errorMessage(e), true));
   };
   return (
     <div className="tc-panel">
@@ -391,20 +383,16 @@ function ClearPanel({ epic, statuses, files, close, onPreview }: {
 }
 
 /** What Apply would write, read from the workbooks; nothing is written until Apply. */
-function PreviewPanel({ epic, preview, close, applied, applyTool, blocked }: {
-  epic: string; preview: Preview; close: () => void; applied: () => void; applyTool: (files: string[]) => void; blocked: boolean;
+function PreviewPanel({ epic, preview, close, applied, blocked }: {
+  epic: string; preview: Preview; close: () => void; applied: () => void; blocked: boolean;
 }) {
   const toast = useToast();
   const clear = useClear(epic);
   const busy = blocked || clear.isPending;
-  const title = preview.kind === 'clear' ? 'Clear results'
-    : `${preview.results[0]?.action === 'create' ? 'Create' : 'Check'} TOOL_DATA${preview.at ? ` · ${preview.at}` : ''}`;
-  const toApply = preview.kind === 'clear'
-    ? preview.results.filter((r) => !r.error && r.rows > 0).map((r) => r.file)
-    : preview.results.filter((r) => !r.error && r.changes).map((r) => r.file);
+  const title = 'Clear results';
+  const toApply = preview.results.filter((r) => !r.error && r.rows > 0).map((r) => r.file);
   const apply = () => {
     if (!toApply.length || busy) return;
-    if (preview.kind === 'tool') return applyTool(toApply);
     clear.mutateAsync({ files: toApply, keep: preview.keep, apply: true }).then((results) => {
       reportWrites(toast, 'Results cleared', results);
       applied();
@@ -416,49 +404,12 @@ function PreviewPanel({ epic, preview, close, applied, applyTool, blocked }: {
         <span className="title" style={{ fontSize: 13 }}>{title}</span>
         <span className="eyebrow">{toApply.length ? 'Nothing is written until Apply' : 'Nothing to write'}</span>
       </div>
-      {preview.kind === 'clear'
-        ? preview.results.map((r) => <ClearLines key={r.file} r={r} />)
-        : preview.results.map((r) => <ToolLines key={r.file} r={r} named={preview.at == null} />)}
+      {preview.results.map((r) => <ClearLines key={r.file} r={r} />)}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
         <Button appearance="subtle" size="sm" onClick={close}>Discard</Button>
         <Button size="sm" disabled={!toApply.length || busy} onClick={apply}>Apply</Button>
       </div>
     </section>
-  );
-}
-
-function ToolLines({ r, named }: { r: ToolResult; named: boolean }) {
-  if (r.error) return <div className="tc-error"><Icon name="triangle-alert" size={14} />{named ? `${r.file}: ` : ''}{r.error}</div>;
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-      {named && <span className="heading" style={{ fontWeight: 600 }}>{r.file} · {r.action === 'create' ? 'TOOL_DATA to create' : r.changes ? 'TOOL_DATA differs' : 'TOOL_DATA matches'}</span>}
-      {r.action === 'check' && r.diff.length > 0 && (
-        <ul className="tc-diff">
-          {r.diff.map((d) => (
-            <li key={`${d.sheet}|${d.device}|${d.kind}`}>
-              <b>{d.kind === 'added' ? 'New block' : d.kind === 'removed' ? 'Block gone' : 'Changed'}</b> {d.sheet} · {d.device}
-              {d.fields.length > 0 && <span className="muted"> ({d.fields.join(', ')})</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {(r.action === 'create' || r.changes) && r.detected.length > 0 && (
-        <table className="tc-table tc-mini">
-          <thead><tr><th>Sheet</th><th>Device</th><th>Rows</th><th>No.</th><th>Scope</th><th>Result</th><th>Date</th><th>PIC</th><th>Ticket</th><th>Note</th></tr></thead>
-          <tbody>
-            {r.detected.map((b) => (
-              <tr key={`${b.sheet}|${b.device}`}>
-                <td>{b.sheet}</td><td>{b.device}</td><td className="mono">{`${b.start_row}–${b.end_row}`}</td>
-                {[b.test_no_col, b.scope_col, b.result_col, b.test_date_col, b.pic_col, b.ticket_id_col, b.note_col].map((c, i) => (
-                  <td key={i} className="mono">{c || '—'}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {r.action === 'check' && !r.changes && !named && <span className="muted">TOOL_DATA matches the sheets.</span>}
-    </div>
   );
 }
 

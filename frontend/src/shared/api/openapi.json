@@ -5012,7 +5012,7 @@
                 "schema" : {
                   "type" : "array",
                   "items" : {
-                    "$ref" : "#/components/schemas/ToolDataResult"
+                    "$ref" : "#/components/schemas/FileProgress"
                   }
                 }
               }
@@ -5948,27 +5948,6 @@
           }
         },
         "required" : [ "created", "updated" ]
-      },
-      "BlockDiff" : {
-        "type" : "object",
-        "properties" : {
-          "device" : {
-            "type" : "string"
-          },
-          "fields" : {
-            "type" : "array",
-            "items" : {
-              "type" : "string"
-            }
-          },
-          "kind" : {
-            "type" : "string"
-          },
-          "sheet" : {
-            "type" : "string"
-          }
-        },
-        "required" : [ "device", "fields", "kind", "sheet" ]
       },
       "BoardRow" : {
         "type" : "object",
@@ -8083,17 +8062,27 @@
       "FileProgress" : {
         "type" : "object",
         "properties" : {
-          "error" : {
-            "type" : [ "string", "null" ]
+          "already_up_to_date" : {
+            "type" : "boolean"
+          },
+          "can_update" : {
+            "type" : "boolean"
           },
           "file" : {
             "type" : "string"
           },
+          "issues" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ToolIssue"
+            }
+          },
           "state" : {
-            "type" : "string"
+            "type" : "string",
+            "enum" : [ "waiting", "working", "done", "failed" ]
           }
         },
-        "required" : [ "error", "file", "state" ]
+        "required" : [ "already_up_to_date", "can_update", "file", "issues", "state" ]
       },
       "FileRow" : {
         "type" : "object",
@@ -10445,13 +10434,8 @@
             }
           },
           "kind" : {
-            "type" : "string"
-          },
-          "results" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/ToolDataResult"
-            }
+            "type" : "string",
+            "enum" : [ "load", "create", "check", "update" ]
           },
           "run_id" : {
             "type" : "string"
@@ -10464,7 +10448,7 @@
             "format" : "int32"
           }
         },
-        "required" : [ "completed", "error", "failed", "files", "kind", "results", "run_id", "running", "total" ]
+        "required" : [ "completed", "error", "failed", "files", "kind", "run_id", "running", "total" ]
       },
       "ScheduleRollup" : {
         "type" : "object",
@@ -10615,47 +10599,6 @@
             "format" : "double"
           }
         }
-      },
-      "SheetConfig" : {
-        "type" : "object",
-        "properties" : {
-          "device" : {
-            "type" : "string"
-          },
-          "end_row" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "note_col" : {
-            "type" : "string"
-          },
-          "pic_col" : {
-            "type" : "string"
-          },
-          "result_col" : {
-            "type" : "string"
-          },
-          "scope_col" : {
-            "type" : "string"
-          },
-          "sheet" : {
-            "type" : "string"
-          },
-          "start_row" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "test_date_col" : {
-            "type" : "string"
-          },
-          "test_no_col" : {
-            "type" : "string"
-          },
-          "ticket_id_col" : {
-            "type" : "string"
-          }
-        },
-        "required" : [ "device", "end_row", "note_col", "pic_col", "result_col", "scope_col", "sheet", "start_row", "test_date_col", "test_no_col", "ticket_id_col" ]
       },
       "ShiftBody" : {
         "type" : "object",
@@ -11687,46 +11630,71 @@
       "ToolDataIn" : {
         "type" : "object",
         "properties" : {
-          "apply" : {
-            "type" : "boolean"
-          },
           "files" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "minLength" : 1
+            },
+            "minItems" : 1
+          },
+          "operation" : {
+            "type" : "string",
+            "enum" : [ "create", "check", "update" ]
+          }
+        },
+        "required" : [ "files", "operation" ]
+      },
+      "ToolIssue" : {
+        "type" : "object",
+        "properties" : {
+          "code" : {
+            "type" : "string",
+            "enum" : [ "NO_TEST_SHEET", "HEADER_NOT_FOUND", "DEVICE_MISSING", "RESULT_COLUMNS_MISSING", "DUPLICATE_BLOCK", "INVALID_DETECTED_RANGE", "BLOCK_ADDED", "SHEET_REMOVED", "BLOCK_REMOVED", "FIELD_CHANGED", "TOOL_DATA_INVALID", "FILE_ERROR", "REREAD_FAILED", "TOOL_DATA_EXISTS", "TOOL_DATA_MISSING" ]
+          },
+          "device" : {
+            "type" : [ "string", "null" ]
+          },
+          "field" : {
+            "type" : [ "string", "null" ]
+          },
+          "header_row" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "keywords" : {
             "type" : [ "array", "null" ],
             "items" : {
               "type" : "string"
             }
-          }
-        }
-      },
-      "ToolDataResult" : {
-        "type" : "object",
-        "properties" : {
-          "action" : {
-            "type" : "string"
           },
-          "changes" : {
-            "type" : "boolean"
-          },
-          "detected" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/SheetConfig"
+          "labels" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : {
+              "type" : "array",
+              "items" : {
+                "type" : "string"
+              }
             }
           },
-          "diff" : {
-            "type" : "array",
-            "items" : {
-              "$ref" : "#/components/schemas/BlockDiff"
-            }
-          },
-          "error" : {
+          "message" : {
             "type" : [ "string", "null" ]
           },
-          "file" : {
-            "type" : "string"
+          "scan_limit" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "sheet" : {
+            "type" : [ "string", "null" ]
+          },
+          "sheet_value" : {
+            "type" : [ "string", "null" ]
+          },
+          "tool_value" : {
+            "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "action", "changes", "detected", "diff", "error", "file" ]
+        "required" : [ "code", "device", "field", "header_row", "keywords", "labels", "message", "scan_limit", "sheet", "sheet_value", "tool_value" ]
       },
       "TypeIn" : {
         "type" : "object",

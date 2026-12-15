@@ -62,7 +62,7 @@ export const useSetFolder = (epic: string) =>
 export const useBrowse = () =>
   useMutation({ mutationFn: (initial: string | null) => unwrap(http.POST('/api/v1/testing/browse', { body: { path: initial } })) });
 
-type Start = { files: string[]; apply: boolean; at?: string | null } | undefined;
+type Start = Schemas['ToolDataIn'] | undefined;
 
 /** A 204 means the anken has not started a run since the server started. */
 export function useTestingRun(epic: string, write: boolean) {
@@ -77,12 +77,11 @@ export function useTestingRun(epic: string, write: boolean) {
   });
   const start = useMutation({
     mutationFn: (input: Start) => input
-      ? unwrap(http.POST('/api/v1/testing/{epic}/runs/tool-data', { ...path(epic), body: { files: input.files, apply: input.apply } }))
+      ? unwrap(http.POST('/api/v1/testing/{epic}/runs/tool-data', { ...path(epic), body: input }))
       : unwrap(http.POST('/api/v1/testing/{epic}/runs/load', path(epic))),
-    onSuccess: async (run, input) => {
+    onSuccess: async (run) => {
       sessionStorage.setItem(`testing.seen.${epic}`, run.run_id);
       await qc.cancelQueries({ queryKey });
-      if (input?.at) sessionStorage.setItem(`testing.inline.${epic}`, run.run_id);
       qc.setQueryData(queryKey, run);
     },
     onError: () => qc.invalidateQueries({ queryKey }),
