@@ -19,6 +19,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+
+import tracker.application.service.TestingRuns.Batch;
+import tracker.application.service.TestingRuns.Outcome;
+import tracker.application.service.TestingRuns.RunView;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -73,9 +78,10 @@ public class TestingService {
     private final DetailPlanService details;
     private final TrackerContextLoader context;
     private final Clock clock;
+    private final TestingRuns runs;
 
     public TestingService(TestingRepository repo, TestWorkbooks workbooks, TestingWorkspace workspace, FolderDialog dialog,
-                          DetailPlanService details, TrackerContextLoader context, Clock clock) {
+                          DetailPlanService details, TrackerContextLoader context, Clock clock, TestingRuns runs) {
         this.repo = repo;
         this.workbooks = workbooks;
         this.workspace = workspace;
@@ -83,6 +89,7 @@ public class TestingService {
         this.details = details;
         this.context = context;
         this.clock = clock;
+        this.runs = runs;
     }
 
     /**
@@ -209,6 +216,10 @@ public class TestingService {
 
     /** The folder of the anken's test case files: an existing directory on this machine (R1, R6). */
     public SourceView setFolder(AnkenScope scope, String epic, String path) {
+        return runs.exclusive(epic, () -> setFolderReserved(scope, epic, path));
+    }
+
+    private SourceView setFolderReserved(AnkenScope scope, String epic, String path) {
         Path dir = directory(path);
         String kept = dir.toString();
         if (!kept.equals(repo.folder(epic))) {
@@ -224,21 +235,43 @@ public class TestingService {
 
     /** Reads every .xlsx of the folder and its subfolders into the preview (R3, R4); a file that fails is reported alone. */
     public SourceView load(AnkenScope scope, String epic) {
+        return runs.exclusive(epic, () -> {
+            Batch batch = loadBatch(epic);
+            for (String name : batch.names()) runs.workbook(() -> batch.process().apply(name));
+            batch.finish().run();
+            return source(scope, epic);
+        });
+    }
+
+    public RunView startLoad(String epic) {
+        return runs.start(epic, () -> loadBatch(epic));
+    }
+
+    public @Nullable RunView currentRun(String epic) {
+        return runs.current(epic);
+    }
+
+    private Batch loadBatch(String epic) {
         String path = repo.folder(epic);
-        if (path == null) {
-            throw new Invalid("Set the folder of the test case files first", "path");
-        }
+        if (path == null) throw new Invalid("Set the folder of the test case files first", "path");
         Path dir = directory(path);
-        Map<String, Loaded> files = new TreeMap<>(TestingWorkspace.NAME_ORDER);
-        for (Path file : list(dir)) {
-            files.put(nameOf(dir, file), read(file));
-        }
-        workspace.put(epic, new Preview(path, Instant.now(clock).toString(), files));
-        return source(scope, epic);
+        Preview previous = workspace.get(epic);
+        Map<String, Path> paths = new TreeMap<>(TestingWorkspace.NAME_ORDER);
+        for (Path file : list(dir)) paths.put(nameOf(dir, file), file);
+        Map<String, Loaded> files = new ConcurrentHashMap<>();
+        return new Batch("load", List.copyOf(paths.keySet()), name -> {
+            Loaded loaded = read(paths.get(name));
+            files.put(name, loaded);
+            return new Outcome(loaded.error(), null);
+        }, () -> workspace.publish(epic, previous, new Preview(path, Instant.now(clock).toString(), files)));
     }
 
     /** Stores the loaded files named, every loaded one with TOOL_DATA when none is named (R3); a file's link is kept. */
     public SourceView upload(AnkenScope scope, String epic, List<String> files, Viewer by) {
+        return runs.exclusive(epic, () -> uploadReserved(scope, epic, files, by));
+    }
+
+    private SourceView uploadReserved(AnkenScope scope, String epic, List<String> files, Viewer by) {
         Preview p = requirePreview(epic);
         List<String> names = files == null || files.isEmpty() ? null : files;
         String at = Instant.now(clock).toString();
@@ -301,33 +334,58 @@ public class TestingService {
 
     /** Create TOOL_DATA for a file without it, Check it for a file with it; written only on {@code apply} (R7). */
     public List<ToolDataResult> toolData(AnkenScope scope, String epic, List<String> files, boolean apply) {
+        return runs.exclusive(epic, () -> {
+            Batch batch = toolBatch(epic, files, apply);
+            return batch.names().stream().map(name -> runs.workbook(() -> batch.process().apply(name).result())).toList();
+        });
+    }
+
+    public RunView startToolData(String epic, List<String> files, boolean apply) {
+        return runs.start(epic, () -> toolBatch(epic, files, apply));
+    }
+
+    private Batch toolBatch(String epic, List<String> files, boolean apply) {
         Preview p = requirePreview(epic);
-        TestingConfig c = config(repo.configs());
-        List<ToolDataResult> out = new ArrayList<>();
-        for (String name : names(p, files)) {
-            Path file = resolve(p, name);
-            Read r = p.files().get(name).read();
-            try {
-                List<SheetConfig> detected = workbooks.detect(file, c.labels());
-                boolean check = r != null && r.hasToolData();
-                List<BlockDiff> diff = check ? ToolDataDiff.diff(r.blocks(), detected) : List.of();
-                boolean changes = !detected.isEmpty() && (check ? !diff.isEmpty() : true);
-                if (apply && changes) {
-                    workbooks.writeToolData(file, detected);
-                    workspace.update(epic, name, read(file));
-                }
-                out.add(new ToolDataResult(name, check ? "check" : "create", detected, diff, changes,
-                        detected.isEmpty() ? "No test case layout found by the sheet labels" : null));
-            } catch (TestWorkbooks.Failed e) {
-                out.add(new ToolDataResult(name, r != null && r.hasToolData() ? "check" : "create", List.of(), List.of(), false,
-                        e.getMessage()));
+        List<String> selected = names(p, files).stream().distinct().toList();
+        TestingConfig config = config(repo.configs());
+        boolean create = selected.stream().noneMatch(name -> {
+            Read read = p.files().get(name).read();
+            return read != null && read.hasToolData();
+        });
+        return new Batch(apply ? "write" : create ? "create" : "check", selected, name -> {
+            ToolDataResult result = toolDataOne(epic, p, config, name, apply);
+            return new Outcome(result.error(), result);
+        }, () -> {});
+    }
+
+    private ToolDataResult toolDataOne(String epic, Preview p, TestingConfig config, String name, boolean apply) {
+        Path file = resolve(p, name);
+        Read r = p.files().get(name).read();
+        boolean check = r != null && r.hasToolData();
+        String action = check ? "check" : "create";
+        try {
+            List<SheetConfig> detected = workbooks.detect(file, config.labels());
+            List<BlockDiff> diff = check ? ToolDataDiff.diff(r.blocks(), detected) : List.of();
+            boolean changes = !detected.isEmpty() && (!check || !diff.isEmpty());
+            String error = detected.isEmpty() ? "No test case layout found by the sheet labels" : null;
+            if (apply && changes) {
+                workbooks.writeToolData(file, detected);
+                Loaded loaded = read(file);
+                workspace.update(epic, p, name, loaded);
+                if (loaded.error() != null) error = "TOOL_DATA written but reread failed: " + loaded.error();
             }
+            return new ToolDataResult(name, action, detected, diff, changes, error);
+        } catch (TestWorkbooks.Failed e) {
+            return new ToolDataResult(name, action, List.of(), List.of(), false, e.getMessage());
         }
-        return out;
     }
 
     /** Empties the result cells of the rows whose status is not kept; written only on {@code apply} (R7). */
     public List<ClearResult> clear(AnkenScope scope, String epic, List<String> files, List<String> keep, boolean apply) {
+        return runs.exclusive(epic, () -> clearReserved(epic, files, keep, apply));
+    }
+
+    private List<ClearResult> clearReserved(String epic, List<String> files, List<String> keep, boolean apply) {
         Preview p = requirePreview(epic);
         TestingConfig c = config(repo.configs());
         Set<String> kept = new LinkedHashSet<>(keep == null ? List.of() : keep);
@@ -342,18 +400,25 @@ public class TestingService {
                 out.add(new ClearResult(name, List.of(), 0, r == null ? p.files().get(name).error() : "No TOOL_DATA sheet"));
                 continue;
             }
-            try {
-                TestWorkbooks.ClearPlan plan = workbooks.planClear(file, c.statuses(), kept);
-                if (apply && plan.rows() > 0) {
-                    workbooks.applyClear(file, c.statuses(), kept);
-                    workspace.update(epic, name, read(file));
-                }
-                out.add(new ClearResult(name, plan.blocks(), plan.rows(), null));
-            } catch (TestWorkbooks.Failed e) {
-                out.add(new ClearResult(name, List.of(), 0, e.getMessage()));
-            }
+            out.add(runs.workbook(() -> clearOne(epic, p, name, file, c, kept, apply)));
         }
         return out;
+    }
+
+    private ClearResult clearOne(String epic, Preview p, String name, Path file, TestingConfig config, Set<String> kept, boolean apply) {
+        try {
+            TestWorkbooks.ClearPlan plan = workbooks.planClear(file, config.statuses(), kept);
+            String error = null;
+            if (apply && plan.rows() > 0) {
+                workbooks.applyClear(file, config.statuses(), kept);
+                Loaded loaded = read(file);
+                workspace.update(epic, p, name, loaded);
+                if (loaded.error() != null) error = "Results cleared but reread failed: " + loaded.error();
+            }
+            return new ClearResult(name, plan.blocks(), plan.rows(), error);
+        } catch (TestWorkbooks.Failed e) {
+            return new ClearResult(name, List.of(), 0, e.getMessage());
+        }
     }
 
     // ---- Figures ----

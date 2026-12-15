@@ -66,6 +66,7 @@ class AnkenScopeApiTest extends ApiTestSupport {
     static final String OUTSIDER = "zoe";
     /** A PIM whose anken scope is limited to their membership (PAY-1100); see {@link #pimOfPay1100Only()}. */
     static final String PIM = "pia@acme.vn";
+    static final String CURRENT_RUN = "/api/v1/testing/{epic}/runs/current";
     /** A sub-task of PAY-1100. */
     static final String PAY_1100_SUBTASK = "PAY-1213";
 
@@ -259,6 +260,7 @@ class AnkenScopeApiTest extends ApiTestSupport {
         return Stream.of(
                 Arguments.of("/api/v1/anken", List.of("/api/v1/anken?" + other), "/api/v1/anken"),
                 Arguments.of("/api/v1/anken/{epic}", List.of("/api/v1/anken/PAY-1300"), "/api/v1/anken/PAY-1100"),
+                Arguments.of(CURRENT_RUN, List.of("/api/v1/testing/PAY-1300/runs/current"), "/api/v1/testing/PAY-1100/runs/current"),
                 Arguments.of("/api/v1/testing/{epic}/source", List.of("/api/v1/testing/PAY-1300/source"), "/api/v1/testing/PAY-1100/source"),
                 Arguments.of("/api/v1/testing/{epic}/functions", List.of("/api/v1/testing/PAY-1300/functions"), "/api/v1/testing/PAY-1100/functions"),
                 Arguments.of("/api/v1/testing/{epic}/summary", List.of("/api/v1/testing/PAY-1300/summary"), "/api/v1/testing/PAY-1100/summary"),
@@ -314,14 +316,22 @@ class AnkenScopeApiTest extends ApiTestSupport {
     @ParameterizedTest(name = "{0}")
     @MethodSource("scopedGets")
     void noEndpointLeaksAnotherAnken(String pattern, List<String> probes, String plain) throws Exception {
+        String viewer = AN;
+        if (pattern.equals(CURRENT_RUN)) {
+            // Run details require write access. Seed the visible run so the positive probe exercises a 200 with a body.
+            pimOfPay1100Only();
+            viewer = PIM;
+            assertThat(call(post("/api/v1/testing/PAY-1100/runs/load").with(as(viewer))).status()).isEqualTo(202);
+        }
         for (String url : probes) {
-            Res r = call(get(url).with(as(AN)));
+            Res r = call(get(url).with(as(viewer)));
+            if (pattern.equals(CURRENT_RUN)) assertThat(r.status()).as(url).isEqualTo(404);
             if (r.status() != 404) {
                 assertThat(r.status()).as(url + " " + r.text()).isEqualTo(200);
                 assertThat(r.text()).as(url).doesNotContain("PAY-13").doesNotContain("\"" + OUTSIDER + "\"").doesNotContain("Zoe Outsider");
             }
         }
-        Res r = call(get(plain).with(as(AN)));
+        Res r = call(get(plain).with(as(viewer)));
         assertThat(r.status()).as(plain + " " + r.text()).isEqualTo(200);
         for (String epic : Dataset.TRACKED_EPICS) {
             if (!epic.equals("PAY-1100")) {

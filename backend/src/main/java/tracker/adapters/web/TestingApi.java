@@ -4,6 +4,9 @@ import java.util.List;
 import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,12 +18,15 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 
 import tracker.adapters.web.auth.Open;
 import tracker.adapters.web.auth.Open.Rule;
 import tracker.adapters.web.auth.Requires;
 import tracker.application.service.ScopeService;
 import tracker.application.service.TestingService;
+import tracker.application.service.TestingRuns.RunView;
 import tracker.application.service.TestingService.TestBurndownView;
 import tracker.application.service.TestingService.CaseRow;
 import tracker.application.service.TestingService.ClearResult;
@@ -101,6 +107,32 @@ public class TestingApi {
     @PutMapping("/{epic}/source")
     public SourceView setFolder(@PathVariable String epic, @RequestBody PathIn body, Viewer viewer) {
         return testing.setFolder(scope(viewer, epic), epic, body.path());
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PostMapping("/{epic}/runs/load")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public RunView startLoad(@PathVariable String epic, Viewer viewer) {
+        scope(viewer, epic);
+        return testing.startLoad(epic);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PostMapping("/{epic}/runs/tool-data")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public RunView startToolData(@PathVariable String epic, @RequestBody ToolDataIn body, Viewer viewer) {
+        scope(viewer, epic);
+        return testing.startToolData(epic, orEmpty(body.files()), body.apply());
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @GetMapping("/{epic}/runs/current")
+    @ApiResponse(responseCode = "200", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "204", description = "No run yet", content = @Content)
+    public ResponseEntity<RunView> current(@PathVariable String epic, Viewer viewer) {
+        scope(viewer, epic);
+        RunView run = testing.currentRun(epic);
+        return run == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(run);
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)

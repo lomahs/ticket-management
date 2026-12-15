@@ -4807,6 +4807,97 @@
         "tags" : [ "testing-api" ]
       }
     },
+    "/api/v1/testing/{epic}/runs/current" : {
+      "get" : {
+        "operationId" : "current",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description" : "OK"
+          },
+          "204" : {
+            "description" : "No run yet"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/runs/load" : {
+      "post" : {
+        "operationId" : "startLoad",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description" : "Accepted"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/runs/tool-data" : {
+      "post" : {
+        "operationId" : "startToolData",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ToolDataIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "202" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/RunView"
+                }
+              }
+            },
+            "description" : "Accepted"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
     "/api/v1/testing/{epic}/source" : {
       "get" : {
         "operationId" : "source",
@@ -7989,6 +8080,21 @@
         },
         "required" : [ "function", "id", "name", "phase", "task" ]
       },
+      "FileProgress" : {
+        "type" : "object",
+        "properties" : {
+          "error" : {
+            "type" : [ "string", "null" ]
+          },
+          "file" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "error", "file", "state" ]
+      },
       "FileRow" : {
         "type" : "object",
         "properties" : {
@@ -10317,6 +10423,48 @@
             "format" : "int64"
           }
         }
+      },
+      "RunView" : {
+        "type" : "object",
+        "properties" : {
+          "completed" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "error" : {
+            "type" : [ "string", "null" ]
+          },
+          "failed" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "files" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FileProgress"
+            }
+          },
+          "kind" : {
+            "type" : "string"
+          },
+          "results" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ToolDataResult"
+            }
+          },
+          "run_id" : {
+            "type" : "string"
+          },
+          "running" : {
+            "type" : "boolean"
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "completed", "error", "failed", "files", "kind", "results", "run_id", "running", "total" ]
       },
       "ScheduleRollup" : {
         "type" : "object",

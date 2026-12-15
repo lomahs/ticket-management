@@ -1,6 +1,7 @@
 package tracker.adapters.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -55,6 +56,31 @@ class ApiTestingTest extends ApiTestSupport {
         assertThat(call(get(BASE + "/PAY-1100/source").with(as(AN))).status()).isEqualTo(200);
         problem(call(json(post(BASE + "/PAY-1100/upload"), Map.of("files", List.of())).with(as(AN))), 403, "forbidden");
         problem(call(post(BASE + "/PAY-1100/load").with(as(AN))), 403, "forbidden");
+    }
+
+    @Test
+    void runsAreScopedToWritersAndReconnectByAnken() throws Exception {
+        String path = BASE + "/PAY-1100/runs";
+        problem(call(get(path + "/current").with(as(AN))), 403, "forbidden");
+        problem(call(post(path + "/load").with(as(AN))), 403, "forbidden");
+        problem(call(get(BASE + "/PAY-1300/runs/current").with(as(PIM))), 404, "not_found");
+        assertThat(call(get(path + "/current").with(as(PIM))).status()).isEqualTo(204);
+        Res start = call(post(path + "/load").with(as(PIM)));
+        assertThat(start.status()).isEqualTo(202);
+        String id = start.json().get("run_id").asText();
+        assertThat(id).isNotBlank();
+        await().untilAsserted(() -> {
+            Res current = call(get(path + "/current").with(as(PIM)));
+            assertThat(current.status()).isEqualTo(200);
+            assertThat(current.json().get("run_id").asText()).isEqualTo(id);
+            assertThat(current.json().get("running").asBoolean()).isFalse();
+            assertThat(current.json().get("completed").asInt()).isEqualTo(3);
+        });
+        Res preview = call(json(post(path + "/tool-data"), Map.of("files", List.of(), "apply", false)).with(as(PIM)));
+        assertThat(preview.status()).isEqualTo(202);
+        assertThat(preview.json().get("run_id").asText()).isNotEqualTo(id);
+        await().until(() -> !call(get(path + "/current").with(as(PIM))).json().get("running").asBoolean());
+        assertThat(call(get(path + "/current").with(as(PIM))).json().get("results")).hasSize(3);
     }
 
     @Test

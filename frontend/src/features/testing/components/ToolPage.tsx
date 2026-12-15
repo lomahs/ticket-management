@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
-import { Fragment, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Fragment, useEffect, useState } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import { useCan } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
@@ -11,10 +11,11 @@ import { Menu, MenuItem } from '../../../shared/ui/Menu';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { useEscape } from '../../../shared/ui/useEscape';
 import {
-  functionsQuery, sourceQuery, summaryQuery, testingConfigQuery, useBrowse, useClear, useLinkFunction, useLoad, useRemoveFile, useSetFolder,
-  useToolData, useUpload,
+  functionsQuery, sourceQuery, summaryQuery, testingConfigQuery, useBrowse, useClear, useLinkFunction, useRemoveFile, useSetFolder,
+  useTestingRun, useUpload,
 } from '../api';
 import { functionLabel, statusesOf, type StatusDef } from '../model/tone';
+import { FileProgress } from './FileProgress';
 import { FunctionPicker } from './FunctionPicker';
 import { TestingHead, WithAnken } from './TestingTabs';
 
@@ -32,8 +33,18 @@ const KEEP_PREF = 'testing.keep';
 
 /** In the folder now, so the workbook can be read and written. */
 const inFolder = (f: FileRow) => f.state === 'new' || f.state === 'changed' || f.state === 'same';
+const eligible = (f: FileRow) => inFolder(f) && !f.error;
 /** Its results can be uploaded or cleared. */
-const usable = (f: FileRow) => inFolder(f) && f.has_tool_data && !f.error;
+const usable = (f: FileRow) => eligible(f) && f.has_tool_data;
+
+function reportWrites(toast: ReturnType<typeof useToast>, what: string, results: { error?: string | null }[]) {
+  const failed = results.filter((r) => r.error);
+  const written = results.length - failed.length;
+  const errors = failed.map((r) => r.error).join(' · ');
+  if (!failed.length) toast(what, 'success');
+  else if (!written) toast(errors, true);
+  else toast(`${what} in ${written} file${written === 1 ? '' : 's'} · ${failed.length} failed: ${errors}`, true);
+}
 
 const STATES: Record<string, { label: (f: FileRow) => string; bg: string; fg: string; icon?: 'triangle-alert' | 'circle-check' }> = {
   new: { label: () => 'New', bg: 'var(--st-wip-bg)', fg: 'var(--text-heading)' },
@@ -69,9 +80,10 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
   epic: string; view: Schemas['SourceView']; functions: Schemas['FunctionOption'][]; phases: string[]; statuses: StatusDef[]; write: boolean;
 }) {
   const toast = useToast();
-  const load = useLoad(epic);
+  const qc = useQueryClient();
+  const { run, current, start } = useTestingRun(epic, write);
+  const setFolder = useSetFolder(epic);
   const upload = useUpload(epic);
-  const toolData = useToolData(epic);
   const link = useLinkFunction(epic);
   const remove = useRemoveFile(epic);
   const [picked, setPicked] = useState<string[]>([]);
@@ -82,18 +94,61 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
   // the declared phases in their order, any other phase of a file after them, then *No phase* (spec 2026-12-13, rule 10)
   const order = [...new Set([...phases, ...files.map((f) => f.phase).filter((p): p is string => !!p).sort()])];
   const groups = [...order, null].map((phase) => ({ phase, files: files.filter((f) => (f.phase ?? null) === phase) })).filter((g) => g.files.length);
-  const selectable = files.filter(usable).map((f) => f.name);
-  const chosen = picked.filter((n) => selectable.includes(n));
+  const selectable = files.filter(eligible).map((f) => f.name);
+  const selected = picked.filter((name) => selectable.includes(name));
+  const targets = files.filter((f) => eligible(f) && (!selected.length || selected.includes(f.name)));
+  const chosen = targets.filter(usable).map((f) => f.name);
+  const missing = targets.filter((f) => !f.has_tool_data).map((f) => f.name);
+  const check = files.filter(usable).map((f) => f.name);
   const lastUpload = files.filter((f) => f.uploaded_at).sort((a, b) => (b.uploaded_at ?? '').localeCompare(a.uploaded_at ?? ''))[0];
   const fail = (e: unknown) => toast(errorMessage(e), true);
-  const reload = () => load.mutateAsync().catch(fail);
+  const busy = !!run?.running || start.isPending || setFolder.isPending || upload.isPending || (write && current.isPending);
+  const refresh = () => qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey });
+  const load = async (path: string) => {
+    if (path !== (view.path ?? '')) await setFolder.mutateAsync(path);
+    await start.mutateAsync(undefined);
+  };
+  const previewTool = (names: string[], at: string | null) => {
+    if (names.length && !busy) void start.mutateAsync({ files: names, apply: false, at }).catch(fail);
+  };
+  const applyTool = (names: string[]) => {
+    if (names.length && !busy) void start.mutateAsync({ files: names, apply: true }).catch(fail);
+  };
+  useEffect(() => {
+    if (!run || current.isFetching || current.isError) return;
+    const seen = `testing.seen.${epic}`;
+    if (run.running) {
+      sessionStorage.setItem(seen, run.run_id);
+      setClearing(false);
+      setPreview(null);
+      return;
+    }
+    const handled = `testing.handled.${epic}`;
+    if (sessionStorage.getItem(handled) === run.run_id) return;
+    sessionStorage.setItem(handled, run.run_id);
+    // The server retains the last run for every writer. Only report work this tab followed.
+    if (sessionStorage.getItem(seen) !== run.run_id) return;
+    if (run.error) toast(run.error, true);
+    if (run.kind === 'load' || run.kind === 'write') {
+      setPreview(null);
+      if (run.kind === 'write' && !run.error) reportWrites(toast, 'TOOL_DATA written', run.files);
+      void qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey });
+    } else if (!run.error) {
+      const names = run.files.map((f) => f.file);
+      const inline = sessionStorage.getItem(`testing.inline.${epic}`) === run.run_id;
+      setPreview({ kind: 'tool', at: inline ? names[0] : null, files: names, results: run.results });
+    }
+  }, [run, current.isFetching, current.isError, epic, qc, toast]);
 
-  const previewTool = (names: string[], at: string | null) =>
-    toolData.mutateAsync({ files: names, apply: false }).then((results) => setPreview({ kind: 'tool', at, files: names, results }), fail);
-
+  const panel = preview && !run?.running && (
+    <PreviewPanel epic={epic} preview={preview} close={() => setPreview(null)} applyTool={applyTool} blocked={busy}
+      applied={() => { setPreview(null); void refresh(); }} />
+  );
   return (
     <>
-      <SourceCard epic={epic} view={view} write={write} onLoaded={() => setPreview(null)} />
+      <SourceCard view={view} write={write} busy={busy} load={load} />
+      {write && current.isError && <QueryError error={current.error} />}
+      {run && (run.running || run.failed > 0) && <FileProgress run={run} />}
       <section className="card" aria-label="Test case files" style={{ minWidth: 0 }}>
         <div className="tc-bar">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
@@ -106,28 +161,30 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
           <span className="spacer" />
           {write && (
             <>
-              <Button appearance="subtle" size="sm" iconBefore="scan-search" disabled={!files.some((f) => inFolder(f) && f.has_tool_data) || toolData.isPending}
-                onClick={() => void previewTool(files.filter((f) => inFolder(f) && f.has_tool_data).map((f) => f.name), null)}>
+              <Button appearance="secondary" size="sm" iconBefore="file-check" disabled={busy || !missing.length}
+                onClick={() => previewTool(missing, null)}>
+                Create TOOL_DATA{missing.length > 0 && <> in {selected.length ? `${missing.length} selected` : `all ${missing.length} missing`} {missing.length === 1 ? 'file' : 'files'}</>}
+              </Button>
+              <Button appearance="subtle" size="sm" iconBefore="scan-search" disabled={busy || !check.length}
+                onClick={() => previewTool(check, null)}>
                 Check TOOL_DATA in all
               </Button>
-              <Button appearance="secondary" size="sm" iconBefore="eraser" disabled={!selectable.length} aria-expanded={clearing}
+              <Button appearance="secondary" size="sm" iconBefore="eraser" disabled={busy || !chosen.length} aria-expanded={clearing}
                 onClick={() => { setClearing((c) => !c); setPreview(null); }}>
                 Clear results…
               </Button>
-              <Button size="sm" iconBefore="upload-cloud" disabled={!selectable.length || upload.isPending}
-                onClick={() => upload.mutateAsync(chosen).then(() => { setPicked([]); toast('Results uploaded', 'success'); }, fail)}>
-                {chosen.length ? `Upload ${chosen.length} file${chosen.length === 1 ? '' : 's'}` : 'Upload all results'}
+              <Button size="sm" iconBefore="upload-cloud" disabled={busy || !chosen.length}
+                onClick={() => upload.mutateAsync(selected.length ? chosen : []).then(() => { setPicked([]); toast('Results uploaded', 'success'); }, fail)}>
+                {selected.length ? `Upload ${chosen.length} file${chosen.length === 1 ? '' : 's'}` : 'Upload all results'}
               </Button>
             </>
           )}
         </div>
-        {clearing && (
-          <ClearPanel epic={epic} statuses={statuses} files={chosen.length ? chosen : selectable} close={() => setClearing(false)}
+        {clearing && chosen.length > 0 && !busy && (
+          <ClearPanel epic={epic} statuses={statuses} files={chosen} close={() => setClearing(false)}
             onPreview={(p) => { setClearing(false); setPreview(p); }} />
         )}
-        {preview && preview.at == null && (
-          <PreviewPanel epic={epic} preview={preview} close={() => setPreview(null)} applied={() => { setPreview(null); void reload(); }} />
-        )}
+        {preview?.at == null && panel}
         <div style={{ overflowX: 'auto' }}>
           <table className="tc-table">
             <thead>
@@ -135,7 +192,7 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
                 {write && (
                   <th style={{ width: 36 }}>
                     <input type="checkbox" aria-label="Select every file" disabled={!selectable.length}
-                      checked={selectable.length > 0 && chosen.length === selectable.length}
+                      checked={selectable.length > 0 && selected.length === selectable.length}
                       onChange={(e) => setPicked(e.target.checked ? selectable : [])} />
                   </th>
                 )}
@@ -159,7 +216,7 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
                   <tr>
                     {write && (
                       <td>
-                        <input type="checkbox" aria-label={`Select ${f.name}`} disabled={!usable(f)} checked={chosen.includes(f.name)}
+                        <input type="checkbox" aria-label={`Select ${f.name}`} disabled={!eligible(f)} checked={selected.includes(f.name)}
                           onChange={(e) => setPicked((p) => (e.target.checked ? [...p, f.name] : p.filter((n) => n !== f.name)))} />
                       </td>
                     )}
@@ -187,7 +244,7 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
                     <td><StateChip f={f} /></td>
                     {write && (
                       <td>
-                        <RowMenu f={f} busy={toolData.isPending}
+                        <RowMenu f={f} busy={busy}
                           tool={() => void previewTool([f.name], f.name)}
                           clear={() => { setPicked([f.name]); setPreview(null); setClearing(true); }}
                           remove={() => setRemoving(f)} />
@@ -197,7 +254,7 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
                   {preview?.at === f.name && (
                     <tr className="tc-preview-row">
                       <td colSpan={write ? 7 : 5}>
-                        <PreviewPanel epic={epic} preview={preview} close={() => setPreview(null)} applied={() => { setPreview(null); void reload(); }} />
+                        {panel}
                       </td>
                     </tr>
                   )}
@@ -225,30 +282,20 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
 }
 
 /** The folder of this anken's test case files on this machine, and Load (it reads every workbook; nothing is sent yet). */
-function SourceCard({ epic, view, write, onLoaded }: { epic: string; view: Schemas['SourceView']; write: boolean; onLoaded: () => void }) {
+function SourceCard({ view, write, busy, load }: {
+  view: Schemas['SourceView']; write: boolean; busy: boolean; load: (path: string) => Promise<void>;
+}) {
   const toast = useToast();
   const [path, setPath] = useState(view.path ?? '');
-  const setFolder = useSetFolder(epic);
   const browse = useBrowse();
-  const load = useLoad(epic);
-  const busy = setFolder.isPending || load.isPending;
-  const run = async () => {
-    try {
-      const want = path.trim();
-      if (want !== (view.path ?? '')) await setFolder.mutateAsync(want);
-      await load.mutateAsync();
-      onLoaded();
-    } catch (e) {
-      toast(errorMessage(e), true);
-    }
-  };
+  const run = () => load(path.trim()).catch((e: unknown) => toast(errorMessage(e), true));
   return (
     <section className="card" aria-label="Source" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
       {write ? (
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
           <TextField label="Test case folder" mono value={path} onChange={setPath} placeholder="/path/to/the/folder" style={{ flex: 1, minWidth: 260 }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void run(); }} />
-          <Button appearance="secondary" iconBefore="folder-open" disabled={browse.isPending}
+          <Button appearance="secondary" iconBefore="folder-open" disabled={busy || browse.isPending}
             onClick={() => browse.mutateAsync(path || null).then((r) => { if (r.path) setPath(r.path); }, (e: unknown) => toast(errorMessage(e), true))}>
             Browse
           </Button>
@@ -280,13 +327,14 @@ function RowMenu({ f, busy, tool, clear, remove }: { f: FileRow; busy: boolean; 
   const canTool = inFolder(f) && !f.error;
   const canRemove = f.state === 'missing' && f.id != null;
   if (!canTool && !canRemove) return null;
+  if (busy && canTool) return <button className="tt-menu-btn" aria-label={`Actions for ${f.name}`} disabled><Icon name="ellipsis" size={16} /></button>;
   return (
     <Menu label={`Actions for ${f.name}`} button={<Icon name="ellipsis" size={16} />}>
       {(close) => (
         <>
           {canTool && (
             <>
-              <MenuItem onSelect={() => { close(); if (!busy) tool(); }}>
+              <MenuItem onSelect={() => { close(); tool(); }}>
                 <Icon name="file-check" size={14} />{f.has_tool_data ? 'Check TOOL_DATA' : 'Create TOOL_DATA'}
               </MenuItem>
               {usable(f) && <MenuItem onSelect={() => { close(); clear(); }}><Icon name="eraser" size={14} />Clear results</MenuItem>}
@@ -343,30 +391,24 @@ function ClearPanel({ epic, statuses, files, close, onPreview }: {
 }
 
 /** What Apply would write, read from the workbooks; nothing is written until Apply. */
-function PreviewPanel({ epic, preview, close, applied }: { epic: string; preview: Preview; close: () => void; applied: () => void }) {
+function PreviewPanel({ epic, preview, close, applied, applyTool, blocked }: {
+  epic: string; preview: Preview; close: () => void; applied: () => void; applyTool: (files: string[]) => void; blocked: boolean;
+}) {
   const toast = useToast();
-  const toolData = useToolData(epic);
   const clear = useClear(epic);
-  const busy = toolData.isPending || clear.isPending;
+  const busy = blocked || clear.isPending;
   const title = preview.kind === 'clear' ? 'Clear results'
-    : preview.at ? `${preview.results[0]?.action === 'create' ? 'Create' : 'Check'} TOOL_DATA · ${preview.at}` : 'Check TOOL_DATA';
+    : `${preview.results[0]?.action === 'create' ? 'Create' : 'Check'} TOOL_DATA${preview.at ? ` · ${preview.at}` : ''}`;
   const toApply = preview.kind === 'clear'
     ? preview.results.filter((r) => !r.error && r.rows > 0).map((r) => r.file)
     : preview.results.filter((r) => !r.error && r.changes).map((r) => r.file);
   const apply = () => {
-    const done = (results: { file: string; error?: string | null }[]) => {
-      const failed = results.filter((r) => r.error);
-      const written = results.length - failed.length;
-      const what = preview.kind === 'clear' ? 'Results cleared' : 'TOOL_DATA written';
-      const errors = failed.map((r) => r.error).join(' · ');
-      if (!failed.length) toast(what, 'success');
-      else if (!written) toast(errors, true);
-      else toast(`${what} in ${written} file${written === 1 ? '' : 's'} · ${failed.length} failed: ${errors}`, true);
+    if (!toApply.length || busy) return;
+    if (preview.kind === 'tool') return applyTool(toApply);
+    clear.mutateAsync({ files: toApply, keep: preview.keep, apply: true }).then((results) => {
+      reportWrites(toast, 'Results cleared', results);
       applied();
-    };
-    const fail = (e: unknown) => toast(errorMessage(e), true);
-    if (preview.kind === 'clear') clear.mutateAsync({ files: toApply, keep: preview.keep, apply: true }).then(done, fail);
-    else toolData.mutateAsync({ files: toApply, apply: true }).then(done, fail);
+    }, (e: unknown) => toast(errorMessage(e), true));
   };
   return (
     <section className="tc-panel" aria-label={title}>
@@ -376,7 +418,7 @@ function PreviewPanel({ epic, preview, close, applied }: { epic: string; preview
       </div>
       {preview.kind === 'clear'
         ? preview.results.map((r) => <ClearLines key={r.file} r={r} />)
-        : preview.results.map((r) => <ToolLines key={r.file} r={r} named={preview.results.length > 1} />)}
+        : preview.results.map((r) => <ToolLines key={r.file} r={r} named={preview.at == null} />)}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
         <Button appearance="subtle" size="sm" onClick={close}>Discard</Button>
         <Button size="sm" disabled={!toApply.length || busy} onClick={apply}>Apply</Button>
