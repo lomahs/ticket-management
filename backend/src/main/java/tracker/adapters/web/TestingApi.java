@@ -3,7 +3,13 @@ package tracker.adapters.web;
 import java.util.List;
 import java.util.Map;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,12 +21,15 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 
 import tracker.adapters.web.auth.Open;
 import tracker.adapters.web.auth.Open.Rule;
 import tracker.adapters.web.auth.Requires;
 import tracker.application.service.ScopeService;
 import tracker.application.service.TestingService;
+import tracker.application.service.TestingRuns.RunView;
 import tracker.application.service.TestingService.TestBurndownView;
 import tracker.application.service.TestingService.CaseRow;
 import tracker.application.service.TestingService.ClearResult;
@@ -28,7 +37,8 @@ import tracker.application.service.TestingService.TestDailyView;
 import tracker.application.service.TestingService.FunctionOption;
 import tracker.application.service.TestingService.SourceView;
 import tracker.application.service.TestingService.SummaryView;
-import tracker.application.service.TestingService.ToolDataResult;
+import tracker.application.ports.TestWorkbooks.Operation;
+import tracker.application.service.TestingRuns.FileProgress;
 import tracker.domain.AnkenScope;
 import tracker.domain.Feature;
 import tracker.domain.Level;
@@ -56,7 +66,7 @@ public class TestingApi {
     public record FilesIn(@Nullable List<String> files) {
     }
 
-    public record ToolDataIn(@Nullable List<String> files, boolean apply) {
+    public record ToolDataIn(@NotNull Operation operation, @NotEmpty List<@NotEmpty String> files) {
     }
 
     /** @param keep the statuses whose rows keep their results */
@@ -104,6 +114,32 @@ public class TestingApi {
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PostMapping("/{epic}/runs/load")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public RunView startLoad(@PathVariable String epic, Viewer viewer) {
+        scope(viewer, epic);
+        return testing.startLoad(epic);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PostMapping("/{epic}/runs/tool-data")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public RunView startToolData(@PathVariable String epic, @Valid @RequestBody ToolDataIn body, Viewer viewer) {
+        scope(viewer, epic);
+        return testing.startToolData(epic, body.files(), body.operation());
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @GetMapping("/{epic}/runs/current")
+    @ApiResponse(responseCode = "200", useReturnTypeSchema = true)
+    @ApiResponse(responseCode = "204", description = "No run yet", content = @Content)
+    public ResponseEntity<RunView> current(@PathVariable String epic, Viewer viewer) {
+        scope(viewer, epic);
+        RunView run = testing.currentRun(epic);
+        return run == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(run);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
     @PostMapping("/{epic}/load")
     public SourceView load(@PathVariable String epic, Viewer viewer) {
         return testing.load(scope(viewer, epic), epic);
@@ -111,8 +147,8 @@ public class TestingApi {
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
     @PostMapping("/{epic}/tool-data")
-    public List<ToolDataResult> toolData(@PathVariable String epic, @RequestBody ToolDataIn body, Viewer viewer) {
-        return testing.toolData(scope(viewer, epic), epic, orEmpty(body.files()), body.apply());
+    public List<FileProgress> toolData(@PathVariable String epic, @Valid @RequestBody ToolDataIn body, Viewer viewer) {
+        return testing.toolData(scope(viewer, epic), epic, body.files(), body.operation());
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)

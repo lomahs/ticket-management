@@ -249,8 +249,11 @@ own folder of `.xlsx` files on the machine that runs Team Tracker (the admin's o
 machine's folder dialog (macOS and Windows; elsewhere, type the path).
 
 1. **Tool › Load** reads every workbook in the folder and its subfolders and shows what changed; nothing is sent yet.
-2. Per file: **Create TOOL_DATA** (or **Check TOOL_DATA**) and **Clear results** preview what they would write, and write
-   to the workbook only on **Apply**.
+2. **Create TOOL_DATA** writes immediately for each valid file missing the sheet. **Check TOOL_DATA** reads the current
+   workbook and reports differences without writing. The progress panel shows success or a specific failure for each file.
+   **Update TOOL_DATA** checks differing files again and replaces their metadata, removing obsolete entries only when
+   the remaining layout is complete. A test case sheet needs a Test No. header followed by Scope on the same row.
+   A missing device or result column blocks the entire file. **Clear results** still requires a preview and **Apply**.
 3. **Upload results** sends the loaded results to the server, where everyone with Testing read sees them on Summary,
    Burndown, Daily and Detail. Link a file to a function of the Detail plan to put it on the Burndown and on the Function
    matrix.

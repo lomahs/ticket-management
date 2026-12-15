@@ -2004,6 +2004,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/testing/{epic}/runs/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["current"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/runs/load": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["startLoad"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/runs/tool-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["startToolData"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/testing/{epic}/source": {
         parameters: {
             query?: never;
@@ -2398,12 +2446,6 @@ export interface components {
                 [key: string]: string;
             };
             updated: string[];
-        };
-        BlockDiff: {
-            device: string;
-            fields: string[];
-            kind: string;
-            sheet: string;
         };
         BoardRow: {
             assignee_id: string | null;
@@ -3114,6 +3156,14 @@ export interface components {
             name: string;
             phase: string | null;
             task: string | null;
+        };
+        FileProgress: {
+            already_up_to_date: boolean;
+            can_update: boolean;
+            file: string;
+            issues: components["schemas"]["ToolIssue"][];
+            /** @enum {string} */
+            state: "waiting" | "working" | "done" | "failed";
         };
         FileRow: {
             /** Format: int32 */
@@ -3892,6 +3942,20 @@ export interface components {
             /** Format: int64 */
             row_id?: number;
         };
+        RunView: {
+            /** Format: int32 */
+            completed: number;
+            error: string | null;
+            /** Format: int32 */
+            failed: number;
+            files: components["schemas"]["FileProgress"][];
+            /** @enum {string} */
+            kind: "load" | "create" | "check" | "update";
+            run_id: string;
+            running: boolean;
+            /** Format: int32 */
+            total: number;
+        };
         ScheduleRollup: {
             /** Format: double */
             actual_remain_h: number;
@@ -3951,21 +4015,6 @@ export interface components {
             ba?: number;
             /** Format: double */
             bal?: number;
-        };
-        SheetConfig: {
-            device: string;
-            /** Format: int32 */
-            end_row: number;
-            note_col: string;
-            pic_col: string;
-            result_col: string;
-            scope_col: string;
-            sheet: string;
-            /** Format: int32 */
-            start_row: number;
-            test_date_col: string;
-            test_no_col: string;
-            ticket_id_col: string;
         };
         ShiftBody: {
             /** Format: int32 */
@@ -4304,16 +4353,27 @@ export interface components {
             start: string;
         };
         ToolDataIn: {
-            apply?: boolean;
-            files?: string[] | null;
+            files: string[];
+            /** @enum {string} */
+            operation: "create" | "check" | "update";
         };
-        ToolDataResult: {
-            action: string;
-            changes: boolean;
-            detected: components["schemas"]["SheetConfig"][];
-            diff: components["schemas"]["BlockDiff"][];
-            error: string | null;
-            file: string;
+        ToolIssue: {
+            /** @enum {string} */
+            code: "NO_TEST_SHEET" | "HEADER_NOT_FOUND" | "DEVICE_MISSING" | "RESULT_COLUMNS_MISSING" | "DUPLICATE_BLOCK" | "INVALID_DETECTED_RANGE" | "BLOCK_ADDED" | "SHEET_REMOVED" | "BLOCK_REMOVED" | "FIELD_CHANGED" | "TOOL_DATA_INVALID" | "FILE_ERROR" | "REREAD_FAILED" | "TOOL_DATA_EXISTS" | "TOOL_DATA_MISSING";
+            device: string | null;
+            field: string | null;
+            /** Format: int32 */
+            header_row: number | null;
+            keywords: string[] | null;
+            labels: {
+                [key: string]: string[];
+            } | null;
+            message: string | null;
+            /** Format: int32 */
+            scan_limit: number | null;
+            sheet: string | null;
+            sheet_value: string | null;
+            tool_value: string | null;
         };
         TypeIn: {
             /** @enum {string} */
@@ -8118,6 +8178,83 @@ export interface operations {
             };
         };
     };
+    current: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+            /** @description No run yet */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    startLoad: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+        };
+    };
+    startToolData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToolDataIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+        };
+    };
     source: {
         parameters: {
             query?: never;
@@ -8209,7 +8346,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ToolDataResult"][];
+                    "application/json": components["schemas"]["FileProgress"][];
                 };
             };
         };

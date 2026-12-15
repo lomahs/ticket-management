@@ -35,10 +35,6 @@ export const functions = [
   { task: TASK, function: 'Checkout', phase: 'ITA', create_plan_estimate_h: 16, file_id: null, counts: null },
 ];
 
-export const detected = [
-  { sheet: 'Login', device: 'iPhone', start_row: 3, end_row: 42, test_no_col: 'A', scope_col: 'C', result_col: 'D', test_date_col: 'E', pic_col: 'F', ticket_id_col: 'G', note_col: '' },
-];
-
 type Flags = { executed?: boolean; remaining?: boolean; issue?: boolean; review?: boolean; excluded?: boolean; empty?: boolean; fallback?: boolean };
 type StatusJson = Flags & { key: string; label: string; match?: string[]; tone: string; derive?: { from: string; when: string } };
 type GroupJson = { key: string; label: string; match?: string[]; excluded?: boolean };

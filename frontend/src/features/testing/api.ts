@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { http, unwrap } from '../../shared/api/client';
 import type { Schemas } from '../../shared/api/types';
 
@@ -62,12 +62,32 @@ export const useSetFolder = (epic: string) =>
 export const useBrowse = () =>
   useMutation({ mutationFn: (initial: string | null) => unwrap(http.POST('/api/v1/testing/browse', { body: { path: initial } })) });
 
-export const useLoad = (epic: string) =>
-  useTestingWrite(epic, () => unwrap(http.POST('/api/v1/testing/{epic}/load', path(epic))));
+type Start = Schemas['ToolDataIn'] | undefined;
 
-/** Create TOOL_DATA where a file has none, check it where it has; `apply` writes it. */
-export const useToolData = (epic: string) =>
-  useMutation({ mutationFn: (b: { files: string[]; apply: boolean }) => unwrap(http.POST('/api/v1/testing/{epic}/tool-data', { ...path(epic), body: b })) });
+/** A 204 means the anken has not started a run since the server started. */
+export function useTestingRun(epic: string, write: boolean) {
+  const qc = useQueryClient();
+  const queryKey = key(epic, 'run');
+  const current = useQuery({
+    queryKey,
+    enabled: write,
+    refetchOnMount: 'always',
+    queryFn: async ({ signal }) => (await unwrap(http.GET('/api/v1/testing/{epic}/runs/current', { ...path(epic), signal }))) ?? null,
+    refetchInterval: (q) => q.state.data?.running ? 500 : false,
+  });
+  const start = useMutation({
+    mutationFn: (input: Start) => input
+      ? unwrap(http.POST('/api/v1/testing/{epic}/runs/tool-data', { ...path(epic), body: input }))
+      : unwrap(http.POST('/api/v1/testing/{epic}/runs/load', path(epic))),
+    onSuccess: async (run) => {
+      sessionStorage.setItem(`testing.seen.${epic}`, run.run_id);
+      await qc.cancelQueries({ queryKey });
+      qc.setQueryData(queryKey, run);
+    },
+    onError: () => qc.invalidateQueries({ queryKey }),
+  });
+  return { run: write ? current.data : null, start, current };
+}
 
 /** Clears the results of the files, keeping the results of the `keep` status keys; `apply` writes it. */
 export const useClear = (epic: string) =>

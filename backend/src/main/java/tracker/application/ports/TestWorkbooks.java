@@ -4,10 +4,13 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+
 import tracker.domain.testing.ResultStatuses;
 import tracker.domain.testing.SheetConfig;
 import tracker.domain.testing.SheetLabels;
 import tracker.domain.testing.TestCase;
+import tracker.domain.testing.ToolIssue;
 
 /** The Excel test case files: read them, detect their layout, write TOOL_DATA and clear results. */
 public interface TestWorkbooks {
@@ -35,11 +38,39 @@ public interface TestWorkbooks {
     /** Reads the TOOL_DATA sheet and the cases it points at; a workbook without the sheet has no cases. */
     Read read(Path file);
 
-    /** The TOOL_DATA rows the sheets' labels give. */
-    List<SheetConfig> detect(Path file, SheetLabels labels);
+    enum Operation {
+        CREATE, CHECK, UPDATE;
 
-    /** Writes {@code blocks} as the TOOL_DATA sheet, in place of the one there is. */
-    void writeToolData(Path file, List<SheetConfig> blocks);
+        @Override
+        public String toString() {
+            return name().toLowerCase(java.util.Locale.ROOT);
+        }
+
+        @JsonCreator
+        public static Operation parse(String value) {
+            return switch (value) {
+                case "create" -> CREATE;
+                case "check" -> CHECK;
+                case "update" -> UPDATE;
+                default -> throw new IllegalArgumentException("Unknown TOOL_DATA operation");
+            };
+        }
+    }
+
+    /** Differences are reported only for complete layouts. */
+    record Detection(List<SheetConfig> blocks, List<ToolIssue> issues, List<ToolIssue> differences) {
+        public static Detection failed(ToolIssue issue) {
+            return new Detection(List.of(), List.of(issue), List.of());
+        }
+
+        public boolean needsWrite(Operation operation) {
+            return issues.isEmpty() && !blocks.isEmpty()
+                    && (operation == Operation.CREATE || operation == Operation.UPDATE && !differences.isEmpty());
+        }
+    }
+
+    /** Inspect the current workbook and, for Create or Update, save that same workbook only when validation succeeds. */
+    Detection toolData(Path file, SheetLabels labels, Operation operation);
 
     /** The rows whose result cells Clear results would empty: rows with a result cell filled and a status not in {@code keep}. */
     ClearPlan planClear(Path file, ResultStatuses statuses, Set<String> keep);

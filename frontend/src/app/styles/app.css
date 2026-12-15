@@ -808,6 +808,16 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 .pm-daytip-load.over { color: var(--hl-amber-fg); }
 
 /* Testing (tc-): the Tool screen's files table, its inline panels and chips */
+.tc-progress { display: grid; gap: 10px; padding: 14px 16px; min-width: 0; font-variant-numeric: tabular-nums; }
+.tc-progress progress { width: 100%; accent-color: var(--control-checked); }
+.tc-progress ul { list-style: none; max-height: 220px; overflow: auto; margin: 0; padding: 0; }
+.tc-progress-line { display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+.tc-reason { margin: 4px 0 0 22px; overflow-wrap: anywhere; color: var(--text-heading); }
+.tc-progress li { padding: 6px 0; border-top: 1px solid var(--border-subtle); font-size: 13px; }
+.tc-progress-line svg { flex-shrink: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .tc-progress-line[data-state="working"] svg { animation: ttspin 0.9s linear infinite; }
+}
 .tc-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--border-subtle); }
 .tc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tc-table th {
@@ -822,14 +832,10 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 .tc-sum th:first-child { min-width: 220px; }
 .tc-sum th.num:not(:last-child) { box-sizing: border-box; min-width: 88px; }
 .tc-table input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--control-checked); }
-.tc-mini { font-size: 12px; border: 1px solid var(--border-subtle); border-radius: 8px; overflow: hidden; border-collapse: separate; border-spacing: 0; }
-.tc-mini th, .tc-mini td { padding: 5px 10px; }
-.tc-preview-row > td { padding: 0 12px 12px; border-top: 0; }
 .tc-panel {
   display: flex; flex-direction: column; gap: 10px; margin: 12px 16px; padding: 12px 14px; border: 1px solid var(--border-strong);
   border-radius: 12px; background: var(--surface-card);
 }
-.tc-preview-row .tc-panel { margin: 0; }
 .tc-keep { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0; padding: 0; border: 0; }
 .tc-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-body); cursor: pointer; }
 .tc-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--control-checked); }
@@ -843,7 +849,6 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 }
 .tc-select:disabled { color: var(--text-disabled); background: var(--color-primary-a04); cursor: not-allowed; }
 .tc-error { display: flex; align-items: center; gap: 6px; color: var(--hl-red-fg); font-size: 12px; font-weight: 600; }
-.tc-diff { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 .tc-fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .tc-input {
   width: 100%; min-width: 90px; box-sizing: border-box; height: 30px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 8px;
