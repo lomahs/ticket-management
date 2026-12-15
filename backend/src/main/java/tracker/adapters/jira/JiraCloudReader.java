@@ -3,6 +3,7 @@ package tracker.adapters.jira;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -11,13 +12,21 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.Base64;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.DoubleConsumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -39,6 +48,7 @@ import tracker.application.dto.WorklogSnapshot;
 import tracker.application.ports.JiraAuthError;
 import tracker.application.ports.JiraError;
 import tracker.application.ports.JiraReader;
+import tracker.application.ports.JiraRequestStats;
 import tracker.domain.Numbers;
 
 /**
@@ -52,6 +62,7 @@ public final class JiraCloudReader implements JiraReader {
     static final List<String> BASE_FIELDS = List.of("summary", "status", "assignee", "reporter", "parent", "project", "created", "updated", "worklog", "labels");
     static final int MAX_ATTEMPTS = 5;
     static final int PARENT_CHUNK = 50;
+    static final int MAX_PARALLEL = 4;
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final DateTimeFormatter JIRA_TIME = new DateTimeFormatterBuilder()
             .append(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
@@ -63,20 +74,57 @@ public final class JiraCloudReader implements JiraReader {
     private final Supplier<JiraConfig> config;
     private final DoubleConsumer sleep;
     private final HttpTransport transport;
+    private final @Nullable SyncView sync;
+
+    /** Shared only by the reader views of one run, including both complete and incremental fetches. */
+    private static final class SyncView {
+        final JiraRequestStats stats;
+        final Semaphore permits = new Semaphore(MAX_PARALLEL);
+        final AtomicLong notBefore = new AtomicLong(System.nanoTime());
+
+        SyncView(JiraRequestStats stats) {
+            this.stats = stats;
+        }
+
+        void acquire(DoubleConsumer sleep) {
+            try {
+                while (true) {
+                    permits.acquire();
+                    long deadline = notBefore.get();
+                    long remaining = deadline - System.nanoTime();
+                    if (remaining <= 0) {
+                        return;
+                    }
+                    permits.release();
+                    sleep.accept(remaining / 1e9);
+                    // The sleeper completed this wait. A concurrent 429 may have extended it.
+                    notBefore.compareAndSet(deadline, System.nanoTime());
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new JiraError("interrupted", e);
+            }
+        }
+    }
 
     public JiraCloudReader(Supplier<JiraConfig> config) {
         this(config, JiraCloudReader::sleepSeconds, new JdkHttpTransport(Duration.ofSeconds(20)));
     }
 
     public JiraCloudReader(Supplier<JiraConfig> config, DoubleConsumer sleep, HttpTransport transport) {
+        this(config, sleep, transport, null);
+    }
+
+    private JiraCloudReader(Supplier<JiraConfig> config, DoubleConsumer sleep, HttpTransport transport, @Nullable SyncView sync) {
         this.config = config;
         this.sleep = sleep;
         this.transport = transport;
+        this.sync = sync;
     }
 
     private static void sleepSeconds(double s) {
         try {
-            Thread.sleep((long) (s * 1000));
+            Thread.sleep((long) Math.ceil(s * 1000));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new JiraError("interrupted");
@@ -89,10 +137,15 @@ public final class JiraCloudReader implements JiraReader {
     }
 
     @Override
+    public JiraCloudReader measured(JiraRequestStats stats) {
+        return new JiraCloudReader(config, sleep, transport, new SyncView(stats));
+    }
+
+    @Override
     public JiraCloudReader withFields(List<String> fields) {
         JiraConfig cfg = config.get();
         JiraConfig fixed = new JiraConfig(cfg.url(), cfg.email(), cfg.token(), fields);
-        return new JiraCloudReader(() -> fixed, sleep, transport);
+        return new JiraCloudReader(() -> fixed, sleep, transport, sync);
     }
 
     private Client client() {
@@ -118,6 +171,11 @@ public final class JiraCloudReader implements JiraReader {
                 .collect(Collectors.joining("&"));
     }
 
+    private static double delay(HttpTransport.Response response, int attempt) {
+        String retryAfter = response.header("Retry-After");
+        return retryAfter != null && retryAfter.matches("\\d+(\\.\\d+)?") ? Double.parseDouble(retryAfter) : Math.pow(2, attempt);
+    }
+
     /** The parsed JSON body; null on 404. */
     private JsonNode call(Client client, String method, String path, Map<String, Object> params, JsonNode body) {
         URI uri = URI.create(client.base() + path + query(params));
@@ -129,9 +187,32 @@ public final class JiraCloudReader implements JiraReader {
         }
         for (int attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
             HttpTransport.Response r;
+            if (sync != null) {
+                sync.acquire(sleep);
+                sync.stats.request(attempt > 0);
+            }
             try {
-                r = transport.send(method, uri, headers, payload);
+                try {
+                    r = transport.send(method, uri, headers, payload);
+                    if (sync != null && r.status() == 429) {
+                        sync.stats.rateLimited();
+                        long deadline = System.nanoTime() + (long) (delay(r, attempt) * 1e9);
+                        sync.notBefore.accumulateAndGet(deadline, Math::max);
+                    } else if (sync != null && r.status() >= 500 && r.status() < 600) {
+                        sync.stats.serverError();
+                    }
+                } finally {
+                    if (sync != null) {
+                        sync.permits.release();
+                    }
+                }
             } catch (IOException | RuntimeException e) {
+                if (sync != null && e instanceof HttpTimeoutException) {
+                    sync.stats.timeout();
+                }
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new JiraError("interrupted", e);
+                }
                 if (attempt == MAX_ATTEMPTS - 1) {
                     throw new JiraError("Cannot reach Jira: " + e.getMessage(), e);
                 }
@@ -149,9 +230,9 @@ public final class JiraCloudReader implements JiraReader {
                 if (attempt == MAX_ATTEMPTS - 1) {
                     throw new JiraError(status + " " + HttpReasons.phrase(status) + " from Jira after " + MAX_ATTEMPTS + " attempts");
                 }
-                String retryAfter = r.header("Retry-After");
-                sleep.accept(retryAfter != null && retryAfter.replace(".", "").matches("\\d+")
-                        ? Double.parseDouble(retryAfter) : Math.pow(2, attempt));
+                if (status != 429 || sync == null) {
+                    sleep.accept(delay(r, attempt));
+                }
                 continue;
             }
             String text = r.body() == null ? "" : r.body();
@@ -192,16 +273,20 @@ public final class JiraCloudReader implements JiraReader {
 
     // --- JiraReader -------------------------------------------------------------------------------------------------
 
-    private List<JsonNode> search(Client client, String jql) {
+    private List<JsonNode> search(Client client, String jql, boolean light) {
         List<JsonNode> out = new ArrayList<>();
         String token = null;
         while (true) {
             ObjectNode body = JSON.createObjectNode();
             body.put("jql", jql);
             ArrayNode fields = body.putArray("fields");
-            BASE_FIELDS.forEach(fields::add);
-            client.cfg().fields().forEach(fields::add);
-            body.put("expand", "changelog");
+            if (light) {
+                fields.add("updated");
+            } else {
+                BASE_FIELDS.forEach(fields::add);
+                client.cfg().fields().forEach(fields::add);
+                body.put("expand", "changelog");
+            }
             body.put("maxResults", 100);
             if (token != null && !token.isEmpty()) {
                 body.put("nextPageToken", token);
@@ -225,30 +310,89 @@ public final class JiraCloudReader implements JiraReader {
         return OffsetDateTime.parse(s, JIRA_TIME.withZone(ZoneOffset.UTC)).toInstant();
     }
 
+    private static List<List<String>> chunks(List<String> keys) {
+        List<List<String>> out = new ArrayList<>();
+        for (int i = 0; i < keys.size(); i += PARENT_CHUNK) {
+            out.add(keys.subList(i, Math.min(keys.size(), i + PARENT_CHUNK)));
+        }
+        return out;
+    }
+
+    private static String recent(@Nullable Instant since) {
+        if (since == null) {
+            return "";
+        }
+        // Compute at dispatch. Relative JQL is independent of the account's time zone.
+        long minutes = (long) Math.ceil(Duration.between(since, Instant.now()).toNanos() / 60e9);
+        return " AND updated >= \"-" + Math.max(1, minutes) + "m\"";
+    }
+
+    private record Indexed<T>(int index, T value) {
+    }
+
+    /** Keep at most four tasks outstanding. Observe failures in completion order, return values in input order. */
+    private static <I, O> List<O> ordered(@Nullable ExecutorService workers, List<I> inputs, Function<I, O> operation) {
+        if (workers == null) {
+            return inputs.stream().map(operation).toList();
+        }
+        var completed = new ExecutorCompletionService<Indexed<O>>(workers);
+        List<O> out = new ArrayList<>(Collections.nCopies(inputs.size(), null));
+        int submitted = 0;
+        try {
+            for (int done = 0; done < inputs.size(); done++) {
+                while (submitted < inputs.size() && submitted - done < MAX_PARALLEL) {
+                    int index = submitted++;
+                    completed.submit(() -> new Indexed<>(index, operation.apply(inputs.get(index))));
+                }
+                Indexed<O> item = completed.take().get();
+                out.set(item.index(), item.value());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new JiraError("interrupted", e);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof RuntimeException failure) {
+                throw failure;
+            }
+            if (e.getCause() instanceof Error failure) {
+                throw failure;
+            }
+            throw new JiraError("Jira search failed", e.getCause());
+        }
+        return out;
+    }
+
     @Override
     public List<IssueSnapshot> search(List<String> epicKeys, @Nullable Instant updatedSince) {
         Client client = client();
-        List<IssueSnapshot> out = new ArrayList<>();
-        List<JsonNode> parents = search(client, "parent in (" + quote(epicKeys) + ") ORDER BY key");
-        for (JsonNode p : parents) {
-            if (updatedSince == null || !parseTime(p.path("fields").path("updated").asText()).isBefore(updatedSince)) {
-                out.add(snapshot(client, p));
-            }
-        }
+        String scope = "parent in (" + quote(epicKeys) + ")";
+        List<JsonNode> parents = search(client, scope + " ORDER BY key", updatedSince != null);
         List<String> keys = parents.stream().map(p -> p.path("key").asText()).toList();
-        String recent = "";
-        if (updatedSince != null) {
-            double seconds = Duration.between(updatedSince, Instant.now()).toNanos() / 1e9;
-            long minutes = (long) Math.ceil(seconds / 60);
-            recent = " AND updated >= \"-" + Math.max(1, minutes) + "m\""; // relative: independent of the account's time zone
-        }
-        for (int i = 0; i < keys.size(); i += PARENT_CHUNK) {
-            String jql = "parent in (" + quote(keys.subList(i, Math.min(keys.size(), i + PARENT_CHUNK))) + ")" + recent + " ORDER BY key";
-            for (JsonNode issue : search(client, jql)) {
-                out.add(snapshot(client, issue));
+        List<JsonNode> issues = new ArrayList<>();
+        if (updatedSince == null) {
+            issues.addAll(parents);
+        } else {
+            List<String> changed = parents.stream()
+                    .filter(p -> !parseTime(p.path("fields").path("updated").asText()).isBefore(updatedSince))
+                    .map(p -> p.path("key").asText()).toList();
+            for (List<String> batch : chunks(changed)) {
+                issues.addAll(search(client, "key in (" + quote(batch) + ") AND " + scope + " ORDER BY key", false));
             }
         }
-        return out;
+
+        try (ExecutorService workers = sync == null ? null : Executors.newFixedThreadPool(MAX_PARALLEL)) {
+            try {
+                // All parent keys matter, even when only a sub-task changed.
+                ordered(workers, chunks(keys), batch -> search(client,
+                        "parent in (" + quote(batch) + ")" + recent(updatedSince) + " ORDER BY key", false))
+                        .forEach(issues::addAll);
+                return ordered(workers, issues, issue -> snapshot(client, issue));
+            } finally {
+                if (workers != null) {
+                    workers.shutdownNow(); // interrupt outstanding requests on failure, then close waits for termination
+                }
+            }
+        }
     }
 
     @Override

@@ -30,6 +30,7 @@ import tracker.application.ports.AnkenRepository;
 import tracker.application.ports.IssueRepository;
 import tracker.application.ports.JiraError;
 import tracker.application.ports.JiraReader;
+import tracker.application.ports.JiraRequestStats;
 import tracker.application.ports.MemberRepository;
 import tracker.application.ports.SettingsRepository;
 import tracker.application.ports.SyncRunRepository.SyncRun;
@@ -129,34 +130,46 @@ public class SyncService {
         try {
             Optional<SyncRun> lastOk = runs.findLatestOk();
             int runId = runs.start(full, global, Instant.now(clock));
+            long started = System.nanoTime();
+            JiraRequestStats stats = new JiraRequestStats();
+            SyncResult result;
             try {
                 Instant since = full ? null : lastOk.map(r -> r.startedAt().minus(INCREMENTAL_MARGIN)).orElse(null);
-                int n = importIssues(since, global, full, selected);
-                runs.finish(runId, Instant.now(clock), "ok", n, null);
-                return new SyncResult(runId, "ok", n, null);
+                int n = importIssues(reader.measured(stats), since, global, full, selected);
+                result = new SyncResult(runId, "ok", n, null);
             } catch (RuntimeException | Error e) { // also close the running row before propagating an Error
                 String error = e.getClass().getSimpleName() + ": " + e.getMessage();
                 log.warn("sync {} failed: {}", runId, error);
-                runs.finish(runId, Instant.now(clock), "failed", 0, error);
+                result = new SyncResult(runId, "failed", 0, error);
                 if (e instanceof Error errorCause) {
+                    finish(result, global, full, started, stats.snapshot());
                     throw errorCause;
                 }
-                return new SyncResult(runId, "failed", 0, error);
             }
+            finish(result, global, full, started, stats.snapshot());
+            return result;
         } finally {
             running.unlock();
         }
     }
 
-    private int importIssues(@Nullable Instant since, boolean global, boolean full, Set<String> selected) {
+    private void finish(SyncResult result, boolean global, boolean full, long started, JiraRequestStats.Snapshot stats) {
+        long durationMs = Duration.ofNanos(System.nanoTime() - started).toMillis();
+        runs.finish(result.runId(), Instant.now(clock), result.status(), result.issues(), result.error(), durationMs, stats);
+        log.info("sync runId={} global={} full={} status={} issues={} durationMs={} requests={} retries={} 429={} 5xx={} timeouts={}",
+                result.runId(), global, full, result.status(), result.issues(), durationMs, stats.requests(), stats.retries(),
+                stats.rateLimited(), stats.serverErrors(), stats.timeouts());
+    }
+
+    private int importIssues(JiraReader source, @Nullable Instant since, boolean global, boolean full, Set<String> selected) {
         FetchWindow window = new FetchWindow();
         TrackerSettings start = begin(window);
         try {
             List<String> epics = start.jira.epics.stream().filter(k -> global || selected.contains(k)).toList();
             List<String> complete = epics.stream().filter(k -> full || selected.contains(k)).toList();
             List<String> partial = epics.stream().filter(k -> !complete.contains(k)).toList();
-            Fetched fetched = fetch(complete, null, start.fieldMapping);
-            Fetched incremental = fetch(partial, since, start.fieldMapping);
+            Fetched fetched = fetch(source, complete, null, start.fieldMapping);
+            Fetched incremental = fetch(source, partial, since, start.fieldMapping);
             refreshing.lock();
             try {
                 FetchWindow committed = new FetchWindow();
@@ -224,7 +237,7 @@ public class SyncService {
                 return;
             }
             List<String> scope = List.of(key);
-            Fetched fetched = fetch(scope, null, start.fieldMapping);
+            Fetched fetched = fetch(reader, scope, null, start.fieldMapping);
             refreshing.lock();
             try {
                 FetchWindow committed = new FetchWindow();
@@ -247,7 +260,7 @@ public class SyncService {
         }
     }
 
-    private JiraReader readerFor(FieldMapping fm) {
+    private static JiraReader readerFor(JiraReader reader, FieldMapping fm) {
         return reader.withFields(java.util.stream.Stream.of(fm.plannedStart, fm.plannedEnd, fm.effort, fm.remaining)
                 .filter(Text::hasText).distinct().toList());
     }
@@ -259,7 +272,7 @@ public class SyncService {
         FetchWindow window = new FetchWindow();
         try {
             FieldMapping fields = begin(window).fieldMapping;
-            JiraReader source = readerFor(fields);
+            JiraReader source = readerFor(reader, fields);
             List<Snapshot> snaps = keys.stream().map(source::findIssue).flatMap(Optional::stream)
                     .map(i -> new Snapshot(i, fields)).toList();
             refreshing.lock();
@@ -304,11 +317,11 @@ public class SyncService {
         }
     }
 
-    private Fetched fetch(List<String> epics, @Nullable Instant since, FieldMapping fields) {
+    private Fetched fetch(JiraReader source, List<String> epics, @Nullable Instant since, FieldMapping fields) {
         if (epics.isEmpty()) {
             return new Fetched(List.of(), List.of());
         }
-        JiraReader reader = readerFor(fields);
+        JiraReader reader = readerFor(source, fields);
         List<EpicSnapshot> found = epics.stream().map(reader::findEpic).flatMap(Optional::stream).toList();
         return new Fetched(found, reader.search(epics, since).stream().map(i -> new Snapshot(i, fields)).toList());
     }

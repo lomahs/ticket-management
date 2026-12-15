@@ -19,7 +19,10 @@ import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import tracker.TrackerTest;
@@ -34,6 +37,7 @@ import tracker.application.ports.AnkenRepository;
 import tracker.application.ports.IssueRepository;
 import tracker.application.ports.JiraAuthError;
 import tracker.application.ports.JiraReader;
+import tracker.application.ports.JiraRequestStats;
 import tracker.application.ports.MemberRepository;
 import tracker.application.ports.SettingsRepository;
 import tracker.application.ports.SyncRunRepository;
@@ -431,6 +435,57 @@ class SyncTest {
         EpicSnapshot resolved = new EpicSnapshot("PAY-1100", "PAY", "Payment flow revision", "2026-11-20", "Resolved", "done");
         run(new StubReader(List.of(PARENT), Map.of("PAY-1100", resolved), null), true);
         assertThat(anken.findAll()).extracting(tracker.domain.Anken::status).containsExactly("R");
+    }
+
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void recordsBothFetchesAndLogsEachRunOnceIncludingFailures(CapturedOutput output) {
+        twoEpicSettings(TrackerSettings.AnkenSettings.copyOf(settings.load().structure, settings.load().nameRules));
+        var reader = new StubReader(List.of()) {
+            JiraRequestStats stats;
+            boolean failNext;
+
+            @Override
+            public JiraReader measured(JiraRequestStats stats) {
+                this.stats = stats;
+                return this;
+            }
+
+            @Override
+            public Optional<EpicSnapshot> findEpic(String key) {
+                stats.request(false);
+                if (failNext) {
+                    stats.timeout();
+                    throw new JiraAuthError("offline");
+                }
+                return Optional.of(twoEpics().get(key));
+            }
+
+            @Override
+            public List<IssueSnapshot> search(List<String> epics, Instant since) {
+                stats.request(false);
+                stats.rateLimited();
+                stats.request(true);
+                return epics.contains(EPIC.key()) ? List.of(PARENT) : List.of(E2_EPIC_TASK);
+            }
+        };
+        var service = sync(reader);
+        var ok = service.run(true, false, java.util.Set.of(EPIC.key()));
+        var stored = runs.findById(ok.runId()).orElseThrow();
+        assertThat(stored.status()).isEqualTo("ok");
+        assertThat(stored.durationMs()).isNotNegative();
+        assertThat(stored.stats()).isEqualTo(new JiraRequestStats.Snapshot(6, 2, 2, 0, 0));
+        reader.failNext = true;
+        var failed = service.run(true);
+        var failure = runs.findById(failed.runId()).orElseThrow();
+        assertThat(failure.status()).isEqualTo("failed");
+        assertThat(failure.durationMs()).isNotNegative();
+        assertThat(failure.stats()).isEqualTo(new JiraRequestStats.Snapshot(1, 0, 0, 0, 1));
+        assertThat(runs.findLatestOk()).contains(stored);
+        assertThat(output.getAll()).containsOnlyOnce("sync runId=" + ok.runId() + " global=true full=false status=ok issues=2 durationMs="
+                + stored.durationMs() + " requests=6 retries=2 429=2 5xx=0 timeouts=0")
+                .containsOnlyOnce("sync runId=" + failed.runId() + " global=true full=true status=failed issues=0 durationMs="
+                        + failure.durationMs() + " requests=1 retries=0 429=0 5xx=0 timeouts=1");
     }
 
     @Test

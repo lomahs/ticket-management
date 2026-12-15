@@ -29,6 +29,7 @@ import tracker.application.ports.MasterScheduleRepository;
 import tracker.application.ports.MemberMergeRepository;
 import tracker.application.ports.MemberRepository;
 import tracker.application.ports.SettingsRepository;
+import tracker.application.ports.JiraRequestStats;
 import tracker.application.ports.SyncRunRepository.SyncRun;
 import tracker.application.ports.SyncRunRepository;
 import tracker.application.settings.SettingsStore;
@@ -117,7 +118,7 @@ class PersistenceTest {
 
     @Test
     void flywayAppliedTheSchema() {
-        assertThat(jdbc.sql("SELECT version FROM flyway_schema_history WHERE success = 1").query(String.class).list()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "28", "29");
+        assertThat(jdbc.sql("SELECT version FROM flyway_schema_history WHERE success = 1").query(String.class).list()).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "28", "29", "30");
     }
 
     @Test
@@ -417,7 +418,8 @@ class PersistenceTest {
         settings.save(s);
         anken.save(new Anken("PAY-1100", "PAY", "Payment flow revision", "2026-11-20"));
         int rid = runs.start(true, AT);
-        runs.finish(rid, AT, "ok", 12, null);
+        var stats = new JiraRequestStats.Snapshot(36, 7, 3, 2, 1);
+        runs.finish(rid, AT, "ok", 12, null, 12345, stats);
 
         TrackerSettings got = settings.load();
         assertThat(got.jira.epics).containsExactly("PAY-1100");
@@ -425,8 +427,15 @@ class PersistenceTest {
         assertThat(got.workingHours.days()).containsExactly(1, 2, 3, 4, 5, 6);
         assertThat(anken.findAll()).containsExactly(new Anken("PAY-1100", "PAY", "Payment flow revision", "2026-11-20"));
         SyncRun r = runs.findLatest().orElseThrow();
+        assertThat(r.durationMs()).isEqualTo(12345L);
+        assertThat(r.stats()).isEqualTo(stats);
         assertThat(List.of(r.status(), r.issues(), r.full(), r.startedAt())).containsExactly("ok", 12, true, AT);
         assertThat(runs.findLatestOk()).contains(r);
+        int interrupted = runs.start(false, AT);
+        runs.interruptRunning(AT);
+        SyncRun abandoned = runs.findById(interrupted).orElseThrow();
+        assertThat(abandoned.durationMs()).isNull();
+        assertThat(abandoned.stats()).isNull();
     }
 
     @Test

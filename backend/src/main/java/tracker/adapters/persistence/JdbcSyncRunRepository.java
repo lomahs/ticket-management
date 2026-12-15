@@ -11,6 +11,7 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.stereotype.Repository;
 
+import tracker.application.ports.JiraRequestStats;
 import tracker.application.ports.SyncRunRepository;
 
 /** Sync runs; timestamps are stored as ISO-8601 text. */
@@ -24,8 +25,11 @@ class JdbcSyncRunRepository implements SyncRunRepository {
 
     private static SyncRun run(ResultSet r, int row) throws SQLException {
         String finished = r.getString("finished_at");
+        Long duration = r.getObject("duration_ms") == null ? null : r.getLong("duration_ms");
+        JiraRequestStats.Snapshot stats = duration == null ? null : new JiraRequestStats.Snapshot(r.getLong("requests"),
+                r.getLong("retries"), r.getLong("rate_limited"), r.getLong("server_errors"), r.getLong("timeouts"));
         return new SyncRun(r.getInt("id"), Instant.parse(r.getString("started_at")), finished != null ? Instant.parse(finished) : null,
-                r.getBoolean("full"), r.getString("status"), r.getInt("issues"), r.getString("error"));
+                r.getBoolean("full"), r.getString("status"), r.getInt("issues"), r.getString("error"), duration, stats);
     }
 
     @Override
@@ -37,9 +41,16 @@ class JdbcSyncRunRepository implements SyncRunRepository {
     }
 
     @Override
-    public void finish(int runId, Instant at, String status, int issues, @Nullable String error) {
-        jdbc.sql("UPDATE sync_runs SET finished_at = :at, status = :status, issues = :issues, error = :error WHERE id = :id")
+    public void finish(int runId, Instant at, String status, int issues, @Nullable String error, long durationMs,
+                       JiraRequestStats.Snapshot stats) {
+        jdbc.sql("""
+                UPDATE sync_runs SET finished_at = :at, status = :status, issues = :issues, error = :error,
+                    duration_ms = :duration, requests = :requests, retries = :retries, rate_limited = :limited,
+                    server_errors = :errors, timeouts = :timeouts WHERE id = :id
+                """)
                 .param("at", at.toString()).param("status", status).param("issues", issues).param("error", error).param("id", runId)
+                .param("duration", durationMs).param("requests", stats.requests()).param("retries", stats.retries())
+                .param("limited", stats.rateLimited()).param("errors", stats.serverErrors()).param("timeouts", stats.timeouts())
                 .update();
     }
 

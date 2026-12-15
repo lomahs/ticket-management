@@ -14,6 +14,11 @@ import tracker.application.dto.JiraTransition;
 
 /** Reads a Jira site. Failures to reach it raise {@link JiraError}. */
 public interface JiraReader {
+    /** A view for one sync. Readers that make no remote calls have nothing to count. */
+    default JiraReader measured(JiraRequestStats stats) {
+        return this;
+    }
+
     /** Bind mapped field IDs for a fetch. Readers serving complete snapshots need no configuration. */
     default JiraReader withFields(List<String> fields) {
         return this;

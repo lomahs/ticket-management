@@ -6,15 +6,20 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URI;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.Test;
 
@@ -29,6 +34,7 @@ import tracker.application.dto.IssueSnapshot;
 import tracker.application.dto.JiraField;
 import tracker.application.ports.JiraAuthError;
 import tracker.application.ports.JiraError;
+import tracker.application.ports.JiraRequestStats;
 
 /** The Jira Cloud reader against recorded REST v3 responses. */
 class JiraReaderTest {
@@ -51,7 +57,7 @@ class JiraReaderTest {
     /** Routes requests by "METHOD path" to responses; records every call. */
     static final class FakeSite implements HttpTransport {
         final Map<String, Function<Call, Response>> routes = new LinkedHashMap<>();
-        final List<Call> calls = new ArrayList<>();
+        final List<Call> calls = Collections.synchronizedList(new ArrayList<>());
 
         FakeSite on(String method, String path, Function<Call, Response> r) {
             routes.put(method + " " + path, r);
@@ -84,6 +90,10 @@ class JiraReaderTest {
             try {
                 JsonNode body = JSON.readTree(c.body());
                 String jql = body.get("jql").asText();
+                if (incremental && jql.startsWith("parent in (\"PAY-1100\")")) {
+                    assertThat(body.has("expand")).isFalse();
+                    return ok(fx("search_parents.json"));
+                }
                 assertThat(body.get("expand").asText()).isEqualTo("changelog");
                 assertThat(body.get("fields").toString()).contains("customfield_10020", "worklog");
                 if (jql.startsWith("parent in (\"PAY-1100\")")) {
@@ -150,13 +160,255 @@ class JiraReaderTest {
     }
 
     @Test
+    void incrementalDiscoveryIsLightAndKeepsUnchangedParents() throws IOException {
+        FakeSite site = new FakeSite().on("POST", "/rest/api/3/search/jql", c -> c.body().contains("PAY-1100")
+                ? ok("""
+                    {"issues":[{"key":"PAY-1102","fields":{"updated":"2026-10-01T00:00:00Z"}}]}
+                    """)
+                : ok("""
+                    {"issues":[{"key":"PAY-1201","fields":{"parent":{"key":"PAY-1102"},"updated":"2026-10-03T00:00:00Z"}}]}
+                    """));
+        List<IssueSnapshot> issues = reader(site, new ArrayList<>()).search(List.of("PAY-1100"), Instant.parse("2026-10-02T00:00:00Z"));
+        JsonNode discovery = JSON.readTree(site.calls.getFirst().body());
+        assertThat(discovery.path("fields")).isEqualTo(JSON.readTree("[\"updated\"]"));
+        assertThat(discovery.has("expand")).isFalse();
+        assertThat(site.calls).hasSize(2);
+        assertThat(JSON.readTree(site.calls.getLast().body()).path("jql").asText()).startsWith("parent in (\"PAY-1102\") AND updated >=");
+        assertThat(issues).extracting(IssueSnapshot::key).containsExactly("PAY-1201");
+    }
+
+    @Test
+    void discoveryPagesIncludeTheExactCutoffAndBatchOnlyChangedParents() {
+        Instant cutoff = Instant.parse("2026-10-02T00:00:00Z");
+        FakeSite site = new FakeSite().on("POST", "/rest/api/3/search/jql", c -> {
+            JsonNode request = body(c);
+            String jql = request.path("jql").asText();
+            if (jql.equals("parent in (\"EP-1\") ORDER BY key")) {
+                assertThat(request.has("expand")).isFalse();
+                assertThat(request.path("fields").toString()).isEqualTo("[\"updated\"]");
+                if (!request.has("nextPageToken")) {
+                    return parentPage(0, 1, 52, cutoff.minusSeconds(1));
+                }
+                assertThat(request.path("nextPageToken").asText()).isEqualTo("1");
+                return parentPage(1, 52, 52, cutoff);
+            }
+            assertThat(request.path("expand").asText()).isEqualTo("changelog");
+            assertThat(request.path("fields").toString()).contains("customfield_10020", "worklog");
+            if (jql.startsWith("key in")) {
+                assertThat(jql).endsWith(" AND parent in (\"EP-1\") ORDER BY key").doesNotContain("\"T-0\"");
+                if (jql.startsWith("key in (\"T-1\",")) {
+                    assertThat(jql).contains("\"T-50\")").doesNotContain("\"T-51\"");
+                    return parentPage(1, 51, 51, cutoff);
+                }
+                assertThat(jql).startsWith("key in (\"T-51\")");
+                return parentPage(51, 52, 52, cutoff);
+            }
+            assertThat(jql).contains("AND updated >= \"-");
+            return ok("{\"issues\":[]}");
+        });
+        var result = reader(site, new ArrayList<>()).measured(new JiraRequestStats()).search(List.of("EP-1"), cutoff);
+        assertThat(result).extracting(IssueSnapshot::key).containsExactlyElementsOf(
+                IntStream.range(1, 52).mapToObj(i -> "T-" + i).toList());
+        assertThat(site.calls).hasSize(6);
+    }
+
+    private static JsonNode body(Call call) {
+        try {
+            return JSON.readTree(call.body());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static HttpTransport.Response parentPage(int start, int end, int total, Instant updated) {
+        var page = JSON.createObjectNode().put("isLast", end == total);
+        if (end < total) {
+            page.put("nextPageToken", String.valueOf(end));
+        }
+        var issues = page.putArray("issues");
+        for (int i = start; i < end; i++) {
+            issues.addObject().put("key", "T-" + i).putObject("fields").put("updated", updated.toString());
+        }
+        return ok(page.toString());
+    }
+
+    private static FakeSite unchangedParents(int count, Function<Call, HttpTransport.Response> children) {
+        return new FakeSite().on("POST", "/rest/api/3/search/jql", c -> {
+            JsonNode request = body(c);
+            String jql = request.path("jql").asText();
+            if (jql.equals("parent in (\"EP-1\") ORDER BY key")) {
+                assertThat(request.has("expand")).isFalse();
+                assertThat(request.path("fields").toString()).isEqualTo("[\"updated\"]");
+                assertThat(request.path("maxResults").asInt()).isEqualTo(100);
+                int start = request.path("nextPageToken").asInt();
+                return parentPage(start, Math.min(count, start + 100), count, Instant.EPOCH);
+            }
+            assertThat(jql).startsWith("parent in (\"T-").contains("AND updated >= \"-");
+            return children.apply(c);
+        });
+    }
+
+    @Test
+    void emptyIncrementalSearchUsesTwelveLightPagesAndTwentyFourChildRequests() {
+        FakeSite site = unchangedParents(1185, c -> ok("{\"issues\":[]}"));
+        var stats = new JiraRequestStats();
+        assertThat(reader(site, new ArrayList<>()).measured(stats).search(List.of("EP-1"), Instant.now())).isEmpty();
+        assertThat(site.calls.stream().map(JiraReaderTest::body).filter(b -> !b.has("expand"))).hasSize(12);
+        assertThat(site.calls.stream().map(JiraReaderTest::body).filter(b -> b.has("expand"))).hasSize(24);
+        assertThat(stats.snapshot()).isEqualTo(new JiraRequestStats.Snapshot(36, 0, 0, 0, 0));
+    }
+
+    @Test
     void incrementalSearchFiltersByRelativeUpdatedTime() {
         FakeSite site = searchSite(true)
                 .on("GET", "/rest/api/3/issue/PAY-1213/worklog", c -> ok(fx("worklog_PAY-1213.json")))
                 .on("GET", "/rest/api/3/issue/PAY-1213/changelog", c -> ok(fx("changelog_PAY-1213.json")));
         List<String> keys = new ArrayList<>();
-        reader(site, new ArrayList<>()).search(List.of("PAY-1100"), Instant.now().minus(Duration.ofDays(3))).forEach(s -> keys.add(s.key()));
+        reader(site, new ArrayList<>()).search(List.of("PAY-1100"), Instant.parse("2026-10-02T00:00:00Z")).forEach(s -> keys.add(s.key()));
         assertThat(keys).doesNotContain("PAY-1102").contains("PAY-1201"); // the parent was last updated before `since`
+    }
+
+    @Test
+    void chunksAndOverflowRequestsOverlapWithinTheSameLimitAndKeepOrder() {
+        var chunks = new Overlap();
+        var overflow = new Overlap();
+        FakeSite site = unchangedParents(300, c -> {
+            chunks.enter();
+            int start = Integer.parseInt(body(c).path("jql").asText().split("\"")[1].substring(2));
+            return ok("""
+                    {"issues":[{"key":"S-%d","fields":{"worklog":{"total":1,"worklogs":[]}}},
+                               {"key":"S-%d","fields":{},"changelog":{"total":1,"histories":[]}}]}
+                    """.formatted(start, start + 1));
+        });
+        List<String> expected = new ArrayList<>();
+        for (int i = 0; i < 300; i += 50) {
+            expected.add("S-" + i);
+            expected.add("S-" + (i + 1));
+            site.on("GET", "/rest/api/3/issue/S-" + i + "/worklog", c -> {
+                overflow.enter();
+                return ok("{\"total\":1,\"worklogs\":[{\"author\":{\"accountId\":\"a\"}}]}");
+            });
+            site.on("GET", "/rest/api/3/issue/S-" + (i + 1) + "/changelog", c -> {
+                overflow.enter();
+                return ok("{\"isLast\":true,\"values\":[{\"created\":\"2026-10-02T00:00:00Z\",\"items\":[]}]}");
+            });
+        }
+        var stats = new JiraRequestStats();
+        var issues = reader(site, new ArrayList<>()).measured(stats).search(List.of("EP-1"), Instant.now());
+        assertThat(issues).extracting(IssueSnapshot::key).containsExactlyElementsOf(expected);
+        assertThat(chunks.peak.get()).isEqualTo(4);
+        assertThat(overflow.peak.get()).isEqualTo(4);
+        assertThat(stats.snapshot().requests()).isEqualTo(3 + 6 + 12);
+    }
+
+    private static final class Overlap {
+        final CountDownLatch ready = new CountDownLatch(4);
+        final AtomicInteger active = new AtomicInteger();
+        final AtomicInteger peak = new AtomicInteger();
+
+        void enter() {
+            peak.accumulateAndGet(active.incrementAndGet(), Math::max);
+            ready.countDown();
+            await(ready);
+            active.decrementAndGet();
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(5, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    void authFailureInAChunkCancelsOutstandingWorkAndIsNotRetried() {
+        CountDownLatch waiting = new CountDownLatch(1);
+        CountDownLatch interrupted = new CountDownLatch(1);
+        FakeSite site = unchangedParents(100, c -> {
+            if (c.body().contains("T-50")) {
+                await(waiting);
+                return status(403);
+            }
+            waiting.countDown();
+            try {
+                Thread.sleep(5000);
+                throw new AssertionError("worker was not cancelled");
+            } catch (InterruptedException e) {
+                interrupted.countDown();
+                Thread.currentThread().interrupt();
+                return ok("{\"issues\":[]}");
+            }
+        });
+        var stats = new JiraRequestStats();
+        var measured = reader(site, new ArrayList<>()).measured(stats);
+        assertThatThrownBy(() -> measured.search(List.of("EP-1"), Instant.now())).isInstanceOf(JiraAuthError.class);
+        assertThat(interrupted.getCount()).isZero();
+        assertThat(stats.snapshot()).isEqualTo(new JiraRequestStats.Snapshot(3, 0, 0, 0, 0));
+    }
+
+    @Test
+    void countsEveryAttemptIncludingTimeoutsAndExcludesTheOriginalReader() {
+        AtomicInteger attempts = new AtomicInteger();
+        List<Double> sleeps = new ArrayList<>();
+        var base = new JiraCloudReader(() -> CFG, sleeps::add, (method, uri, headers, payload) -> switch (attempts.incrementAndGet()) {
+            case 1 -> new HttpTransport.Response(429, Map.of("Retry-After", "3"), "");
+            case 2 -> status(503);
+            case 3 -> throw new HttpTimeoutException("timeout");
+            default -> ok("{}");
+        });
+        var stats = new JiraRequestStats();
+        assertThat(base.measured(stats).withFields(List.of()).testConnection()).isTrue();
+        assertThat(base.testConnection()).isTrue();
+        assertThat(sleeps).hasSize(3);
+        assertThat(sleeps.getFirst()).isBetween(2.0, 3.0);
+        assertThat(sleeps.subList(1, 3)).containsExactly(2.0, 4.0);
+        assertThat(stats.snapshot()).isEqualTo(new JiraRequestStats.Snapshot(4, 3, 1, 1, 1));
+    }
+
+    @Test
+    void rateLimitPausesOtherWorkersBeforeTheirNextPage() {
+        CountDownLatch secondStarted = new CountDownLatch(1);
+        CountDownLatch retryWaiting = new CountDownLatch(1);
+        CountDownLatch bothWaiting = new CountDownLatch(2);
+        AtomicInteger attempts = new AtomicInteger();
+        FakeSite site = unchangedParents(100, c -> {
+            if (c.body().contains("T-50")) {
+                if (!body(c).has("nextPageToken")) {
+                    secondStarted.countDown();
+                    await(retryWaiting);
+                    return ok("""
+                            {"issues":[],"isLast":false,"nextPageToken":"more"}
+                            """);
+                }
+            } else if (attempts.incrementAndGet() == 1) {
+                await(secondStarted);
+                return new HttpTransport.Response(429, Map.of("retry-after", "20"), "");
+            }
+            assertThat(bothWaiting.getCount()).isZero();
+            return ok("{\"issues\":[]}");
+        });
+        var reader = new JiraCloudReader(() -> CFG, seconds -> {
+            assertThat(seconds).isBetween(10.0, 20.0);
+            retryWaiting.countDown();
+            bothWaiting.countDown();
+            await(bothWaiting);
+        }, site);
+        var stats = new JiraRequestStats();
+        assertThat(reader.measured(stats).withFields(CFG.fields()).search(List.of("EP-1"), Instant.now())).isEmpty();
+        assertThat(stats.snapshot()).isEqualTo(new JiraRequestStats.Snapshot(5, 1, 1, 0, 0));
+    }
+
+    @Test
+    void exhaustedRetriesCountTheTerminalServerError() {
+        FakeSite site = unchangedParents(1, c -> status(503));
+        var stats = new JiraRequestStats();
+        var reader = reader(site, new ArrayList<>()).measured(stats);
+        assertThatThrownBy(() -> reader.search(List.of("EP-1"), Instant.now())).isExactlyInstanceOf(JiraError.class)
+                .hasMessageContaining("503");
+        assertThat(stats.snapshot()).isEqualTo(new JiraRequestStats.Snapshot(6, 4, 0, 5, 0));
     }
 
     @Test
