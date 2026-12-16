@@ -1,6 +1,7 @@
 {
   "families": [
     {"key": "iPhone", "label": "iPhone", "match": ["iPhone"]},
-    {"key": "iPad",   "label": "iPad",   "match": ["iPad"]}
+    {"key": "iPad",   "label": "iPad",   "match": ["iPad"]},
+    {"key": "Other",  "label": "Other",  "match": []}
   ]
 }

@@ -53,7 +53,7 @@ final class LayoutDetection {
             // A revision history can have a No. column too. Check both header rows before requiring a device.
             if (!manageScope && subColumns(rows, h, 0, width, labels).isEmpty()) continue;
             candidate = true;
-            List<int[]> devices = deviceRow(rows, h, labels);
+            List<int[]> devices = deviceRow(rows, h, Math.max(noCol, scopeCol) + 1, width, labels);
             if (devices.isEmpty()) {
                 issues.add(ToolIssue.deviceMissing(sheet, h + 1, labels));
                 continue;
@@ -104,21 +104,36 @@ final class LayoutDetection {
         return -1;
     }
 
-    /** The device cells of the row above the header with the most of them, as {column, row}, left to right. */
-    private static List<int[]> deviceRow(List<List<String>> rows, int header, SheetLabels labels) {
+    /**
+     * The device cells of the row above the header with the most of them, as {column, row}, left to right. A cell is a device
+     * when a device family's word is in it, or, when a family takes every other device, when it stands right of the test
+     * number (and Scope) columns over a full set of result columns: from it to the next filled cell of its row.
+     */
+    private static List<int[]> deviceRow(List<List<String>> rows, int header, int first, int width, SheetLabels labels) {
         int floor = Math.max(header - labels.deviceRowWindow(), 0);
         List<int[]> best = List.of();
         for (int r = header - 1; r >= floor; r--) {
             List<int[]> found = new ArrayList<>();
             List<String> row = rows.get(r);
             for (int c = 0; c < row.size(); c++) {
-                if (!row.get(c).isEmpty() && labels.isDevice(row.get(c))) {
+                String v = row.get(c);
+                if (v.isEmpty()) continue;
+                if (labels.isDevice(v) || (labels.acceptsOtherDevices() && c >= first
+                        && subColumns(rows, header, c, nextFilled(row, c, width), labels).size() == SheetLabels.RESULT_FIELDS.size())) {
                     found.add(new int[] {c, r});
                 }
             }
             if (found.size() > best.size()) best = found;
         }
         return best;
+    }
+
+    /** The column of the next filled cell right of {@code c}, or {@code width}. */
+    private static int nextFilled(List<String> row, int c, int width) {
+        for (int n = c + 1; n < row.size(); n++) {
+            if (!row.get(n).isEmpty()) return n;
+        }
+        return Math.max(width, row.size());
     }
 
     private static Map<String, Integer> subColumns(List<List<String>> rows, int header, int from, int to, SheetLabels labels) {

@@ -40,11 +40,11 @@ public record TestingConfig(ResultStatuses statuses, ScopeGroups scopes, DeviceF
 
     public static TestingConfig of(Map<String, String> stored, boolean manageScope) {
         ScopeGroups scopes = ScopeGroups.parse(stored.getOrDefault(SCOPE_GROUPS, defaultJson(SCOPE_GROUPS)));
+        DeviceFamilies devices = DeviceFamilies.parse(stored.getOrDefault(DEVICE_GROUPS, defaultJson(DEVICE_GROUPS)));
         return new TestingConfig(
                 ResultStatuses.parse(stored.getOrDefault(RESULT_STATUS, defaultJson(RESULT_STATUS))),
-                manageScope ? scopes : scopes.asAll(),
-                DeviceFamilies.parse(stored.getOrDefault(DEVICE_GROUPS, defaultJson(DEVICE_GROUPS))),
-                SheetLabels.parse(stored.getOrDefault(SHEET_LABELS, defaultJson(SHEET_LABELS))), manageScope);
+                manageScope ? scopes : scopes.asAll(), devices,
+                SheetLabels.parse(stored.getOrDefault(SHEET_LABELS, defaultJson(SHEET_LABELS))).withDevices(devices), manageScope);
     }
 
     /** Validates {@code json} as the config {@code name}; a fault is a {@link tracker.domain.RuleError}. */

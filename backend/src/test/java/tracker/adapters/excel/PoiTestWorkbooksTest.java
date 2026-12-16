@@ -144,6 +144,38 @@ class PoiTestWorkbooksTest {
     }
 
     @Test
+    void aDeviceNoWordMatchesIsTakenFromTheCellAboveAFullSetOfResultColumns() {
+        List<List<Object>> rows = List.of(
+                row(null, null, null, null, null, null, null, null, null, null, "Note above"),
+                row("Login test", null, "iPhone", null, null, null, null, "Android"),
+                row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考", "結果", "確認日", "確認者", "チケット", "備考"),
+                row(1, "FPT", "OK", null, null, null, null, "NG"));
+        Path file = workbook().sheet("Login", rows).write(dir, "TC_O.xlsx");
+
+        TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
+
+        assertThat(created.issues()).isEmpty();
+        assertThat(created.blocks()).extracting(SheetConfig::device).containsExactly("iPhone", "Android");
+        assertThat(config.devices().familyOf("Android")).isEqualTo("Other");
+    }
+
+    @Test
+    void withoutAFamilyForOtherDevicesAnUnmatchedDeviceIsMissing() {
+        TestingConfig onlyApple = TestingConfig.of(java.util.Map.of(TestingConfig.DEVICE_GROUPS,
+                "{\"families\":[{\"key\":\"iPhone\",\"match\":[\"iPhone\"]},{\"key\":\"iPad\",\"match\":[\"iPad\"]}]}"));
+        List<List<Object>> rows = List.of(
+                row(null, null, "Android"),
+                row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考"),
+                row(1, "FPT", "OK"));
+        Path file = workbook().sheet("Login", rows).write(dir, "TC_A.xlsx");
+
+        TestWorkbooks.Detection created = workbooks.toolData(file, onlyApple.labels(), Operation.CREATE);
+
+        assertThat(created.blocks()).isEmpty();
+        assertThat(created.issues()).extracting(ToolIssue::code).containsExactly(Code.DEVICE_MISSING);
+    }
+
+    @Test
     void aTestNumberMergedOverTwoRowsFindsTheScopeOnTheRowBelow() {
         List<List<Object>> rows = List.of(
                 row(null, null, "iPhone", null, null, null, null, "iPad"),

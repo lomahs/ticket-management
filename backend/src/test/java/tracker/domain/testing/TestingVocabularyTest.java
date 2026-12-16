@@ -45,7 +45,31 @@ class TestingVocabularyTest {
     void deviceFamiliesMatchBySubstringFirstWins() {
         DeviceFamilies d = TestingConfig.defaults().devices();
         assertThat(d.familyOf("iPhone Max size")).isEqualTo("iPhone");
-        assertThat(d.familyOf("Pixel 8")).isEqualTo("Pixel 8");
+        assertThat(d.familyOf("Pixel 8")).isEqualTo("Other");
+    }
+
+    @Test
+    void aFamilyWithoutWordsTakesEveryOtherDeviceAndAtMostOneMayHaveNone() {
+        DeviceFamilies d = DeviceFamilies.parse(
+                "{\"families\":[{\"key\":\"X\",\"match\":[]},{\"key\":\"P\",\"match\":[\"Pad\"]}]}");
+        assertThat(d.familyOf("iPad Air")).isEqualTo("P");
+        assertThat(d.familyOf("Pixel 8")).isEqualTo("X");
+        assertThat(d.isDevice("Pixel 8")).isFalse();
+        assertThat(d.isDevice("iPad Air")).isTrue();
+        assertThat(DeviceFamilies.parse("{\"families\":[{\"key\":\"P\",\"match\":[\"Pad\"]}]}").familyOf("Pixel 8"))
+                .isEqualTo("Pixel 8");
+        assertThatThrownBy(() -> DeviceFamilies.parse(
+                "{\"families\":[{\"key\":\"X\",\"match\":[]},{\"key\":\"Y\"}]}")).isInstanceOf(RuleError.class);
+    }
+
+    @Test
+    void theDeviceWordsAreTheFamiliesWordsAndAnOldDeviceKeywordsFieldIsIgnored() {
+        SheetLabels l = TestingConfig.defaults().labels();
+        assertThat(l.isDevice("iPhone 15")).isTrue();
+        assertThat(l.isDevice("Android")).isFalse();
+        assertThat(l.acceptsOtherDevices()).isTrue();
+        String old = TestingConfig.defaultJson(TestingConfig.SHEET_LABELS).replaceFirst("\\{", "{\"device_keywords\":[\"pad\"],");
+        assertThat(SheetLabels.parse(old).maxHeaderScanRows()).isEqualTo(100);
     }
 
     @Test

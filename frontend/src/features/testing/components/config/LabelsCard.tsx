@@ -2,7 +2,7 @@ import { ConfigCard } from './ConfigCard';
 import { WordsField } from './fields';
 
 interface SheetLabelsJson {
-  max_header_scan_rows: number; device_row_window: number; device_keywords: string[];
+  max_header_scan_rows: number; device_row_window: number;
   header: Record<string, string[]>; result_columns: Record<string, string[]>; [other: string]: unknown;
 }
 
@@ -41,10 +41,7 @@ export function LabelsCard({ json, editable }: { json: string; editable: boolean
               <span className="title" style={{ fontSize: 13 }}>Finding the header and the devices</span>
               {num('max_header_scan_rows', 'Rows searched for the header', 'How many rows from the top are searched for the header row')}
               {num('device_row_window', 'Rows above the header with device names', 'How many rows above the header row may name a device')}
-              <label className="tc-field">
-                <span>Words of a device name</span>
-                <WordsField label="Words of a device name" wide words={d.device_keywords} onChange={(w) => edit((x) => { x.device_keywords = w; })} />
-              </label>
+              <span className="muted" style={{ fontSize: 12 }}>A device name is found by the words of Device families.</span>
             </div>
           </div>
         );

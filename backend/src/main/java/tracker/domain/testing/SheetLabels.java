@@ -11,8 +11,8 @@ import tracker.domain.RuleError;
 
 /**
  * The labels that locate a sheet's columns (config {@code sheet_labels}), as in {@code test-management}: {@code header} labels
- * match a whole cell (case-insensitive), {@code device_keywords} a part of it (case-insensitive), {@code result_columns}
- * labels its start.
+ * match a whole cell (case-insensitive), {@code result_columns} labels its start. Device names are found by the words of the
+ * device families ({@code device_groups}); a {@code device_keywords} field of an older config is ignored.
  */
 public final class SheetLabels {
     public static final List<String> HEADER_FIELDS = List.of("test_no_col", "scope_col");
@@ -20,16 +20,16 @@ public final class SheetLabels {
 
     private final int maxHeaderScanRows;
     private final int deviceRowWindow;
-    private final List<String> deviceKeywords;
+    private final DeviceFamilies devices;
     private final Map<String, List<String>> header;
     private final Map<String, List<String>> resultColumns;
     private final String json;
 
-    private SheetLabels(int maxHeaderScanRows, int deviceRowWindow, List<String> deviceKeywords, Map<String, List<String>> header,
+    private SheetLabels(int maxHeaderScanRows, int deviceRowWindow, DeviceFamilies devices, Map<String, List<String>> header,
                         Map<String, List<String>> resultColumns, String json) {
         this.maxHeaderScanRows = maxHeaderScanRows;
         this.deviceRowWindow = deviceRowWindow;
-        this.deviceKeywords = List.copyOf(deviceKeywords);
+        this.devices = devices;
         this.header = header;
         this.resultColumns = resultColumns;
         this.json = json;
@@ -40,9 +40,13 @@ public final class SheetLabels {
         JsonNode root = Json.object(json, src);
         Map<String, List<String>> header = section(root, "header", HEADER_FIELDS, src);
         Map<String, List<String>> results = section(root, "result_columns", RESULT_FIELDS, src);
-        List<String> keywords = nonEmpty(root, "device_keywords", src);
         return new SheetLabels(positive(root, "max_header_scan_rows", src), positive(root, "device_row_window", src),
-                keywords.stream().map(Json::fold).toList(), header, results, json);
+                DeviceFamilies.parse(TestingConfig.defaultJson(TestingConfig.DEVICE_GROUPS)), header, results, json);
+    }
+
+    /** These labels with the device families whose words find the device names. */
+    public SheetLabels withDevices(DeviceFamilies families) {
+        return new SheetLabels(maxHeaderScanRows, deviceRowWindow, families, header, resultColumns, json);
     }
 
     private static Map<String, List<String>> section(JsonNode root, String name, List<String> fields, String src) {
@@ -96,8 +100,12 @@ public final class SheetLabels {
     }
 
     public boolean isDevice(String text) {
-        String folded = Json.fold(text);
-        return deviceKeywords.stream().anyMatch(folded::contains);
+        return devices.isDevice(text);
+    }
+
+    /** A device family takes every other device: a name above a full set of result columns is a device too. */
+    public boolean acceptsOtherDevices() {
+        return devices.takesOtherDevices();
     }
 
     public int maxHeaderScanRows() {
@@ -108,8 +116,9 @@ public final class SheetLabels {
         return deviceRowWindow;
     }
 
+    /** The words that find a device name: every device family's words. */
     public List<String> deviceKeywords() {
-        return deviceKeywords;
+        return devices.words();
     }
 
     public Map<String, List<String>> header() {

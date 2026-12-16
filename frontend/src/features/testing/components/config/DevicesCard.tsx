@@ -8,7 +8,7 @@ interface DeviceGroupsJson { families: FamilyJson[]; [other: string]: unknown }
 export function DevicesCard({ json, editable }: { json: string; editable: boolean }) {
   return (
     <ConfigCard<DeviceGroupsJson> name="device_groups" title="Device families" json={json} editable={editable}
-      sub="Devices whose name contains a word are counted together, the first family first. A device no word matches is a family of its own.">
+      sub="Devices whose name contains a word are counted together, the first family first. The words also find device names above the header. One family may have no words: it takes every other device, found as a name above a full set of result columns. Without it, a device no word matches is not found.">
       {(d, edit) => (
         <div style={{ overflowX: 'auto' }}>
           <table className="tc-table tc-form">
@@ -18,7 +18,7 @@ export function DevicesCard({ json, editable }: { json: string; editable: boolea
                 <tr key={i}>
                   <td><TextCell label={`Key of ${f.key}`} mono value={f.key} onChange={(v) => edit((x) => { x.families[i].key = v; })} /></td>
                   <td><TextCell label={`Label of ${f.key}`} value={f.label} onChange={(v) => edit((x) => { x.families[i].label = v; })} /></td>
-                  <td><WordsField label={`Words of ${f.key}`} wide words={f.match ?? []} onChange={(w) => edit((x) => { x.families[i].match = w; })} /></td>
+                  <td><WordsField label={`Words of ${f.key}`} wide placeholder="Any other device" words={f.match ?? []} onChange={(w) => edit((x) => { x.families[i].match = w; })} /></td>
                   <td><RowMoves name={f.key || 'family'} i={i} count={d.families.length} move={(a, b) => edit((x) => moveItem(x.families, a, b))} remove={() => edit((x) => { x.families.splice(i, 1); })} /></td>
                 </tr>
               ))}
