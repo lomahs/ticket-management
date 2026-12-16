@@ -121,7 +121,7 @@ class ApiTestingTest extends ApiTestSupport {
             assertThat(current.status()).isEqualTo(200);
             assertThat(current.json().get("run_id").asText()).isEqualTo(id);
             assertThat(current.json().get("running").asBoolean()).isFalse();
-            assertThat(current.json().get("completed").asInt()).isEqualTo(3);
+            assertThat(current.json().get("completed").asInt()).isEqualTo(6);
         });
         var file = call(get(path + "/current").with(as(PIM))).json().path("files").get(0).path("file").asText();
         var request = Map.of("files", List.of(file), "operation", "check");
@@ -135,9 +135,9 @@ class ApiTestingTest extends ApiTestSupport {
         await().until(() -> !call(get(path + "/current").with(as(PIM))).json().get("running").asBoolean());
         var run = call(get(path + "/current").with(as(PIM))).json();
         assertThat(run.has("results")).isFalse();
-        assertThat(run.path("failed").asInt()).isOne();
-        assertThat(run.at("/files/0/issues/0/code").asText()).isEqualTo("HEADER_NOT_FOUND");
-        assertThat(run.at("/files/0/can_update").asBoolean()).isFalse();
+        // the demo samples' TOOL_DATA matches their sheets under the shipped labels
+        assertThat(run.path("failed").asInt()).isZero();
+        assertThat(run.at("/files/0/issues")).isEmpty();
         assertThat(call(json(post(BASE + "/PAY-1100/tool-data"), request).with(as(PIM))).json()).isEqualTo(run.path("files"));
     }
 
@@ -157,10 +157,13 @@ class ApiTestingTest extends ApiTestSupport {
         Res loaded = call(post(BASE + "/PAY-1100/load").with(as(PIM)));
         assertThat(loaded.status()).as(loaded.text()).isEqualTo(200);
         JsonNode files = loaded.json().get("files");
-        assertThat(files).hasSize(3);
+        assertThat(files).hasSize(6);
         files.forEach(f -> {
             assertThat(f.get("state").asText()).as(f.toString()).isEqualTo("new");
-            assertThat(f.get("cases").asInt()).as(f.toString()).isPositive();
+            // the samples have TOOL_DATA and cases; the variants have none until Create TOOL_DATA
+            boolean sample = f.get("name").asText().startsWith("ITA/");
+            assertThat(f.get("has_tool_data").asBoolean()).as(f.toString()).isEqualTo(sample);
+            assertThat(f.get("cases").asInt() > 0).as(f.toString()).isEqualTo(sample);
         });
 
         Res up = call(json(post(BASE + "/PAY-1100/upload"), Map.of("files", List.of())).with(as(PIM)));

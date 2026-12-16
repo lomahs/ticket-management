@@ -90,19 +90,29 @@ public class DemoConfig {
     }
 
     /**
-     * The demo test case files Testing loads for PAY-1100, {@code test-management}'s samples: shipped name → the Execute
-     * function of phase ITA each one tests.
+     * The demo test case files Testing loads for PAY-1100: shipped name → path in the folder. The samples of
+     * {@code test-management} are each the file of an ITA Execute function; the variants, without TOOL_DATA, show how Create
+     * TOOL_DATA reads an unusual sheet: a device no family word matches (Other), a device row far above the header, and no
+     * device at all.
      */
-    static final Map<String, String> DEMO_TEST_FILES = new java.util.LinkedHashMap<>(Map.of(
-            "TC_Sample_01.xlsx", "Payment gateway timeout handling",
-            "TC_Sample_02.xlsx", "Payment result notification",
-            "TC_Sample_04.xlsx", "Partial refund"));
+    static final Map<String, String> DEMO_TEST_FILES = new java.util.LinkedHashMap<>();
+    /** The ITA Execute functions the samples test, in the order of {@link #DEMO_TEST_FILES}. */
+    static final List<String> DEMO_FUNCTIONS = List.of("Payment gateway timeout handling", "Payment result notification", "Partial refund");
+    static {
+        DEMO_TEST_FILES.put("TC_Sample_01.xlsx", "ITA/ITA-Execute_Payment gateway timeout handling.xlsx");
+        DEMO_TEST_FILES.put("TC_Sample_02.xlsx", "ITA/ITA-Execute_Payment result notification.xlsx");
+        DEMO_TEST_FILES.put("TC_Sample_04.xlsx", "ITA/ITA-Execute_Partial refund.xlsx");
+        DEMO_TEST_FILES.put("TC_Variant_Android.xlsx", "Variants/Login on Android.xlsx");
+        DEMO_TEST_FILES.put("TC_Variant_FarDevice.xlsx", "Variants/Device row far above the header.xlsx");
+        DEMO_TEST_FILES.put("TC_Variant_NoDevice.xlsx", "Variants/No device name.xlsx");
+    }
     /** The days the demo plans the Create step of each ITA Execute function, 4 h each: around the samples' Test Dates. */
     static final List<String> DEMO_EXECUTE_DAYS = List.of("2026-09-03", "2026-09-04", "2026-09-07", "2026-09-08", "2026-09-09", "2026-09-10");
 
     /**
      * Gives PAY-1100 a folder of test case files: the samples are copied next to the database ({@code <database file>-testing/
-     * PAY-1100}), so Create TOOL_DATA and Clear results write a copy, never the files shipped. Runs once, like the seed.
+     * PAY-1100}), so Create TOOL_DATA and Clear results write a copy, never the files shipped. Runs once, like the seed, and
+     * again when the folder saved for PAY-1100 is gone (a temporary folder, or one removed by hand).
      */
     @Bean
     @Order(Ordered.LOWEST_PRECEDENCE)
@@ -115,7 +125,8 @@ public class DemoConfig {
                 demoTestPhase(store, tickets, estimation, estimationRows, cells);
                 seeds.markDone("demo_testing_phase", Instant.now(clock).toString());
             }
-            if (seeds.done("demo_testing_folder")) {
+            String saved = testing.folder("PAY-1100");
+            if (seeds.done("demo_testing_folder") && saved != null && Files.isDirectory(Path.of(saved))) {
                 return;
             }
             String url = db.determineUrl();
@@ -124,11 +135,12 @@ public class DemoConfig {
                     : Path.of(url.substring("jdbc:sqlite:".length()).split("\\?", 2)[0] + "-testing");
             Path folder = base.resolve("PAY-1100").toAbsolutePath().normalize();
             Files.createDirectories(folder);
-            Files.createDirectories(folder.resolve("ITA"));
             for (Map.Entry<String, String> f : DEMO_TEST_FILES.entrySet()) {
                 try (InputStream in = DemoConfig.class.getResourceAsStream("/demo/testing/" + f.getKey())) {
                     if (in != null) {
-                        Files.copy(in, folder.resolve("ITA").resolve("ITA-Execute_" + f.getValue() + ".xlsx"), StandardCopyOption.REPLACE_EXISTING);
+                        Path to = folder.resolve(f.getValue());
+                        Files.createDirectories(to.getParent());
+                        Files.copy(in, to, StandardCopyOption.REPLACE_EXISTING);
                     }
                 }
             }
@@ -157,10 +169,10 @@ public class DemoConfig {
                 new NewTicket("execute", false, null, null, "[PAY] ITA Execute", "minh", null, null, null, null, List.of()))).created();
         List<EstimationRow> rows = new java.util.ArrayList<>();
         int pos = 0;
-        for (String fn : DEMO_TEST_FILES.values()) {
+        for (String fn : DEMO_FUNCTIONS) {
             rows.add(new EstimationRow(0, epic, pos++, "", "", fn, 3, 16, null, null, null, created.get("create"), null));
         }
-        for (String fn : DEMO_TEST_FILES.values()) {
+        for (String fn : DEMO_FUNCTIONS) {
             rows.add(new EstimationRow(0, epic, pos++, "", "", fn, 3, 24, null, null, null, created.get("execute"), null));
         }
         List<EstimationRow> kept = new java.util.ArrayList<>(estimationRows.findByEpic(epic));
