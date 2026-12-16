@@ -224,7 +224,7 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
   const startClear = (file?: string) => { setClearing({ file }); setPreview(null); };
   const clearFiles = clearing?.file == null ? chosen : files.filter((f) => f.name === clearing.file && usable(f)).map((f) => f.name);
   const showWorkbookControls = write && tab !== 'missing';
-  const columns = 3 + (write ? 1 : 0) + (showWorkbookControls ? 2 : 0);
+  const columns = 2 + (write ? 1 : 0) + (showWorkbookControls ? 2 : 0);
   const panel = preview && !run?.running && (
     <PreviewPanel visible={tab === 'folder'} epic={epic} preview={preview} close={() => setPreview(null)} blocked={busy}
       applied={() => { setPreview(null); void refresh(); }} />
@@ -309,7 +309,7 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
                       onChange={(e) => setPicked(e.target.checked ? selectable : [])} />
                   </th>
                 )}
-                <th>File and function</th><th className="num tc-tool-cases">Cases</th><th className="tc-tool-status">Status</th>
+                <th>File and function</th><th className="tc-tool-status">Status</th>
                 {showWorkbookControls && <th className="tc-tool-next">Next</th>}
                 {write && <th className="tc-tool-menu"><span className="sr-only">Actions</span></th>}
               </tr>
@@ -415,26 +415,24 @@ const failures = { load: 'Cannot read file', check: 'Check failed', create: 'Cre
 
 function fileStatus(f: FileRow, run: Run | null, result: Result | undefined, canUpdate: boolean) {
   const chip = (label: string, tone: string, icon: IconName, sub: string) => ({ label, tone, icon, sub });
-  const blocks = `TOOL_DATA · ${f.blocks} ${f.blocks === 1 ? 'block' : 'blocks'}`;
-  const sub = f.has_tool_data ? blocks : 'No TOOL_DATA';
   if (run?.running && result && (result.state === 'waiting' || result.state === 'working')) {
     return chip(progressLabels[result.state], 'ready', result.state === 'waiting' ? 'clock' : 'refresh-cw', '');
   }
   if (f.state === 'missing') return chip('Not in folder', 'muted', 'folder-open', '');
   if (f.state === 'untracked') return chip('Not tracked', 'muted', 'eye-off', '');
-  if (f.state === 'uploaded') return chip('On the server', 'muted', 'upload-cloud', blocks);
-  if (canUpdate) return chip('TOOL_DATA differs', 'attention', 'triangle-alert', blocks);
+  if (f.state === 'uploaded') return chip('On the server', 'muted', 'upload-cloud', '');
+  if (canUpdate) return chip('TOOL_DATA differs', 'attention', 'triangle-alert', '');
   if (run && result?.state === 'failed' && run.kind !== 'load') {
-    return chip(failures[run.kind], 'failed', 'triangle-alert', f.state === 'new' ? `New · ${sub}` : sub);
+    return chip(failures[run.kind], 'failed', 'triangle-alert', f.state === 'new' ? 'New' : '');
   }
   if (f.error || f.state === 'error' || result?.state === 'failed') {
     return chip('Cannot read file', 'failed', 'triangle-alert', checkable(f) ? 'Run Check TOOL_DATA' : 'Fix the workbook and Load again');
   }
   if (needsTool(f)) return chip('Needs TOOL_DATA', 'attention', 'triangle-alert', f.id == null ? 'New · Not uploaded' : 'No TOOL_DATA');
-  if (f.state === 'new') return chip('Ready to upload', 'ready', 'upload', `New · ${blocks}`);
+  if (f.state === 'new') return chip('Ready to upload', 'ready', 'upload', 'New');
   if (f.state === 'changed') return chip(`Changed ${f.changed}`, 'ready', 'upload',
-    `${blocks} · ${f.changed} ${f.changed === 1 ? 'result differs' : 'results differ'} from the upload`);
-  return chip('Up to date', 'ok', 'circle-check', blocks);
+    `${f.changed} ${f.changed === 1 ? 'result differs' : 'results differ'} from the upload`);
+  return chip('Up to date', 'ok', 'circle-check', '');
 }
 
 function Workbook({ file: f, functions, write, showWorkbookControls, busy, linking, run, result, canUpdate, selected, select, onLink, process, upload, clear, track, remove }: {
@@ -446,6 +444,7 @@ function Workbook({ file: f, functions, write, showWorkbookControls, busy, linki
   const [picker, setPicker] = useState<'idle' | 'editing' | 'closed'>('idle');
   const editing = picker === 'editing';
   const status = fileStatus(f, run, result, canUpdate);
+  const readable = f.state !== 'missing' && f.state !== 'untracked' && f.state !== 'error' && !f.error;
   const linked = f.task && f.function ? functionLabel(f.task, f.function) : null;
   const tool = () => process(f.has_tool_data ? 'check' : 'create');
   const retry = run?.kind === 'create' && result?.state === 'failed';
@@ -479,13 +478,14 @@ function Workbook({ file: f, functions, write, showWorkbookControls, busy, linki
                 onLink={(s) => onLink(s.task, s.function)} />}
             </div>
         )}
-        {f.state !== 'missing' && f.uploaded_at && <div className="eyebrow">Uploaded by {f.uploaded_by ?? 'someone'}, {relTime(f.uploaded_at)}</div>}
         <FileIssues key={run?.run_id} result={result} error={f.error} />
       </td>
-      <td className="num mono">{f.state === 'untracked' || f.state === 'error' || needsTool(f) ? <span className="muted">–</span> : f.cases}</td>
       <td>
         <div className="tc-file-status">
-          <span className="tc-chip" data-tone={status.tone}><Icon name={status.icon} size={12} />{status.label}</span>
+          <span className="tc-tool-line">
+            <span className="tc-chip" data-tone={status.tone}><Icon name={status.icon} size={12} />{status.label}</span>
+            {readable && <ToolDataMark has={f.has_tool_data} />}
+          </span>
           {status.sub && <span className="eyebrow">{status.sub}</span>}
           {result?.state === 'done' && <span className="eyebrow">
             {run?.kind === 'load' ? 'Done' : 'Success'}{result.already_up_to_date && ' · Already up to date'}
@@ -495,6 +495,16 @@ function Workbook({ file: f, functions, write, showWorkbookControls, busy, linki
       {showWorkbookControls && <td>{next()}</td>}
       {write && <td><RowMenu f={f} busy={busy} tool={tool} clear={clear} track={track} remove={remove} /></td>}
     </tr>
+  );
+}
+
+/** Whether Load found a TOOL_DATA sheet in the workbook: an icon, named for screen readers and on hover. */
+function ToolDataMark({ has }: { has: boolean }) {
+  const label = has ? 'TOOL_DATA read' : 'No TOOL_DATA';
+  return (
+    <span role="img" aria-label={label} title={label} className={has ? 'tc-tooldata' : 'tc-tooldata tc-tooldata-none'}>
+      <Icon name={has ? 'file-check' : 'file-x'} size={16} />
+    </span>
   );
 }
 

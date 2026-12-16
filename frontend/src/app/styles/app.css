@@ -839,14 +839,12 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 .tc-tool .tc-table { table-layout: fixed; min-width: 680px; }
 .tc-tool .tc-table th { box-sizing: border-box; }
 .tc-tool-select { width: 36px; }
-.tc-tool-cases { width: 80px; }
 .tc-tool-status { width: 232px; }
 .tc-tool-next { width: 152px; }
 .tc-tool-menu { width: 44px; }
 .tc-tool .tc-table td:last-child:has(.tt-menu-root) { padding-inline: 6px; }
 @media (max-width: 800px) {
   .tc-tool .tc-table th, .tc-tool .tc-table td { padding-inline: 6px; }
-  .tc-tool-cases { width: 56px; }
   .tc-tool-status { width: 176px; }
 }
 .tc-tool .tc-phase td { background: var(--surface-tint); font: var(--type-caption); color: var(--text-muted); }
@@ -857,6 +855,7 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 .tc-file .tc-select { flex: 1; height: 32px; border-radius: var(--radius-md); }
 .tc-unlinked { color: var(--hl-amber-fg); }
 .tc-unlinked-missing { color: var(--text-muted); }
+.tc-tooldata { display: inline-flex; color: var(--text-muted); }
 .tc-file-status { display: grid; gap: 4px; justify-items: start; }
 .tc-file-issue { margin-top: 4px; padding: 8px 12px; border-radius: var(--radius-md); font: var(--type-caption); overflow-wrap: anywhere; }
 .tc-issue-toggle {

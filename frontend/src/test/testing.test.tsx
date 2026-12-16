@@ -66,6 +66,17 @@ const asReader = () => server.use(http.get('*/api/v1/me', () => HttpResponse.jso
 const row = async (name: string) => screen.findByRole('row', { name: new RegExp(name.replace('.', '\\.')) });
 
 describe('Testing › Tool', () => {
+  it('shows whether a file has TOOL_DATA as an icon, with no Cases column, block count or upload line', async () => {
+    renderApp('/testing/tool?anken=PAY-1100');
+    const withTool = within(await row('TC_Sample_04.xlsx'));
+    expect(withTool.getByRole('img', { name: 'TOOL_DATA read' })).toBeTruthy();
+    expect(within(await row('TC_Sample_03.xlsx')).getByRole('img', { name: 'No TOOL_DATA' })).toBeTruthy();
+    const table = within(screen.getByRole('region', { name: 'Test case files' }));
+    expect(table.queryByRole('columnheader', { name: 'Cases' })).toBeNull();
+    expect(table.queryByText(/TOOL_DATA · \d+ blocks?/)).toBeNull();
+    expect(table.queryByText(/^Uploaded by/)).toBeNull();
+  });
+
   it('hides folder controls and unused columns on missing files', async () => {
     renderApp('/testing/tool?anken=PAY-1100&view=missing');
     const old = within(await row('Old.xlsx'));
@@ -77,8 +88,8 @@ describe('Testing › Tool', () => {
     expect(files.getByText('Uploaded results kept on the server.')).toBeTruthy();
     expect(files.queryByRole('checkbox')).toBeNull();
     expect(files.queryByRole('columnheader', { name: 'Next' })).toBeNull();
-    expect(files.getAllByRole('columnheader')).toHaveLength(4);
-    expect(old.getAllByRole('cell')).toHaveLength(4);
+    expect(files.getAllByRole('columnheader')).toHaveLength(3);
+    expect(old.getAllByRole('cell')).toHaveLength(3);
     expect(old.getByRole('button', { name: 'Actions for Old.xlsx' })).toBeTruthy();
     expect(old.getByRole('button', { name: 'Edit the function of Old.xlsx' })).toBeTruthy();
     expect(old.queryByText(/^Uploaded by/)).toBeNull();
@@ -891,7 +902,8 @@ describe('Testing › Tool', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'In folder 4' }));
     const restored = within(await row(name));
     expect(restored.getByText('Ready to upload')).toBeTruthy();
-    expect(restored.getByText(/^New · TOOL_DATA/)).toBeTruthy();
+    expect(restored.getByText('New')).toBeTruthy();
+    expect(restored.getByRole('img', { name: 'TOOL_DATA read' })).toBeTruthy();
     expect((restored.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
     expect(requests).toEqual([['/api/v1/testing/PAY-1100/untrack', { name }], ['/api/v1/testing/PAY-1100/track', { name }]]);
   });
