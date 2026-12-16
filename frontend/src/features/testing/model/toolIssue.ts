@@ -18,8 +18,8 @@ export function toolIssue(issue: Schemas['ToolIssue']): string {
       const what = sheet ? `Sheet ${sheet} · Test case header not found.` : 'No test case sheet found.';
       const expected = `${what} Expected ${words(labels?.test_no_col)}`;
       return labels?.scope_col
-        ? `${expected} with ${words(labels.scope_col)} to its right on the same row within the first ${limit} rows.`
-        : `${expected} within the first ${limit} rows and at least one result column label on that row or the next.`;
+        ? `${expected} with ${words(labels.scope_col)} to its right, at most 2 rows above or below it, within the first ${limit} rows.`
+        : `${expected} within the first ${limit} rows and at least one result column label at most 2 rows above or below it.`;
     }
     case 'DEVICE_MISSING': {
       const at = `Sheet ${sheet} · Header row ${row}`;
@@ -27,7 +27,7 @@ export function toolIssue(issue: Schemas['ToolIssue']): string {
       const many = (issue.cells ?? []).length > 1;
       if (!cells) {
         const example = issue.keywords?.[0] ? `, e.g. “${issue.keywords[0]}”,` : '';
-        return `${at} · No device name above the result columns. Write the device name${example} in a row above the header, over its result columns.`;
+        return `${at} · No device name above the result columns. Write the device name${example} in a row above the result columns, over its own result columns.`;
       }
       const match = `${cells} ${many ? 'match' : 'matches'} no word of Device families`;
       return issue.other_family

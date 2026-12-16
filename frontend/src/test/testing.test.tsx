@@ -541,9 +541,9 @@ describe('Testing › Tool', () => {
 
   it('names only the required labels for header issues', () => {
     const labels = { test_no_col: ['No.'] };
-    expect(toolIssue(issue('NO_TEST_SHEET', { labels, scan_limit: 10 }))).toContain('Expected “No.” within the first 10 rows and at least one result column label on that row or the next');
+    expect(toolIssue(issue('NO_TEST_SHEET', { labels, scan_limit: 10 }))).toContain('Expected “No.” within the first 10 rows and at least one result column label at most 2 rows above or below it');
     expect(toolIssue(issue('HEADER_NOT_FOUND', { sheet: 'A', labels: { ...labels, scope_col: ['Owner'] } })))
-      .toContain('Expected “No.” with “Owner” to its right');
+      .toContain('Expected “No.” with “Owner” to its right, at most 2 rows above or below it');
   });
 
   it('names the cells above the header and a fix when no device is found', () => {
@@ -554,7 +554,7 @@ describe('Testing › Tool', () => {
     expect(toolIssue(issue('DEVICE_MISSING', { ...base, cells: [{ ref: 'H2', text: 'Android' }], other_family: true })))
       .toContain('H2 “Android” matches no word of Device families and is not over a full set of result columns. Put each device name right above its own');
     expect(toolIssue(issue('DEVICE_MISSING', { ...base, cells: [], other_family: true })))
-      .toBe('Sheet Login · Header row 3 · No device name above the result columns. Write the device name, e.g. “iPhone”, in a row above the header, over its result columns.');
+      .toBe('Sheet Login · Header row 3 · No device name above the result columns. Write the device name, e.g. “iPhone”, in a row above the result columns, over its own result columns.');
   });
 
   it('loads the folder and uploads the selected files', async () => {
@@ -1072,7 +1072,7 @@ describe('Testing › Summary and Detail', () => {
     expect(within(kpis).getByText('42')).toBeTruthy(); // the JP group is not in the total
     const fpt = screen.getByRole('region', { name: 'FPT' });
     expect(within(screen.getByRole('region', { name: 'JP' })).getByText('Not in total')).toBeTruthy();
-    expect(within(fpt).getByText(/ITA Execute › Login/)).toBeTruthy();
+    expect(within(fpt).queryByText(/ITA Execute › Login/)).toBeNull(); // the file name only, no function
     fireEvent.click(within(fpt).getByRole('link', { name: '2 NG in TC_Sample_02.xlsx' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/testing/detail'));
     expect(router.state.location.search).toMatchObject({ status: ['NG'], file: 7, scope: ['FPT'] });
@@ -1116,22 +1116,70 @@ describe('Testing › Summary and Detail', () => {
     expect(router.state.location.search).toMatchObject({ status: ['NG'], phase: 'ITA' });
   });
 
-  it('puts the Rows buttons in the filters card', async () => {
+  it('puts the phase picker in the Summary header and the Rows buttons in each scope table header', async () => {
     const { router } = renderApp('/testing?anken=PAY-1100');
-    const filters = await screen.findByRole('region', { name: 'Filters' });
-    expect(within(filters).getByRole('combobox', { name: 'Phase' })).toBeTruthy();
-    expect(within(filters).queryByText(/A file belongs to the phase/)).toBeNull();
-    fireEvent.click(within(filters).getByRole('button', { name: 'Which phase a file is in' }));
-    expect(within(filters).getByText(/A file belongs to the phase/)).toBeTruthy();
-    fireEvent.click(within(filters).getByRole('button', { name: 'Split' }));
+    const card = await screen.findByRole('region', { name: 'Summary' });
+    expect(screen.queryByRole('region', { name: 'Filters' })).toBeNull();
+    expect(within(card).getByRole('combobox', { name: 'Phase' })).toBeTruthy();
+    expect(within(card).queryByText(/A file belongs to the phase/)).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: 'Which phase a file is in' }));
+    expect(within(card).getByText(/A file belongs to the phase/)).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: 'Split' })).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'JP' })).getByRole('button', { name: 'Split' })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('region', { name: 'FPT' })).getByRole('button', { name: 'Split' }));
     await waitFor(() => expect(router.state.location.search).toMatchObject({ rows: 'split' }));
+    expect(within(screen.getByRole('region', { name: 'JP' })).getByRole('button', { name: 'Split' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('resizes the File column of every scope table and keeps the width', async () => {
+    renderApp('/testing?anken=PAY-1100');
+    const fpt = within(await screen.findByRole('region', { name: 'FPT' }));
+    const handle = fpt.getByRole('separator', { name: 'Resize the File column' });
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    const width = (name: string) => (within(screen.getByRole('region', { name })).getAllByRole('columnheader')[0] as HTMLElement).style.width;
+    expect(width('FPT')).toBe('252px'); // 220 + 2 × 16
+    expect(width('JP')).toBe('252px');
+    cleanup();
+    renderApp('/testing?anken=PAY-1100');
+    await screen.findByRole('region', { name: 'FPT' });
+    expect(width('FPT')).toBe('252px');
+    fireEvent.doubleClick(within(screen.getByRole('region', { name: 'FPT' })).getByRole('separator', { name: 'Resize the File column' }));
+    expect(width('FPT')).toBe('');
+  });
+
+  it('pages each scope table by 5, 10 or every file, 10 by default, and shows no function under the file name', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ id: 100 + i, name: `TC_Many_${String(i + 1).padStart(2, '0')}.xlsx`, task: null, function: null, phase: null }));
+    server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({
+      ...summary, files: many,
+      rows: many.map((f) => ({ scope_group: 'FPT', file_id: f.id, device: 'iPhone 15', family: 'iPhone', counts: { OK: 1 }, total: 1 })),
+    })));
+    const { router } = renderApp('/testing?anken=PAY-1100');
+    const fpt = within(await screen.findByRole('region', { name: 'FPT' }));
+    const names = () => fpt.getAllByRole('row').filter((r) => r.parentElement?.tagName === 'TBODY')
+      .map((r) => r.textContent?.match(/TC_Many_\d+/)?.[0]);
+    expect(fpt.getAllByRole('columnheader')[0].textContent).toBe('File');
+    expect(fpt.queryByText('Not linked to a function')).toBeNull();
+    expect(names()).toHaveLength(10);
+    expect(fpt.getByText('Files 1–10 of 12')).toBeTruthy();
+    fireEvent.click(fpt.getByRole('button', { name: 'Next page' }));
+    expect(names()).toEqual(['TC_Many_11', 'TC_Many_12']);
+    expect(within(fpt.getByRole('row', { name: /^Total/ })).getAllByText('12').length).toBeGreaterThan(0); // the total is still every file
+    fireEvent.click(fpt.getByRole('button', { name: '5' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ per: '5' }));
+    expect(names()).toHaveLength(5);
+    expect(fpt.getByText('Files 1–5 of 12')).toBeTruthy();
+    fireEvent.click(fpt.getByRole('button', { name: 'All' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ per: 'all' }));
+    expect(names()).toHaveLength(12);
+    expect(fpt.queryByRole('button', { name: 'Next page' })).toBeNull();
   });
 
   it('formats each scope table like the source tool: total first, coloured counts, executed, a total row, sorting', async () => {
     renderApp('/testing?anken=PAY-1100');
     const fpt = await screen.findByRole('region', { name: 'FPT' });
     const heads = within(fpt).getAllByRole('columnheader').map((h) => h.textContent);
-    expect(heads).toEqual(['File · function', 'Total', 'OK', 'NG', 'NG-OK', 'Pending', 'Cancel', 'NYS', 'Executed']); // all-zero excluded columns left out
+    expect(heads).toEqual(['File', 'Total', 'OK', 'NG', 'NG-OK', 'Pending', 'Cancel', 'NYS', 'Executed']); // all-zero excluded columns left out
     expect((within(fpt).getByRole('link', { name: '2 NG in TC_Sample_02.xlsx' }) as HTMLElement).style.color).toBe('var(--hl-red-fg)');
     const body = () => within(fpt).getAllByRole('row').filter((r) => r.parentElement?.tagName === 'TBODY').map((r) => r.textContent ?? '');
     expect(body()[0]).toContain('60%'); // 18 executed of 30

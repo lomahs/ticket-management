@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Icon, IconButton } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
@@ -8,31 +8,34 @@ import { Loading, QueryError } from '../../../shared/ui/states';
 import { summaryQuery } from '../api';
 import { executedOf, groupRows, sortSummary, statusTotals, type RowMode, type SummaryKey, ofPhase } from '../model/summary';
 import type { SortBy } from '../model/sort';
-import { functionLabel } from '../model/tone';
 import { BurndownCard } from './BurndownCard';
-import { countColor, pct, ResultRing, segColor, SortTh, StackBar, PhasePicker } from './TableBits';
+import { usePref } from '../../../shared/state/prefs';
+import { ColumnResizer, countColor, pct, ResultRing, segColor, SortTh, StackBar, PhasePicker } from './TableBits';
 import { TestingHead, WithAnken } from './TestingTabs';
 
 const route = getRouteApi('/app/testing');
 
 const MODES: [RowMode, string][] = [['combined', 'Combined'], ['family', 'By device type'], ['split', 'Split']];
+type Per = '5' | '10' | 'all';
+const PER: [Per, string][] = [['5', '5'], ['10', '10'], ['all', 'All']];
 
 /** The uploaded results of the anken: totals, then one table per scope group; every count opens those cases in Detail. */
 export function SummaryPage() {
-  const { rows = 'combined', file, phase } = route.useSearch();
+  const { rows = 'combined', file, phase, per = '10' } = route.useSearch();
   const navigate = route.useNavigate();
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%', minWidth: 0 }}>
       <TestingHead at="/testing" title="Summary" />
-      <WithAnken>{(epic) => <Summary epic={epic} mode={rows} file={file} phase={phase} clearFile={() => void navigate({ search: (s) => ({ ...s, file: undefined }) })}
+      <WithAnken>{(epic) => <Summary epic={epic} mode={rows} file={file} phase={phase} per={per}
+        setPer={(p) => void navigate({ search: (s) => ({ ...s, per: p === '10' ? undefined : p }) })} clearFile={() => void navigate({ search: (s) => ({ ...s, file: undefined }) })}
         setMode={(m) => void navigate({ search: (s) => ({ ...s, rows: m === 'combined' ? undefined : m }) })}
         setPhase={(p) => void navigate({ search: (s) => ({ ...s, phase: p, file: undefined }) })} />}</WithAnken>
     </div>
   );
 }
 
-function Summary({ epic, mode, file, phase, clearFile, setMode, setPhase }: {
-  epic: string; mode: RowMode; file?: number; phase?: string; clearFile: () => void; setMode: (m: RowMode) => void; setPhase: (phase: string | undefined) => void;
+function Summary({ epic, mode, file, phase, per, setPer, clearFile, setMode, setPhase }: {
+  epic: string; mode: RowMode; file?: number; phase?: string; per: Per; setPer: (p: Per) => void; clearFile: () => void; setMode: (m: RowMode) => void; setPhase: (phase: string | undefined) => void;
 }) {
   const q = useQuery(summaryQuery(epic));
   const [why, setWhy] = useState(false);
@@ -43,23 +46,24 @@ function Summary({ epic, mode, file, phase, clearFile, setMode, setPhase }: {
   }
   const v = ofPhase(q.data, phase);
   const picker = (
-    <section className="card" aria-label="Filters" style={{ padding: '12px 16px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+    <>
       <PhasePicker phases={q.data.phases} value={phase} onChange={setPhase} />
       <IconButton icon="info" size="sm" label="Which phase a file is in" aria-expanded={why} onClick={() => setWhy((o) => !o)} />
       {why && <span className="eyebrow">A file belongs to the phase of the Execute Task its function is under.</span>}
-      <span style={{ flex: 1 }} />
-      <span className="eyebrow">Rows</span>
-      <Seg outline items={MODES} value={mode} onPick={setMode} />
-    </section>
+    </>
   );
   if (!v.rows.length) {
-    return <>{picker}<div className="card" style={{ padding: 20, color: 'var(--text-muted)' }}>No results uploaded in phase {phase} yet.</div></>;
+    return (
+      <section className="card" aria-label="Summary" style={{ minWidth: 0 }}>
+        <div className="tc-bar"><span className="title">Summary</span>{picker}</div>
+        <div style={{ padding: 20, color: 'var(--text-muted)' }}>No results uploaded in phase {phase} yet.</div>
+      </section>
+    );
   }
   const shown = file == null ? v.rows : v.rows.filter((r) => r.file_id === file);
   const one = file == null ? null : v.files.find((f) => f.id === file);
   return (
     <>
-      {picker}
       {one && (
         <div className="eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <Icon name="file-spreadsheet" size={14} />Only {one.name}
@@ -68,18 +72,20 @@ function Summary({ epic, mode, file, phase, clearFile, setMode, setPhase }: {
           </button>
         </div>
       )}
-      <SummaryCard v={v} file={file} phase={phase} epic={epic} />
+      <SummaryCard v={v} file={file} phase={phase} epic={epic} controls={picker} />
       <BurndownCard epic={epic} file={file} phase={phase} />
       {v.scopes.map((g) => {
         const rows = shown.filter((r) => r.scope_group === g.key);
-        return rows.length ? <GroupTable key={g.key} epic={epic} v={v} group={g} rows={rows} mode={mode} /> : null;
+        return rows.length ? <GroupTable key={g.key} epic={epic} v={v} group={g} rows={rows} mode={mode} setMode={setMode} per={per} setPer={setPer} /> : null;
       })}
     </>
   );
 }
 
 /** The cases that count, in all and per status with its share (each opens those cases in Detail), and the ring of the shares. */
-function SummaryCard({ v, file, phase, epic }: { v: Schemas['SummaryView']; file?: number; phase?: string; epic: string }) {
+function SummaryCard({ v, file, phase, epic, controls }: {
+  v: Schemas['SummaryView']; file?: number; phase?: string; epic: string; controls: ReactNode;
+}) {
   const t = statusTotals(v, file);
   const shown = v.statuses.filter((s) => !s.excluded);
   const inScope = v.scopes.filter((g) => !g.excluded).map((g) => g.key);
@@ -87,7 +93,7 @@ function SummaryCard({ v, file, phase, epic }: { v: Schemas['SummaryView']; file
   const executed = executedOf(t, v.statuses);
   return (
     <section className="card" aria-label="Summary" style={{ minWidth: 0 }}>
-      <div className="tc-bar"><span className="title">Summary</span></div>
+      <div className="tc-bar"><span className="title">Summary</span>{controls}</div>
       <div className="tc-sumcard">
         <div role="group" aria-label="Totals" className="tc-sumtable-wrap">
           <table className="tc-table tc-sumtable" aria-label="Summary figures">
@@ -132,14 +138,27 @@ function SummaryCard({ v, file, phase, epic }: { v: Schemas['SummaryView']; file
   );
 }
 
-function GroupTable({ epic, v, group, rows, mode }: {
-  epic: string; v: Schemas['SummaryView']; group: Schemas['Group']; rows: Schemas['SummaryRow'][]; mode: RowMode;
+function GroupTable({ epic, v, group, rows, mode, setMode, per, setPer }: {
+  epic: string; v: Schemas['SummaryView']; group: Schemas['Group']; rows: Schemas['SummaryRow'][]; mode: RowMode; setMode: (m: RowMode) => void;
+  per: Per; setPer: (p: Per) => void;
 }) {
   const [open, setOpen] = useState<number[]>([]);
-  const [sort, setSort] = useState<SortBy<SummaryKey> | null>(null);
+  const [sort, setSortBy] = useState<SortBy<SummaryKey> | null>(null);
+  const [at, setAt] = useState(0);
+  // One File column width for every scope table, kept in this browser.
+  const [fileWidth, setFileWidth] = usePref('testing.summaryFileWidth', '');
+  const fileW = Number(fileWidth) || undefined;
+  const setSort = (next: SortBy<SummaryKey> | null) => { setSortBy(next); setAt(0); };
   const files = new Map(v.files.map((f) => [f.id, f]));
   const nameOf = (id: number) => files.get(id)?.name ?? `File ${id}`;
-  const list = sortSummary(groupRows(rows, mode), sort, nameOf, v.statuses);
+  const all = sortSummary(groupRows(rows, mode), sort, nameOf, v.statuses);
+  // A page holds whole files: with rows per device, every row of a file is on the file's page.
+  const order = [...new Set(all.map((r) => r.file_id))];
+  const size = per === 'all' ? order.length : Number(per);
+  const pages = Math.max(1, Math.ceil(order.length / Math.max(size, 1)));
+  const page = Math.min(at, pages - 1);
+  const onPage = new Set(order.slice(page * size, (page + 1) * size));
+  const list = all.filter((r) => onPage.has(r.file_id));
   // A status left out of the total (Out Of Scope, Other) gets a column only when this table has some.
   const cols = v.statuses.filter((s) => !s.excluded || rows.some((r) => (r.counts[s.key] ?? 0) > 0));
   const counted = v.statuses.filter((s) => !s.excluded).map((s) => s.key);
@@ -150,7 +169,6 @@ function GroupTable({ epic, v, group, rows, mode }: {
   }
   const shownStatuses = v.statuses.filter((s) => !s.excluded);
   const row = (r: Schemas['SummaryRow'], m: RowMode, sub = false) => {
-    const f = files.get(r.file_id);
     const name = nameOf(r.file_id);
     const where = m === 'split' ? { device: r.device } : m === 'family' ? { family: r.family } : {};
     const on = m === 'combined' ? '' : ` on ${r.device}`;
@@ -166,10 +184,7 @@ function GroupTable({ epic, v, group, rows, mode }: {
                 aria-expanded={isOpen} onClick={() => setOpen((o) => (isOpen ? o.filter((x) => x !== r.file_id) : [...o, r.file_id]))} />
             )}
             {sub ? <span className="muted" style={{ paddingLeft: 38 }}>{r.device}</span> : (
-              <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-                <span className="heading" style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</span>
-                <span className="eyebrow">{f?.task && f.function ? functionLabel(f.task, f.function) : 'Not linked to a function'}</span>
-              </span>
+              <span className="heading" style={{ fontWeight: 600, overflowWrap: 'anywhere', minWidth: 0 }}>{name}</span>
             )}
           </span>
         </td>
@@ -199,6 +214,8 @@ function GroupTable({ epic, v, group, rows, mode }: {
         <span className="eyebrow">{sum.total} case{sum.total === 1 ? '' : 's'} counted</span>
         <span className="spacer" />
         <span className="tc-exec eyebrow">{pct(executedOf(sum, v.statuses), sum.total)} executed<StackBar counts={sum.counts} statuses={shownStatuses} /></span>
+        <span className="eyebrow">Rows</span>
+        <Seg outline label="Rows" items={MODES} value={mode} onPick={setMode} />
       </div>
       <div style={{ overflowX: 'auto' }}>
         <table className="tc-table tc-sum">
@@ -209,7 +226,9 @@ function GroupTable({ epic, v, group, rows, mode }: {
           </colgroup>
           <thead>
             <tr>
-              {th('file', 'File · function')}{mode !== 'combined' && th('device', mode === 'split' ? 'Device' : 'Device type')}
+              <SortTh k="file" label="File" sort={sort} onSort={setSort} width={fileW}>
+                <ColumnResizer label="Resize the File column" width={fileW} onChange={(px) => setFileWidth(px == null ? '' : String(px))} />
+              </SortTh>{mode !== 'combined' && th('device', mode === 'split' ? 'Device' : 'Device type')}
               {th('total', 'Total', true)}
               {cols.map((s) => th(`s:${s.key}`, s.label, true, countColor(s, 1)))}
               {th('executed', 'Executed', true)}
@@ -233,6 +252,18 @@ function GroupTable({ epic, v, group, rows, mode }: {
           </tfoot>
         </table>
       </div>
+      {order.length > 5 && (
+        <div className="tc-pager">
+          <span className="eyebrow">Files {page * size + 1}–{Math.min((page + 1) * size, order.length)} of {order.length}</span>
+          {pages > 1 && <>
+            <IconButton icon="chevron-left" size="sm" label="Previous page" disabled={page === 0} onClick={() => setAt(page - 1)} />
+            <IconButton icon="chevron-right" size="sm" label="Next page" disabled={page === pages - 1} onClick={() => setAt(page + 1)} />
+          </>}
+          <span className="spacer" />
+          <span className="eyebrow">Files per page</span>
+          <Seg outline label="Files per page" items={PER} value={per} onPick={(p) => { setAt(0); setPer(p); }} />
+        </div>
+      )}
     </section>
   );
 }

@@ -50,6 +50,16 @@ class DemoTestCaseFilesTest {
     }
 
     @Test
+    void theOtherDevicesExampleHasTOOL_DATAAndTwoOfItsDevicesAreOfTheFamilyOther() throws IOException {
+        Path file = copy("TC_Other_Devices.xlsx");
+        assertThat(workbooks.toolData(file, config.labels(), Operation.CHECK).issues()).isEmpty();
+        var read = workbooks.read(file, true);
+        assertThat(read.blocks()).extracting(SheetConfig::device).containsExactly("iPhone", "Android", "Pixel 8");
+        assertThat(read.blocks()).extracting(b -> config.devices().familyOf(b.device())).containsExactly("iPhone", "Other", "Other");
+        assertThat(read.cases()).isNotEmpty();
+    }
+
+    @Test
     void aDeviceRowFarAboveTheHeaderIsFound() throws IOException {
         var created = workbooks.toolData(copy("TC_Variant_FarDevice.xlsx"), config.labels(), Operation.CREATE);
         assertThat(created.issues()).isEmpty();

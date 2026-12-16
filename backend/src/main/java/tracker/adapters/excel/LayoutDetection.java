@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.jspecify.annotations.Nullable;
+
 import tracker.domain.testing.SheetConfig;
 import tracker.domain.testing.SheetLabels;
 import tracker.domain.testing.ToolIssue;
@@ -13,16 +15,20 @@ import tracker.domain.testing.ToolIssue.Code;
 
 /**
  * Detects the TOOL_DATA rows of a sheet from its labels, as {@code test-management}'s detection: a header row holds a test
- * number label with Scope to its right when managed, or at least one result label on that row or the next when unmanaged.
- * The row with the most device cells in the window above it names the devices;
- * each device's five result columns are found on the header row or the row below, between its device cell and the next;
- * data runs from the first numbered row below the header to the last non-blank row. Every incomplete block is reported.
+ * number label. Scope (when managed) and the result columns are found within {@link #HEADER_REACH} rows above or below it,
+ * Scope right of the test number; the five result columns of a device share one row. When unmanaged, a result label in
+ * that reach is needed. The row with the most device cells in the window above the result row names the devices; each
+ * device's result columns lie between its device cell and the next. Data runs from the first numbered row below the
+ * lowest of the test number, Scope and result rows to the last non-blank row. A sheet has one header: the first row that
+ * qualifies; a test number label farther down is data. Every incomplete block is reported.
  */
 final class LayoutDetection {
     private LayoutDetection() {
     }
 
     static final int MAX_ROW_SPAN = 100_000;
+    /** How many rows above or below the test number row the Scope and result labels may stand. */
+    static final int HEADER_REACH = 2;
 
     record Layout(boolean candidate, List<SheetConfig> blocks, List<ToolIssue> issues) {}
 
@@ -35,35 +41,38 @@ final class LayoutDetection {
         for (int h = 0; h < scan; h++) {
             List<String> row = rows.get(h);
             int noCol = -1;
-            int scopeCol = -1;
             for (int c = 0; c < row.size(); c++) {
                 String v = row.get(c);
-                if (v.isEmpty()) continue;
-                if (noCol < 0 && labels.matchesHeader("test_no_col", v)) {
+                if (!v.isEmpty() && labels.matchesHeader("test_no_col", v)) {
                     noCol = c;
-                    if (!manageScope) break;
-                } else if (noCol >= 0 && labels.matchesHeader("scope_col", v)) {
-                    scopeCol = c;
                     break;
                 }
             }
-            if (manageScope && noCol >= 0 && scopeCol < 0) scopeCol = scopeBelow(rows, h, noCol, labels);
-            if (noCol < 0 || (manageScope && scopeCol < 0)) continue;
-            int width = Math.max(row.size(), h + 1 < rows.size() ? rows.get(h + 1).size() : 0);
-            // A revision history can have a No. column too. Check both header rows before requiring a device.
-            if (!manageScope && subColumns(rows, h, 0, width, labels).isEmpty()) continue;
+            if (noCol < 0) continue;
+            int top = Math.max(h - HEADER_REACH, 0);
+            int bottom = Math.min(h + HEADER_REACH, rows.size() - 1);
+            int[] scope = manageScope ? scope(rows, h, top, bottom, noCol, labels) : null;
+            if (manageScope && scope == null) continue;
+            int scopeCol = scope == null ? -1 : scope[0];
+            int first = Math.max(noCol, scopeCol) + 1;
+            int resultRow = resultRow(rows, h, top, bottom, first, labels);
+            // A revision history can have a No. column too: unmanaged, a result label must be near before a device is needed.
+            if (!manageScope && resultRow < 0) continue;
+            if (resultRow < 0) resultRow = h;
+            int width = rows.get(resultRow).size();
             candidate = true;
-            List<int[]> devices = deviceRow(rows, h, Math.max(noCol, scopeCol) + 1, width, labels);
+            List<int[]> devices = deviceRow(rows, resultRow, first, width, labels);
             if (devices.isEmpty()) {
-                issues.add(ToolIssue.deviceMissing(sheet, h + 1, labels, cellsAbove(rows, h, Math.max(noCol, scopeCol) + 1, labels)));
-                continue;
+                issues.add(ToolIssue.deviceMissing(sheet, h + 1, labels, cellsAbove(rows, resultRow, first)));
+                break;
             }
-            int start = firstDataRow(rows, h, noCol, labels);
+            int lowest = Math.max(h, Math.max(resultRow, scope == null ? h : scope[1]));
+            int start = firstDataRow(rows, lowest, noCol, labels);
             Integer end = null;
             for (int p = 0; p < devices.size(); p++) {
                 int deviceCol = devices.get(p)[0];
                 int blockEnd = p + 1 < devices.size() ? devices.get(p + 1)[0] : width;
-                Map<String, Integer> cols = subColumns(rows, h, deviceCol, blockEnd, labels);
+                Map<String, Integer> cols = subColumns(rows.get(resultRow), deviceCol, blockEnd, labels);
                 String device = rows.get(devices.get(p)[1]).get(deviceCol);
                 if (cols.size() < SheetLabels.RESULT_FIELDS.size()) {
                     Map<String, List<String>> missing = new LinkedHashMap<>();
@@ -75,7 +84,7 @@ final class LayoutDetection {
                 }
                 if (end == null) {
                     int last = cols.values().stream().mapToInt(Integer::intValue).max().orElse(noCol);
-                    end = lastDataRow(rows, h, noCol, last);
+                    end = lastDataRow(rows, lowest, noCol, last);
                 }
                 if (end < start || end - start + 1 > MAX_ROW_SPAN) {
                     issues.add(ToolIssue.block(Code.INVALID_DETECTED_RANGE, sheet, device));
@@ -86,47 +95,74 @@ final class LayoutDetection {
                         ExcelCells.letter(cols.get("pic_col")), ExcelCells.letter(cols.get("ticket_id_col")),
                         ExcelCells.letter(cols.get("note_col"))));
             }
+            break; // a sheet has one header
         }
         return new Layout(candidate, out, issues);
     }
 
-    /**
-     * The Scope column on the row below a test number label merged over two rows: that row's test number cell is blank
-     * (only a merge's top-left cell holds its value) and a scope label is to its right; -1 when there is none.
-     */
-    private static int scopeBelow(List<List<String>> rows, int header, int noCol, SheetLabels labels) {
-        if (header + 1 >= rows.size()) return -1;
-        List<String> below = rows.get(header + 1);
-        if (noCol < below.size() && !below.get(noCol).isEmpty()) return -1;
-        for (int c = noCol + 1; c < below.size(); c++) {
-            if (!below.get(c).isEmpty() && labels.matchesHeader("scope_col", below.get(c))) return c;
+    /** The rows from the test number row outwards, nearest first, below before above: h, h+1, h-1, h+2, h-2. */
+    private static List<Integer> nearest(int h, int top, int bottom) {
+        List<Integer> out = new ArrayList<>();
+        for (int d = 0; d <= HEADER_REACH; d++) {
+            if (h + d <= bottom) out.add(h + d);
+            if (d > 0 && h - d >= top) out.add(h - d);
         }
-        return -1;
+        return out;
+    }
+
+    /** The Scope label right of the test number column nearest the test number row, as {column, row}; null when none. */
+    private static int @Nullable [] scope(List<List<String>> rows, int h, int top, int bottom, int noCol, SheetLabels labels) {
+        for (int r : nearest(h, top, bottom)) {
+            List<String> row = rows.get(r);
+            for (int c = noCol + 1; c < row.size(); c++) {
+                if (!row.get(c).isEmpty() && labels.matchesHeader("scope_col", row.get(c))) return new int[] {c, r};
+            }
+        }
+        return null;
+    }
+
+    /** The row near the test number row with the most result labels right of {@code first} (the nearest on a tie); -1 when none. */
+    private static int resultRow(List<List<String>> rows, int h, int top, int bottom, int first, SheetLabels labels) {
+        int best = -1;
+        int most = 0;
+        for (int r : nearest(h, top, bottom)) {
+            int n = 0;
+            List<String> row = rows.get(r);
+            for (int c = first; c < row.size(); c++) {
+                String v = row.get(c);
+                if (!v.isEmpty() && SheetLabels.RESULT_FIELDS.stream().anyMatch(f -> labels.matchesResultColumn(f, v))) n++;
+            }
+            if (n > most) {
+                most = n;
+                best = r;
+            }
+        }
+        return best;
     }
 
     /**
-     * The device cells of the row above the header with the most of them, as {column, row}, left to right. A cell is a device
-     * when a device family's word is in it, or, when a family takes every other device, when it stands right of the test
-     * number (and Scope) columns over a full set of result columns: from it to the next filled cell of its row. With none in
-     * the window, the nearest row farther up with a device family's word counts, up to the header of a table above.
+     * The device cells of the row above the result row with the most of them, as {column, row}, left to right. A cell is a
+     * device when a device family's word is in it, or, when a family takes every other device, when it stands right of the
+     * test number (and Scope) columns over a full set of result columns: from it to the next filled cell of its row. With
+     * none in the window, the nearest row farther up with a device family's word counts, up to the first row.
      */
-    private static List<int[]> deviceRow(List<List<String>> rows, int header, int first, int width, SheetLabels labels) {
-        int floor = Math.max(header - labels.deviceRowWindow(), 0);
+    private static List<int[]> deviceRow(List<List<String>> rows, int resultRow, int first, int width, SheetLabels labels) {
+        int floor = Math.max(resultRow - labels.deviceRowWindow(), 0);
         List<int[]> best = List.of();
-        for (int r = header - 1; r >= floor; r--) {
+        for (int r = resultRow - 1; r >= floor; r--) {
             List<int[]> found = new ArrayList<>();
             List<String> row = rows.get(r);
             for (int c = 0; c < row.size(); c++) {
                 String v = row.get(c);
                 if (v.isEmpty()) continue;
                 if (labels.isDevice(v) || (labels.acceptsOtherDevices() && c >= first
-                        && subColumns(rows, header, c, nextFilled(row, c, width), labels).size() == SheetLabels.RESULT_FIELDS.size())) {
+                        && subColumns(rows.get(resultRow), c, nextFilled(row, c, width), labels).size() == SheetLabels.RESULT_FIELDS.size())) {
                     found.add(new int[] {c, r});
                 }
             }
             if (found.size() > best.size()) best = found;
         }
-        for (int r = floor - 1; best.isEmpty() && r >= 0 && !isHeader(rows.get(r), labels); r--) {
+        for (int r = floor - 1; best.isEmpty() && r >= 0; r--) {
             List<int[]> found = new ArrayList<>();
             List<String> row = rows.get(r);
             for (int c = 0; c < row.size(); c++) {
@@ -137,14 +173,9 @@ final class LayoutDetection {
         return best;
     }
 
-    /** A row with the test number label: the header of a table above, where a search upwards stops. */
-    private static boolean isHeader(List<String> row, SheetLabels labels) {
-        return row.stream().anyMatch(v -> !v.isEmpty() && labels.matchesHeader("test_no_col", v));
-    }
-
-    /** For a missing device: the filled cells right of {@code first} on the nearest such row above the header, at most 5. */
-    private static List<ToolIssue.SheetCell> cellsAbove(List<List<String>> rows, int header, int first, SheetLabels labels) {
-        for (int r = header - 1; r >= 0 && !isHeader(rows.get(r), labels); r--) {
+    /** For a missing device: the filled cells right of {@code first} on the nearest such row above the result row, at most 5. */
+    private static List<ToolIssue.SheetCell> cellsAbove(List<List<String>> rows, int resultRow, int first) {
+        for (int r = resultRow - 1; r >= 0; r--) {
             List<ToolIssue.SheetCell> cells = new ArrayList<>();
             List<String> row = rows.get(r);
             for (int c = first; c < row.size() && cells.size() < 5; c++) {
@@ -163,24 +194,22 @@ final class LayoutDetection {
         return Math.max(width, row.size());
     }
 
-    private static Map<String, Integer> subColumns(List<List<String>> rows, int header, int from, int to, SheetLabels labels) {
+    /** The result columns of one device on the result row, between {@code from} and {@code to}. */
+    private static Map<String, Integer> subColumns(List<String> row, int from, int to, SheetLabels labels) {
         Map<String, Integer> found = new HashMap<>();
-        for (int r = header; r <= header + 1 && r < rows.size(); r++) {
-            List<String> row = rows.get(r);
-            for (int c = from; c < Math.min(to, row.size()); c++) {
-                String v = row.get(c);
-                if (v.isEmpty()) continue;
-                for (String field : SheetLabels.RESULT_FIELDS) {
-                    if (!found.containsKey(field) && labels.matchesResultColumn(field, v)) {
-                        found.put(field, c);
-                    }
+        for (int c = from; c < Math.min(to, row.size()); c++) {
+            String v = row.get(c);
+            if (v.isEmpty()) continue;
+            for (String field : SheetLabels.RESULT_FIELDS) {
+                if (!found.containsKey(field) && labels.matchesResultColumn(field, v)) {
+                    found.put(field, c);
                 }
             }
         }
         return found;
     }
 
-    /** 1-based: the first row below the header whose test number cell is filled and is not the header label again. */
+    /** 1-based: the first row below the lowest header row whose test number cell is filled and is not the header label again. */
     private static int firstDataRow(List<List<String>> rows, int header, int noCol, SheetLabels labels) {
         for (int r = header + 1; r < rows.size(); r++) {
             List<String> row = rows.get(r);

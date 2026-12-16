@@ -876,6 +876,11 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 .tc-table col.tc-eq { width: 88px; }
 /* Summary: the file column keeps room for a file name; a narrow window scrolls the table instead */
 .tc-sum th:first-child { min-width: 220px; }
+.tc-sum th:first-child { position: relative; }
+.tc-col-resize { position: absolute; top: 0; right: 0; width: 8px; height: 100%; cursor: col-resize; touch-action: none; }
+.tc-col-resize::after { content: ''; position: absolute; top: 6px; bottom: 6px; right: 0; width: 2px; border-radius: var(--radius-pill); }
+.tc-col-resize:hover::after, .tc-col-resize:focus-visible::after { background: var(--border-focus); }
+.tc-col-resize:focus-visible { outline: var(--focus-outline); outline-offset: -2px; }
 .tc-sum th.num:not(:last-child) { box-sizing: border-box; min-width: 88px; }
 .tc-table input[type="checkbox"] { width: 16px; height: 16px; margin: 0; accent-color: var(--control-checked); }
 .tc-panel {
@@ -983,6 +988,7 @@ a.tc-kpi:hover { text-decoration: none; }
 .tc-sub .tc-sticky { background: var(--surface-page); }
 .tc-group td { font-weight: 600; }
 .tc-day td { background: var(--surface-hover); font-weight: 700; }
+.tc-pager { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--border-subtle); }
 .tc-table tfoot td { border-top: 1px solid var(--border-strong); font-weight: 700; }
 .tc-exec { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .tc-stack { display: inline-flex; flex: none; width: 72px; height: 6px; border-radius: var(--radius-pill); overflow: hidden; background: var(--surface-hover); }

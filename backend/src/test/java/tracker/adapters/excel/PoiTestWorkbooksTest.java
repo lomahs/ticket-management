@@ -211,16 +211,83 @@ class PoiTestWorkbooksTest {
     }
 
     @Test
-    void theSearchFartherUpStopsAtTheTableAbove() {
+    void aSheetHasOneHeaderAndALaterNumberLabelIsNotASecondTable() {
         List<List<Object>> rows = new ArrayList<>(twoDeviceSheet(List.of(row(1, "FPT", "OK"))));
-        for (int i = 0; i < 8; i++) rows.add(row("gap " + i));
         rows.add(row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考"));
-        rows.add(row(1, "FPT", "OK"));
+        rows.add(row(2, "FPT", "OK"));
         Path file = workbook().sheet("Login", rows).write(dir, "TC_G.xlsx");
 
         TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
 
-        assertThat(created.issues()).extracting(ToolIssue::code).contains(Code.DEVICE_MISSING);
+        assertThat(created.issues()).isEmpty();
+        assertThat(created.blocks()).extracting(SheetConfig::device).containsExactly("iPhone", "iPad");
+    }
+
+    @Test
+    void theSearchFartherUpForADeviceGoesUpToTheFirstRow() {
+        List<List<Object>> rows = new ArrayList<>();
+        rows.add(row(null, "iPhone"));
+        rows.add(row("No.", "Date", "Content"));
+        for (int i = 0; i < 8; i++) rows.add(row("note " + i));
+        rows.add(row("No.", "結果", "確認日", "確認者", "Ticket", "Note"));
+        rows.add(row(1, "OK"));
+
+        var layout = LayoutDetection.detect("Login", rows.stream().map(PoiTestWorkbooksTest::text).toList(), config.labels(), false);
+
+        assertThat(layout.issues()).isEmpty();
+        assertThat(layout.blocks()).extracting(SheetConfig::device).containsExactly("iPhone");
+    }
+
+    @Test
+    void scopeAndResultColumnsWithinTwoRowsOfTheTestNumberAndCasesStartBelowTheLowestOfThem() {
+        List<List<Object>> rows = List.of(
+                row("Login"), row(), row(), row(),
+                row(null, "担当者"),
+                row("No."),
+                row(null, null, "iPhone", null, null, null, null, "iPad"),
+                row(null, null, "結果", "確認日", "確認者", "チケット", "備考", "結果", "確認日", "確認者", "チケット", "備考"),
+                row(1, "FPT", "OK"),
+                row(2, "JP"));
+        Path file = workbook().sheet("Login", rows).write(dir, "TC_R.xlsx");
+
+        TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
+
+        assertThat(created.issues()).isEmpty();
+        assertThat(created.blocks()).containsExactly(
+                new SheetConfig("Login", "iPhone", 9, 10, "A", "B", "C", "D", "E", "F", "G"),
+                new SheetConfig("Login", "iPad", 9, 10, "A", "B", "H", "I", "J", "K", "L"));
+    }
+
+    @Test
+    void deviceNamesOnTheTestNumberRowAreFoundAboveTheResultColumns() {
+        List<List<Object>> rows = List.of(
+                row("No.", "担当者", "iPhone", null, null, null, null, "iPad"),
+                row(null, null, "結果", "確認日", "確認者", "チケット", "備考", "結果", "確認日", "確認者", "チケット", "備考"),
+                row(1, "FPT", "OK"));
+        Path file = workbook().sheet("Login", rows).write(dir, "TC_S.xlsx");
+
+        TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
+
+        assertThat(created.issues()).isEmpty();
+        assertThat(created.blocks()).extracting(SheetConfig::device).containsExactly("iPhone", "iPad");
+        assertThat(created.blocks()).extracting(SheetConfig::startRow).containsOnly(3);
+    }
+
+    @Test
+    void theFiveResultColumnsOfADeviceMustShareOneRow() {
+        List<List<Object>> rows = List.of(
+                row(null, null, "iPhone"),
+                row("No.", "担当者", "結果", "確認日", "確認者"),
+                row(null, null, null, null, null, "チケット", "備考"),
+                row(1, "FPT", "OK"));
+
+        var layout = LayoutDetection.detect("Login", rows.stream().map(PoiTestWorkbooksTest::text).toList(), config.labels(), true);
+
+        assertThat(layout.issues()).extracting(ToolIssue::code).containsExactly(Code.RESULT_COLUMNS_MISSING);
+    }
+
+    private static List<String> text(List<Object> row) {
+        return row.stream().map(v -> v == null ? "" : String.valueOf(v)).toList();
     }
 
     @Test
