@@ -15,7 +15,7 @@ import { myWorkSearch } from '../features/my-work/search';
 import { UsersPage } from '../features/users';
 import { detailSearch, planningSearch } from '../features/planning/search';
 import { isSettingsTab, settingsSearch } from '../features/settings/search';
-import { summarySearch, testConfigSearch, testDailySearch, testDetailSearch } from '../features/testing/search';
+import { summarySearch, testConfigSearch, testDailySearch, testDetailSearch, testToolSearch } from '../features/testing/search';
 import { ApiError } from '../shared/api/errors';
 import { SelectMenus } from '../shared/ui/SelectMenus';
 import { can, meQuery, visibleAnkenQuery } from '../shared/api/queries';
@@ -209,7 +209,11 @@ const burndown = createRoute({
 const testing = createRoute({ getParentRoute: () => app, path: 'testing', ...needsAnken('testing'), validateSearch: summarySearch, component: lazyRouteComponent(testingPages, 'TestSummaryPage') });
 const testingDaily = createRoute({ getParentRoute: () => app, path: 'testing/daily', ...needsAnken('testing'), validateSearch: testDailySearch, component: lazyRouteComponent(testingPages, 'TestDailyPage') });
 const testingDetail = createRoute({ getParentRoute: () => app, path: 'testing/detail', ...needsAnken('testing'), validateSearch: testDetailSearch, component: lazyRouteComponent(testingPages, 'TestDetailPage') });
-const testingTool = createRoute({ getParentRoute: () => app, path: 'testing/tool', ...needsAnken('testing'), component: lazyRouteComponent(testingPages, 'TestToolPage') });
+const testingTool = createRoute({
+  getParentRoute: () => app, path: 'testing/tool', ...needsAnken('testing'), validateSearch: testToolSearch,
+  search: { middlewares: [dropOnAnkenChange('view', 'attention')] },
+  component: lazyRouteComponent(testingPages, 'TestToolPage'),
+});
 const testingConfig = createRoute({ getParentRoute: () => app, path: 'testing/config', ...needsAnken('testing'), validateSearch: testConfigSearch, component: lazyRouteComponent(testingPages, 'TestConfigPage') });
 
 const calendar = createRoute({ getParentRoute: () => app, path: 'calendar', ...needsAnken('calendar'), validateSearch: calendarSearch, component: lazyRouteComponent(calendarPages, 'CalendarPage') });

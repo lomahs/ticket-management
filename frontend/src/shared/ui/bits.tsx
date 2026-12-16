@@ -39,16 +39,18 @@ export function StatusPill({ bg, dot, children }: { bg: string; dot: string; chi
 }
 
 /** Pill segmented control. */
-export function Seg<T extends string>({ items, value, onPick, outline }: { items: [T, string][]; value: T; onPick: (v: T) => void; outline?: boolean }) {
+export function Seg<T extends string>({ items, value, onPick, outline, label }: {
+  items: [T, string, number?][]; value: T; onPick: (v: T) => void; outline?: boolean; label?: string;
+}) {
   return (
-    <div className={outline ? 'seg-outline' : 'seg'}>
-      {items.map(([k, l]) => (
+    <div className={outline ? 'seg-outline' : 'seg'} role={label ? 'group' : undefined} aria-label={label}>
+      {items.map(([k, l, count]) => (
         <button
-          key={k}
+          key={k} type="button" aria-pressed={value === k}
           onClick={() => onPick(k)}
           style={{ background: value === k ? 'var(--button-primary-bg)' : 'transparent', color: value === k ? 'var(--button-primary-fg)' : 'var(--text-heading)' }}
         >
-          {l}
+          {l}{count != null && <> <span>{count}</span></>}
         </button>
       ))}
     </div>

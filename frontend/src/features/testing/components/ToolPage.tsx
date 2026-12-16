@@ -1,12 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { getRouteApi } from '@tanstack/react-router';
 import { Fragment, useEffect, useState } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import { useCan } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
-import { Button, Icon, TextField } from '../../../shared/ds';
+import { Button, Icon, IconButton, TextField, type IconName } from '../../../shared/ds';
 import { relTime } from '../../../shared/format/dates';
 import { readPref, writePref } from '../../../shared/state/prefs';
 import { useToast } from '../../../shared/state/toast';
+import { Seg } from '../../../shared/ui/bits';
 import { Menu, MenuItem } from '../../../shared/ui/Menu';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { useEscape } from '../../../shared/ui/useEscape';
@@ -15,7 +17,7 @@ import {
   useSetManageScope, useTestingRun, useTrackFile, useUntrackFile, useUpload,
 } from '../api';
 import { functionLabel, statusesOf, type StatusDef } from '../model/tone';
-import { FileProgress } from './FileProgress';
+import { FileIssues, FileProgress } from './FileProgress';
 import { FunctionPicker } from './FunctionPicker';
 import { TestingHead, WithAnken } from './TestingTabs';
 
@@ -44,19 +46,32 @@ function reportWrites(toast: ReturnType<typeof useToast>, what: string, results:
   else toast(`${what} in ${written} file${written === 1 ? '' : 's'} · ${failed.length} failed: ${errors}`, true);
 }
 
-const STATES: Record<string, { label: (f: FileRow) => string; bg: string; fg: string; icon?: 'triangle-alert' | 'circle-check' | 'eye-off' }> = {
-  untracked: { label: () => 'Not tracked', bg: 'var(--surface-hover)', fg: 'var(--text-muted)', icon: 'eye-off' },
-  new: { label: () => 'New', bg: 'var(--st-wip-bg)', fg: 'var(--text-heading)' },
-  changed: { label: (f) => `Changed ${f.changed}`, bg: 'var(--hl-amber)', fg: 'var(--hl-amber-fg)' },
-  same: { label: () => 'Up to date', bg: 'var(--hl-ok)', fg: 'var(--hl-ok-fg)', icon: 'circle-check' },
-  missing: { label: () => 'Not in folder', bg: 'var(--surface-hover)', fg: 'var(--text-muted)' },
-  error: { label: () => 'Error', bg: 'var(--hl-red)', fg: 'var(--hl-red-fg)', icon: 'triangle-alert' },
-  uploaded: { label: () => 'On the server', bg: 'var(--surface-hover)', fg: 'var(--text-heading)' },
-};
+type Run = Schemas['RunView'];
+type Result = Schemas['FileProgress'];
+type View = 'folder' | 'missing' | 'untracked';
+const route = getRouteApi('/app/testing/tool');
+const needsTool = (f: FileRow) => eligible(f) && !f.has_tool_data;
+const needsLink = (f: FileRow) => f.id != null && !f.task;
+const fileCount = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
+
+function nextSteps(files: FileRow[], results: Map<string, Result>, updates: string[]) {
+  const create = files.filter(needsTool).length;
+  const upload = files.filter((f) => usable(f) && f.state !== 'same').length;
+  const link = files.filter(needsLink).length;
+  const errors = files.filter((f) => !updates.includes(f.name)
+    && (f.error || f.state === 'error' || results.get(f.name)?.state === 'failed')).length;
+  return [
+    create && `${fileCount(create)} ${create === 1 ? 'needs' : 'need'} TOOL_DATA`,
+    upload && `${fileCount(upload)} ${upload === 1 ? 'has' : 'have'} results to upload`,
+    link && `${link} to link to a function`,
+    updates.length && `${updates.length} to update`,
+    errors && `${fileCount(errors)} with errors`,
+  ].filter(Boolean).join(' · ') || 'Every file is up to date.';
+}
 
 export function ToolPage() {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%', minWidth: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%', minWidth: 0 }}>
       <TestingHead at="/testing/tool" title="Tool" />
       <WithAnken>{(epic) => <Tool key={epic} epic={epic} />}</WithAnken>
     </div>
@@ -98,16 +113,46 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
   };
   const [clearing, setClearing] = useState(false);
   const [removing, setRemoving] = useState<FileRow | null>(null);
+  const [dismissedLoad, setDismissedLoad] = useState<string>();
   const files = view.files;
-  // the declared phases in their order, any other phase of a file after them, then *No phase* (spec 2026-12-13, rule 10)
-  const order = [...new Set([...phases, ...files.map((f) => f.phase).filter((p): p is string => !!p).sort()])];
-  const groups = [...order, null].map((phase) => ({ phase, files: files.filter((f) => (f.phase ?? null) === phase) })).filter((g) => g.files.length);
+  const search = route.useSearch();
+  const navigate = route.useNavigate();
+  const loaded = !!view.loaded_at;
+  const tab = loaded ? search.view ?? 'folder' : 'folder';
+  const attention = loaded && tab === 'folder' && !!search.attention;
+  const show = (next: View, filter = false) => void navigate({
+    search: (prev) => ({ ...prev, view: next === 'folder' ? undefined : next, attention: filter || undefined }),
+    resetScroll: false,
+  });
+  const feedback = run && (run.running || (run.kind === 'load'
+    ? loaded && run.failed > 0 && run.run_id !== dismissedLoad : run.run_id === resultId)) ? run : null;
+  const results = new Map(feedback?.files.map((r) => [r.file, r]));
+  const check = files.filter(checkable).map((f) => f.name);
+  const updates = feedback?.kind === 'check' && !feedback.running && !feedback.error
+    ? feedback.files.filter((r) => r.can_update && check.includes(r.file)).map((r) => r.file) : [];
+  const folder = files.filter((f) => inFolder(f) || f.state === 'error');
+  const views = {
+    folder: loaded ? folder : files,
+    missing: files.filter((f) => f.state === 'missing'),
+    untracked: files.filter((f) => f.state === 'untracked'),
+  };
+  const tabs: [View, string][] = loaded
+    ? [['folder', 'In folder'], ['missing', 'Not in folder'], ['untracked', 'Not tracked']]
+    : [['folder', 'On the server']];
+  const flagged = folder.filter((f) => f.error || f.state === 'error' || needsTool(f) || needsLink(f)
+    || results.get(f.name)?.state === 'failed' || updates.includes(f.name));
+  const visible = attention ? flagged : views[tab];
+  // Load reports paths before they exist in Source. Keep them readable until the refreshed rows arrive.
+  const known = new Set(files.map((f) => f.name));
+  const pending = feedback?.files.filter((r) => !known.has(r.file) && (!attention || r.state === 'failed')) ?? [];
+  const order = [...new Set([...phases, ...visible.map((f) => f.phase).filter((p): p is string => !!p).sort()])];
+  const groups = [...order, null].map((phase) => ({ phase, files: visible.filter((f) => (f.phase ?? null) === phase) })).filter((g) => g.files.length);
   const selectable = files.filter(eligible).map((f) => f.name);
   const selected = picked.filter((name) => selectable.includes(name));
+  const hidden = selected.filter((name) => !visible.some((f) => f.name === name)).length;
   const targets = files.filter((f) => eligible(f) && (!selected.length || selected.includes(f.name)));
   const chosen = targets.filter(usable).map((f) => f.name);
-  const missing = targets.filter((f) => !f.has_tool_data).map((f) => f.name);
-  const check = files.filter(checkable).map((f) => f.name);
+  const missing = targets.filter(needsTool).map((f) => f.name);
   const lastUpload = files.filter((f) => f.uploaded_at).sort((a, b) => (b.uploaded_at ?? '').localeCompare(a.uploaded_at ?? ''))[0];
   const fail = (e: unknown) => toast(errorMessage(e), true);
   const busy = !!run?.running || start.isPending || setFolder.isPending || upload.isPending || (write && current.isPending)
@@ -172,6 +217,12 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
     if (run.kind !== 'check') void qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey });
   }, [run, current.isFetching, current.isError, epic, resultKey, qc, toast]);
 
+  const send = (target: string | string[]) => void upload.mutateAsync(typeof target === 'string' ? [target] : target).then(() => {
+    if (Array.isArray(target)) setPicked([]);
+    toast('Results uploaded', 'success');
+  }, fail);
+  const startClear = () => { setClearing(true); setPreview(null); };
+  const columns = write ? 6 : 3;
   const panel = preview && !run?.running && (
     <PreviewPanel epic={epic} preview={preview} close={() => setPreview(null)} blocked={busy}
       applied={() => { setPreview(null); void refresh(); }} />
@@ -180,121 +231,116 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
     <>
       <SourceCard view={view} write={write} busy={busy} load={load} toggleScope={() => void toggleScope().catch(fail)} />
       {write && current.isError && <QueryError error={current.error} />}
-      {run && (run.running || (run.kind === 'load' ? view.loaded_at && run.failed > 0 : run.run_id === resultId)) && (
-        <FileProgress run={run} busy={busy} dismiss={dismissResult} checkable={check} update={(names) => tool('update', names)} />
-      )}
-      <section className="card" aria-label="Test case files" style={{ minWidth: 0 }}>
-        <div className="tc-bar">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+      <section className="card tc-tool" aria-label="Test case files">
+        <div className="tc-tool-head">
+          <div className="tc-tool-line">
             <span className="title">Files</span>
-            <span className="eyebrow">
-              {files.length} file{files.length === 1 ? '' : 's'}
-              {lastUpload ? ` · last upload by ${lastUpload.uploaded_by ?? 'someone'}, ${relTime(lastUpload.uploaded_at)}` : ' · nothing uploaded yet'}
-            </span>
+            <span className="spacer" />
+            <span className="eyebrow">{lastUpload
+              ? `Last upload by ${lastUpload.uploaded_by ?? 'someone'}, ${relTime(lastUpload.uploaded_at)}` : 'Nothing uploaded yet'}</span>
           </div>
-          <span className="spacer" />
-          {write && (
-            <>
-              <Button appearance="secondary" size="sm" iconBefore="file-check" disabled={busy || !missing.length}
-                onClick={() => tool('create', missing)}>
-                Create TOOL_DATA{missing.length > 0 && <> in {selected.length ? `${missing.length} selected` : `all ${missing.length} missing`} {missing.length === 1 ? 'file' : 'files'}</>}
-              </Button>
-              <Button appearance="subtle" size="sm" iconBefore="scan-search" disabled={busy || !check.length}
-                onClick={() => tool('check', check)}>
-                Check TOOL_DATA in all
-              </Button>
-              <Button appearance="secondary" size="sm" iconBefore="eraser" disabled={busy || !chosen.length} aria-expanded={clearing}
-                onClick={() => { setClearing((c) => !c); setPreview(null); }}>
-                Clear results…
-              </Button>
-              <Button size="sm" iconBefore="upload-cloud" disabled={busy || !chosen.length}
-                onClick={() => upload.mutateAsync(selected.length ? chosen : []).then(() => { setPicked([]); toast('Results uploaded', 'success'); }, fail)}>
-                {selected.length ? `Upload ${chosen.length} file${chosen.length === 1 ? '' : 's'}` : 'Upload all results'}
-              </Button>
-            </>
+          <div className="tc-tool-line">
+            <Seg label="Files shown" items={tabs.map(([key, label]) => [key, label, views[key].length])}
+              value={tab} onPick={(key) => show(key)} />
+            {loaded && tab === 'folder' && (
+              <button type="button" className="tc-filter" aria-pressed={attention} onClick={() => show('folder', !attention)}>
+                <Icon name="triangle-alert" size={14} /> Needs attention · {flagged.length}
+              </button>
+            )}
+          </div>
+          {selected.length > 0 && (
+            <div className="tc-tool-line">
+              <b>{selected.length} selected{hidden > 0 && ` · ${hidden} hidden`}</b>
+              <Button appearance="link" size="sm" onClick={() => setPicked([])}>Clear selection</Button>
+            </div>
           )}
+          <div className="tc-tool-line">
+            <span>{loaded ? nextSteps(folder, results, updates) : 'Load the folder to read the workbooks.'}</span>
+            <span className="spacer" />
+            {write && (
+              <div className="tc-tool-line">
+                <Button appearance={missing.length ? 'primary' : 'secondary'} size="sm" iconBefore="file-check"
+                  disabled={busy || !missing.length} onClick={() => tool('create', missing)}>
+                  Create TOOL_DATA{missing.length > 0 && ` in ${fileCount(missing.length)}`}
+                </Button>
+                <Button appearance="subtle" size="sm" iconBefore="scan-search" disabled={busy || !check.length}
+                  onClick={() => tool('check', check)}>
+                  Check TOOL_DATA{loaded && ` in all ${check.length}`}
+                </Button>
+                <Button appearance={!missing.length && chosen.length ? 'primary' : 'secondary'} size="sm" iconBefore="upload-cloud"
+                  disabled={busy || !chosen.length} onClick={() => send(selected.length ? chosen : [])}>
+                  {selected.length ? `Upload ${fileCount(chosen.length)}` : loaded ? 'Upload all results' : 'Upload results'}
+                </Button>
+                {loaded && (busy || !chosen.length
+                  ? <Button appearance="subtle" size="sm" iconBefore="ellipsis" aria-label="More actions" disabled>More</Button>
+                  : <Menu label="More actions" button={<><Icon name="ellipsis" size={16} />More</>}>
+                    {(close) => <MenuItem onSelect={() => { close(); startClear(); }}><Icon name="eraser" size={14} />Clear results…</MenuItem>}
+                  </Menu>)}
+              </div>
+            )}
+          </div>
         </div>
+        {feedback && (
+          <FileProgress run={feedback} inFolder={tab === 'folder'} busy={busy} updates={updates.length} update={() => tool('update', updates)}
+            viewFailures={() => show('folder', true)}
+            dismiss={() => feedback.kind === 'load' ? setDismissedLoad(feedback.run_id) : dismissResult()} />
+        )}
         {clearing && chosen.length > 0 && !busy && (
           <ClearPanel epic={epic} statuses={statuses} files={chosen} close={() => setClearing(false)}
             onPreview={(p) => { setClearing(false); setPreview(p); }} />
         )}
         {panel}
-        <div style={{ overflowX: 'auto' }}>
+        <div className="tc-tool-scroll">
           <table className="tc-table">
             <thead>
               <tr>
                 {write && (
                   <th style={{ width: 36 }}>
-                    <input type="checkbox" aria-label="Select every file" disabled={!selectable.length}
+                    <input type="checkbox" aria-label="Select every file" disabled={tab !== 'folder' || !selectable.length}
                       checked={selectable.length > 0 && selected.length === selectable.length}
                       onChange={(e) => setPicked(e.target.checked ? selectable : [])} />
                   </th>
                 )}
-                <th>File</th><th style={{ width: '30%' }}>Function</th><th className="num">Cases</th><th>TOOL_DATA</th><th>State</th>
-                {write && <th style={{ width: 44 }}><span className="sr-only">Actions</span></th>}
+                <th>File and function</th><th className="num" style={{ width: 80 }}>Cases</th><th style={{ width: 232 }}>Status</th>
+                {write && <><th style={{ width: 152 }}>Next</th><th style={{ width: 44 }}><span className="sr-only">Actions</span></th></>}
               </tr>
             </thead>
             <tbody>
+              {tab === 'folder' && pending.map((r) => (
+                <tr key={r.file}>
+                  <td colSpan={columns}>
+                    <span className="heading">{r.file}</span> · <span>{progressLabels[r.state]}</span>
+                    <FileIssues result={r} />
+                  </td>
+                </tr>
+              ))}
               {groups.map((g) => (
                 <Fragment key={g.phase ?? ''}>
                   <tr className="tc-phase">
-                    <td colSpan={write ? 7 : 5}>
-                      {g.phase ?? 'No phase'}{' '}
-                      <span className="eyebrow" style={{ fontWeight: 400, marginLeft: 4 }}>
-                        · {g.files.length} file{g.files.length === 1 ? '' : 's'}{g.phase == null ? ' · not linked to the function of an Execute Task' : ''}
-                      </span>
+                    <td colSpan={columns}>
+                      <b>{g.phase ?? 'No phase'}</b> · {fileCount(g.files.length)}
+                      {g.phase == null && ' · not linked to the function of an Execute Task'}
                     </td>
                   </tr>
-              {g.files.map((f) => (
-                  <tr key={f.name}>
-                    {write && (
-                      <td>
-                        <input type="checkbox" aria-label={`Select ${f.name}`} disabled={!eligible(f)} checked={selected.includes(f.name)}
-                          onChange={(e) => setPicked((p) => (e.target.checked ? [...p, f.name] : p.filter((n) => n !== f.name)))} />
-                      </td>
-                    )}
-                    <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                        <span className={f.state === 'untracked' ? 'muted' : 'heading'} style={{ overflowWrap: 'anywhere', fontWeight: 600 }}>{f.name}</span>
-                        {f.error && <span style={{ fontSize: 12, color: 'var(--hl-red-fg)' }}>{f.error}</span>}
-                        {f.uploaded_at && <span className="eyebrow">Uploaded by {f.uploaded_by ?? 'someone'}, {relTime(f.uploaded_at)}</span>}
-                      </div>
-                    </td>
-                    <td style={{ maxWidth: 0 }}>
-                      {f.state !== 'untracked' && <FunctionPicker file={f} functions={functions} editable={write} busy={link.isPending}
-                        onPick={(task, fn) => { if (f.id != null) link.mutateAsync({ id: f.id, task, fn }).catch(fail); }} />}
-                      {write && !f.task && f.suggestion && (
-                        <Suggestion file={f} suggestion={f.suggestion} busy={link.isPending}
-                          onLink={(s) => { if (f.id != null) link.mutateAsync({ id: f.id, task: s.task, fn: s.function }).catch(fail); }} />
-                      )}
-                    </td>
-                    <td className="num mono">{f.state === 'untracked' ? <span className="muted">—</span> : f.cases}</td>
-                    <td>
-                      {f.state === 'untracked' ? null : f.has_tool_data || f.blocks > 0
-                        ? <span>{f.blocks} block{f.blocks === 1 ? '' : 's'}</span>
-                        : <span className="tc-chip" style={{ background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)' }}><Icon name="triangle-alert" size={12} />Missing</span>}
-                    </td>
-                    <td><StateChip f={f} /></td>
-                    {write && (
-                      <td>
-                        <RowMenu f={f} busy={busy}
-                          tool={() => tool(f.has_tool_data ? 'check' : 'create', [f.name])}
-                          clear={() => { setPicked([f.name]); setPreview(null); setClearing(true); }}
-                          track={() => void track.mutateAsync(f.name).then(() => toast(`Tracking ${f.name} again`, 'success'), fail)}
-                          remove={() => setRemoving(f)} />
-                      </td>
-                    )}
-                  </tr>
-              ))}
+                  {g.files.map((f) => (
+                    <Workbook key={f.name} file={f} functions={functions} write={write} busy={busy} linking={link.isPending}
+                      run={feedback} result={results.get(f.name)} canUpdate={updates.includes(f.name)}
+                      selected={selected.includes(f.name)} select={(on) => setPicked((p) => on ? [...p, f.name] : p.filter((n) => n !== f.name))}
+                      onLink={(task, fn) => { if (f.id != null) void link.mutateAsync({ id: f.id, task, fn }).catch(fail); }}
+                      process={(operation) => tool(operation, [f.name])} upload={() => send(f.name)}
+                      clear={() => { setPicked([f.name]); startClear(); }} remove={() => setRemoving(f)}
+                      track={() => void track.mutateAsync(f.name).then(() => toast(`Tracking ${f.name} again`, 'success'), fail)} />
+                  ))}
                 </Fragment>
               ))}
             </tbody>
           </table>
-          {!files.length && (
+          {!visible.length && !(tab === 'folder' && pending.length) && (
             <div className="empty-row">
-              {!view.path ? 'Pick the folder of this anken’s test case files, then Load.'
-                : !view.loaded_at ? 'Load the folder to read its test case files.'
-                  : 'No .xlsx file in the folder yet. Load it again after adding test case files.'}
+              {tab !== 'folder' || attention ? 'No file here.'
+                : !view.path ? 'Pick the folder of this anken’s test case files, then Load.'
+                  : !loaded ? 'Load the folder to read its test case files.'
+                    : 'No .xlsx file in the folder yet. Load it again after adding test case files.'}
             </div>
           )}
         </div>
@@ -324,7 +370,7 @@ function SourceCard({ view, write, busy, load, toggleScope }: {
     </Button>
   );
   return (
-    <section className="card" aria-label="Source" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+    <section className="card" aria-label="Source" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 8 }}>
       {write ? (
         <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
           <TextField label="Test case folder" mono value={path} onChange={setPath} placeholder="/path/to/the/folder" style={{ flex: 1, minWidth: 260 }}
@@ -333,7 +379,7 @@ function SourceCard({ view, write, busy, load, toggleScope }: {
             onClick={() => browse.mutateAsync(path || null).then((r) => { if (r.path) setPath(r.path); }, (e: unknown) => toast(errorMessage(e), true))}>
             Browse
           </Button>
-          <Button iconBefore="refresh-cw" disabled={busy || !path.trim()} onClick={() => void run()}>Load</Button>
+          <Button appearance={view.loaded_at ? 'secondary' : 'primary'} iconBefore="refresh-cw" disabled={busy || !path.trim()} onClick={() => void run()}>Load</Button>
           {scopeSwitch}
         </div>
       ) : (
@@ -346,18 +392,99 @@ function SourceCard({ view, write, busy, load, toggleScope }: {
         </div>
       )}
       <span className="eyebrow">
-        {view.loaded_at ? `Loaded ${relTime(view.loaded_at)}: results are on this page only until they are uploaded` : 'Not loaded since Team Tracker started'}
+        {view.loaded_at ? `Loaded ${relTime(view.loaded_at)} · results stay on this page until they are uploaded` : 'Not loaded since Team Tracker started · Load reads the workbooks. Upload saves their results on the server.'}
       </span>
     </section>
   );
 }
 
-function StateChip({ f }: { f: FileRow }) {
-  const s = STATES[f.state] ?? STATES.uploaded;
+const progressLabels = { waiting: 'Waiting', working: 'Working', done: 'Done', failed: 'Failed' };
+const failures = { load: 'Cannot read file', check: 'Check failed', create: 'Create failed', update: 'Update failed' };
+
+function fileStatus(f: FileRow, run: Run | null, result: Result | undefined, canUpdate: boolean) {
+  const chip = (label: string, tone: string, icon: IconName, sub: string) => ({ label, tone, icon, sub });
+  const blocks = `TOOL_DATA · ${f.blocks} ${f.blocks === 1 ? 'block' : 'blocks'}`;
+  const sub = f.has_tool_data ? blocks : 'No TOOL_DATA';
+  if (run?.running && result && (result.state === 'waiting' || result.state === 'working')) {
+    return chip(progressLabels[result.state], 'ready', result.state === 'waiting' ? 'clock' : 'refresh-cw', '');
+  }
+  if (f.state === 'missing') return chip('Not in folder', 'muted', 'folder-open', 'Last upload kept on the server');
+  if (f.state === 'untracked') return chip('Not tracked', 'muted', 'eye-off', 'Left out of Create, Check, Upload and Clear');
+  if (f.state === 'uploaded') return chip('On the server', 'muted', 'upload-cloud', blocks);
+  if (canUpdate) return chip('TOOL_DATA differs', 'attention', 'triangle-alert', blocks);
+  if (run && result?.state === 'failed' && run.kind !== 'load') {
+    return chip(failures[run.kind], 'failed', 'triangle-alert', f.state === 'new' ? `New · ${sub}` : sub);
+  }
+  if (f.error || f.state === 'error' || result?.state === 'failed') {
+    return chip('Cannot read file', 'failed', 'triangle-alert', checkable(f) ? 'Run Check TOOL_DATA' : 'Fix the workbook and Load again');
+  }
+  if (needsTool(f)) return chip('Needs TOOL_DATA', 'attention', 'triangle-alert', f.id == null ? 'New · Not uploaded' : 'No TOOL_DATA');
+  if (f.state === 'new') return chip('Ready to upload', 'ready', 'upload', `New · ${blocks}`);
+  if (f.state === 'changed') return chip(`Changed ${f.changed}`, 'ready', 'upload',
+    `${blocks} · ${f.changed} ${f.changed === 1 ? 'result differs' : 'results differ'} from the upload`);
+  return chip('Up to date', 'ok', 'circle-check', blocks);
+}
+
+function Workbook({ file: f, functions, write, busy, linking, run, result, canUpdate, selected, select, onLink, process, upload, clear, track, remove }: {
+  file: FileRow; functions: Schemas['FunctionOption'][]; write: boolean; busy: boolean; linking: boolean;
+  run: Run | null; result?: Result; canUpdate: boolean; selected: boolean; select: (on: boolean) => void;
+  onLink: (task: string | null, fn: string | null) => void; process: (operation: Schemas['ToolDataIn']['operation']) => void;
+  upload: () => void; clear: () => void; track: () => void; remove: () => void;
+}) {
+  const [picker, setPicker] = useState<'idle' | 'editing' | 'closed'>('idle');
+  const editing = picker === 'editing';
+  const status = fileStatus(f, run, result, canUpdate);
+  const linked = f.task && f.function ? functionLabel(f.task, f.function) : null;
+  const tool = () => process(f.has_tool_data ? 'check' : 'create');
+  const retry = run?.kind === 'create' && result?.state === 'failed';
+  const action = (label: string, click: () => void) =>
+    <Button appearance="subtle" size="sm" disabled={busy} onClick={click}>{label}</Button>;
+  const linkNext = needsLink(f) && f.state === 'same' && !canUpdate && !needsTool(f) && result?.state !== 'failed';
+  const edit = () => setPicker('editing');
+  const next = () => {
+    if (f.state === 'untracked') return action('Track again', track);
+    if (canUpdate) return action('Update', () => process('update'));
+    if (needsTool(f)) return action(retry ? 'Retry' : 'Create', tool);
+    if (checkable(f) && (result?.state === 'failed' || f.state === 'error')) return action('Check', tool);
+    if (usable(f) && f.state !== 'same') return action('Upload', upload);
+    if (linkNext) return editing ? null : <Button autoFocus={picker === 'closed'} appearance="secondary" size="sm" iconBefore="link" disabled={linking} onClick={edit}>Link function</Button>;
+    return checkable(f) ? action('Check', tool) : null;
+  };
   return (
-    <span className="tc-chip" style={{ background: s.bg, color: s.fg }} title={f.error ?? undefined}>
-      {s.icon && <Icon name={s.icon} size={12} />}{s.label(f)}
-    </span>
+    <tr>
+      {write && <td>
+        <input type="checkbox" aria-label={`Select ${f.name}`} disabled={!eligible(f)} checked={selected}
+          onChange={(e) => select(e.target.checked)} />
+      </td>}
+      <td className="tc-file">
+        <div className={f.state === 'untracked' ? 'muted' : 'heading'}>{f.name}</div>
+        {f.id != null && f.state !== 'untracked' && (
+          editing && write ? <FunctionPicker file={f} functions={functions} busy={linking} onPick={onLink} close={() => setPicker('closed')} />
+            : <div className="tc-tool-line">
+              {linked ?? <span className="tc-unlinked"><Icon name="link" size={14} /> Function not linked</span>}
+              {write && !linkNext && <IconButton autoFocus={picker === 'closed'} size="sm" icon="pencil" label={`Edit the function of ${f.name}`} disabled={linking} onClick={edit} />}
+              {write && !f.task && f.suggestion && <Suggestion file={f} suggestion={f.suggestion} busy={linking}
+                onLink={(s) => onLink(s.task, s.function)} />}
+            </div>
+        )}
+        {f.uploaded_at && <div className="eyebrow">Uploaded by {f.uploaded_by ?? 'someone'}, {relTime(f.uploaded_at)}</div>}
+        <FileIssues key={run?.run_id} result={result} error={f.error} />
+      </td>
+      <td className="num mono">{f.state === 'untracked' || f.state === 'error' || needsTool(f) ? <span className="muted">–</span> : f.cases}</td>
+      <td>
+        <div className="tc-file-status">
+          <span className="tc-chip" data-tone={status.tone}><Icon name={status.icon} size={12} />{status.label}</span>
+          {status.sub && <span className="eyebrow">{status.sub}</span>}
+          {result?.state === 'done' && <span className="eyebrow">
+            {run?.kind === 'load' ? 'Done' : 'Success'}{result.already_up_to_date && ' · Already up to date'}
+          </span>}
+        </div>
+      </td>
+      {write && <>
+        <td>{next()}</td>
+        <td><RowMenu f={f} busy={busy} tool={tool} clear={clear} track={track} remove={remove} /></td>
+      </>}
+    </tr>
   );
 }
 
@@ -505,7 +632,7 @@ function Suggestion({ file, suggestion, busy, onLink }: {
 }) {
   const label = functionLabel(suggestion.task, suggestion.function);
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 4, minWidth: 0 }}>
+    <div className="tc-tool-line">
       <span className="eyebrow" style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>Suggested: {label}</span>
       <Button appearance="subtle" size="sm" iconBefore="link" aria-label={`Link ${file.name} to ${label}`} disabled={file.id == null || busy}
         title={file.id == null ? 'Upload the file first' : undefined} onClick={() => onLink(suggestion)}>

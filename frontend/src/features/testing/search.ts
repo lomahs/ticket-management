@@ -24,3 +24,8 @@ export const testDetailSearch = z.object({
 export const testConfigSearch = z.object({
   tab: z.enum(['result_status', 'scope_groups', 'device_groups', 'sheet_labels']).optional().catch(undefined),
 });
+
+export const testToolSearch = z.object({
+  view: z.enum(['folder', 'missing', 'untracked']).optional().catch(undefined),
+  attention: z.boolean().optional().catch(undefined),
+});
