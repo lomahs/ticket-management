@@ -47,6 +47,7 @@ final class LayoutDetection {
                     break;
                 }
             }
+            if (manageScope && noCol >= 0 && scopeCol < 0) scopeCol = scopeBelow(rows, h, noCol, labels);
             if (noCol < 0 || (manageScope && scopeCol < 0)) continue;
             int width = Math.max(row.size(), h + 1 < rows.size() ? rows.get(h + 1).size() : 0);
             // A revision history can have a No. column too. Check both header rows before requiring a device.
@@ -87,6 +88,20 @@ final class LayoutDetection {
             }
         }
         return new Layout(candidate, out, issues);
+    }
+
+    /**
+     * The Scope column on the row below a test number label merged over two rows: that row's test number cell is blank
+     * (only a merge's top-left cell holds its value) and a scope label is to its right; -1 when there is none.
+     */
+    private static int scopeBelow(List<List<String>> rows, int header, int noCol, SheetLabels labels) {
+        if (header + 1 >= rows.size()) return -1;
+        List<String> below = rows.get(header + 1);
+        if (noCol < below.size() && !below.get(noCol).isEmpty()) return -1;
+        for (int c = noCol + 1; c < below.size(); c++) {
+            if (!below.get(c).isEmpty() && labels.matchesHeader("scope_col", below.get(c))) return c;
+        }
+        return -1;
     }
 
     /** The device cells of the row above the header with the most of them, as {column, row}, left to right. */

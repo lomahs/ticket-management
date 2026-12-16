@@ -14,6 +14,7 @@ import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 
 /**
@@ -22,6 +23,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
  */
 public final class TestWorkbookFiles {
     private final Map<String, List<List<Object>>> sheets = new LinkedHashMap<>();
+    private final Map<String, List<String>> merges = new LinkedHashMap<>();
 
     public static TestWorkbookFiles workbook() {
         return new TestWorkbookFiles();
@@ -29,6 +31,12 @@ public final class TestWorkbookFiles {
 
     public TestWorkbookFiles sheet(String name, List<List<Object>> rows) {
         sheets.put(name, rows);
+        return this;
+    }
+
+    /** Merges cells of a sheet, e.g. {@code "A2:A3"}: as in Excel, only the top-left cell keeps its value. */
+    public TestWorkbookFiles merge(String sheet, String range) {
+        merges.computeIfAbsent(sheet, k -> new ArrayList<>()).add(range);
         return this;
     }
 
@@ -64,6 +72,9 @@ public final class TestWorkbookFiles {
                             cell.setCellValue(value.toString());
                         }
                     }
+                }
+                for (String range : merges.getOrDefault(name, List.of())) {
+                    sheet.addMergedRegion(CellRangeAddress.valueOf(range));
                 }
             });
             wb.write(out);

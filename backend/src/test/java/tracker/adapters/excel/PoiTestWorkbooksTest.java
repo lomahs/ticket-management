@@ -144,6 +144,25 @@ class PoiTestWorkbooksTest {
     }
 
     @Test
+    void aTestNumberMergedOverTwoRowsFindsTheScopeOnTheRowBelow() {
+        List<List<Object>> rows = List.of(
+                row(null, null, "iPhone", null, null, null, null, "iPad"),
+                row("No.", null, "結果", "確認日", "確認者", "チケット", "備考", "結果", "確認日", "確認者", "チケット", "備考"),
+                row(null, "担当者"),
+                row(1, "FPT", "OK"),
+                row(2, "JP"));
+        Path file = workbook().sheet("Login", rows).merge("Login", "A2:A3").write(dir, "TC_M.xlsx");
+
+        TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
+
+        assertThat(created.issues()).isEmpty();
+        assertThat(created.blocks()).containsExactly(
+                new SheetConfig("Login", "iPhone", 4, 5, "A", "B", "C", "D", "E", "F", "G"),
+                new SheetConfig("Login", "iPad", 4, 5, "A", "B", "H", "I", "J", "K", "L"));
+        assertThat(workbooks.read(file).cases()).hasSize(4);
+    }
+
+    @Test
     void detectsTheLayoutFromTheLabels() {
         Path file = workbook().sheet("Login", twoDeviceSheet(List.of(
                 row(1, "FPT", "OK"), row(2, "FPT"), row(3, "JP")))).write(dir, "TC_B.xlsx");
