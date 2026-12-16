@@ -23,7 +23,7 @@ function progress(file: string, state: Schemas['FileProgress']['state'] = 'done'
 }
 function issue(code: Schemas['ToolIssue']['code'], details: Partial<Schemas['ToolIssue']>): Schemas['ToolIssue'] {
   return { code, sheet: null, device: null, header_row: null, labels: null, scan_limit: null,
-    field: null, sheet_value: null, tool_value: null, keywords: null, message: null, ...details };
+    field: null, sheet_value: null, tool_value: null, keywords: null, message: null, cells: null, other_family: null, ...details };
 }
 function accepted(kind: Schemas['RunView']['kind'], files: Schemas['FileProgress'][] = []) {
   current = { run_id: crypto.randomUUID(), kind, running: false, files, total: files.length, completed: files.length,
@@ -126,6 +126,17 @@ describe('Testing › Tool', () => {
     expect(toolIssue(issue('NO_TEST_SHEET', { labels, scan_limit: 10 }))).toContain('Expected “No.” within the first 10 rows and at least one result column label on that row or the next');
     expect(toolIssue(issue('HEADER_NOT_FOUND', { sheet: 'A', labels: { ...labels, scope_col: ['Owner'] } })))
       .toContain('Expected “No.” with “Owner” to its right');
+  });
+
+  it('names the cells above the header and a fix when no device is found', () => {
+    const base = { sheet: 'Login', header_row: 3, keywords: ['iPhone', 'iPad'] };
+    expect(toolIssue(issue('DEVICE_MISSING', { ...base, cells: [{ ref: 'H2', text: 'Android' }], other_family: false })))
+      .toBe('Sheet Login · Header row 3 · No device found: H2 “Android” matches no word of Device families (“iPhone” or “iPad”). '
+        + 'Add a word of it to a family in Config › Device families, or add a family with no words to count every other device.');
+    expect(toolIssue(issue('DEVICE_MISSING', { ...base, cells: [{ ref: 'H2', text: 'Android' }], other_family: true })))
+      .toContain('H2 “Android” matches no word of Device families and is not over a full set of result columns. Put each device name right above its own');
+    expect(toolIssue(issue('DEVICE_MISSING', { ...base, cells: [], other_family: true })))
+      .toBe('Sheet Login · Header row 3 · No device name above the result columns. Write the device name, e.g. “iPhone”, in a row above the header, over its result columns.');
   });
 
   it('loads the folder and uploads the selected files', async () => {

@@ -10717,6 +10717,18 @@
           }
         }
       },
+      "SheetCell" : {
+        "type" : "object",
+        "properties" : {
+          "ref" : {
+            "type" : "string"
+          },
+          "text" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "ref", "text" ]
+      },
       "ShiftBody" : {
         "type" : "object",
         "properties" : {
@@ -11771,6 +11783,12 @@
       "ToolIssue" : {
         "type" : "object",
         "properties" : {
+          "cells" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "$ref" : "#/components/schemas/SheetCell"
+            }
+          },
           "code" : {
             "type" : "string",
             "enum" : [ "NO_TEST_SHEET", "HEADER_NOT_FOUND", "DEVICE_MISSING", "RESULT_COLUMNS_MISSING", "DUPLICATE_BLOCK", "INVALID_DETECTED_RANGE", "BLOCK_ADDED", "SHEET_REMOVED", "BLOCK_REMOVED", "FIELD_CHANGED", "TOOL_DATA_INVALID", "FILE_ERROR", "REREAD_FAILED", "TOOL_DATA_EXISTS", "TOOL_DATA_MISSING" ]
@@ -11803,6 +11821,9 @@
           "message" : {
             "type" : [ "string", "null" ]
           },
+          "other_family" : {
+            "type" : [ "boolean", "null" ]
+          },
           "scan_limit" : {
             "type" : [ "integer", "null" ],
             "format" : "int32"
@@ -11817,7 +11838,7 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "code", "device", "field", "header_row", "keywords", "labels", "message", "scan_limit", "sheet", "sheet_value", "tool_value" ]
+        "required" : [ "cells", "code", "device", "field", "header_row", "keywords", "labels", "message", "other_family", "scan_limit", "sheet", "sheet_value", "tool_value" ]
       },
       "TrackingIn" : {
         "type" : "object",

@@ -40,7 +40,7 @@ export function LabelsCard({ json, editable }: { json: string; editable: boolean
             <div className="tc-form-col">
               <span className="title" style={{ fontSize: 13 }}>Finding the header and the devices</span>
               {num('max_header_scan_rows', 'Rows searched for the header', 'How many rows from the top are searched for the header row')}
-              {num('device_row_window', 'Rows above the header with device names', 'How many rows above the header row may name a device')}
+              {num('device_row_window', 'Rows above the header with device names', 'How many rows above the header are searched first for device names; farther up, up to a table above, only a name with a word of Device families counts')}
               <span className="muted" style={{ fontSize: 12 }}>A device name is found by the words of Device families.</span>
             </div>
           </div>

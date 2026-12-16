@@ -55,7 +55,7 @@ final class LayoutDetection {
             candidate = true;
             List<int[]> devices = deviceRow(rows, h, Math.max(noCol, scopeCol) + 1, width, labels);
             if (devices.isEmpty()) {
-                issues.add(ToolIssue.deviceMissing(sheet, h + 1, labels));
+                issues.add(ToolIssue.deviceMissing(sheet, h + 1, labels, cellsAbove(rows, h, Math.max(noCol, scopeCol) + 1, labels)));
                 continue;
             }
             int start = firstDataRow(rows, h, noCol, labels);
@@ -107,7 +107,8 @@ final class LayoutDetection {
     /**
      * The device cells of the row above the header with the most of them, as {column, row}, left to right. A cell is a device
      * when a device family's word is in it, or, when a family takes every other device, when it stands right of the test
-     * number (and Scope) columns over a full set of result columns: from it to the next filled cell of its row.
+     * number (and Scope) columns over a full set of result columns: from it to the next filled cell of its row. With none in
+     * the window, the nearest row farther up with a device family's word counts, up to the header of a table above.
      */
     private static List<int[]> deviceRow(List<List<String>> rows, int header, int first, int width, SheetLabels labels) {
         int floor = Math.max(header - labels.deviceRowWindow(), 0);
@@ -125,7 +126,33 @@ final class LayoutDetection {
             }
             if (found.size() > best.size()) best = found;
         }
+        for (int r = floor - 1; best.isEmpty() && r >= 0 && !isHeader(rows.get(r), labels); r--) {
+            List<int[]> found = new ArrayList<>();
+            List<String> row = rows.get(r);
+            for (int c = 0; c < row.size(); c++) {
+                if (!row.get(c).isEmpty() && labels.isDevice(row.get(c))) found.add(new int[] {c, r});
+            }
+            best = found;
+        }
         return best;
+    }
+
+    /** A row with the test number label: the header of a table above, where a search upwards stops. */
+    private static boolean isHeader(List<String> row, SheetLabels labels) {
+        return row.stream().anyMatch(v -> !v.isEmpty() && labels.matchesHeader("test_no_col", v));
+    }
+
+    /** For a missing device: the filled cells right of {@code first} on the nearest such row above the header, at most 5. */
+    private static List<ToolIssue.SheetCell> cellsAbove(List<List<String>> rows, int header, int first, SheetLabels labels) {
+        for (int r = header - 1; r >= 0 && !isHeader(rows.get(r), labels); r--) {
+            List<ToolIssue.SheetCell> cells = new ArrayList<>();
+            List<String> row = rows.get(r);
+            for (int c = first; c < row.size() && cells.size() < 5; c++) {
+                if (!row.get(c).isEmpty()) cells.add(new ToolIssue.SheetCell(ExcelCells.letter(c) + (r + 1), row.get(c)));
+            }
+            if (!cells.isEmpty()) return cells;
+        }
+        return List.of();
     }
 
     /** The column of the next filled cell right of {@code c}, or {@code width}. */

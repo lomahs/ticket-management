@@ -173,6 +173,54 @@ class PoiTestWorkbooksTest {
 
         assertThat(created.blocks()).isEmpty();
         assertThat(created.issues()).extracting(ToolIssue::code).containsExactly(Code.DEVICE_MISSING);
+        ToolIssue missing = created.issues().getFirst();
+        assertThat(missing.cells()).containsExactly(new ToolIssue.SheetCell("C1", "Android"));
+        assertThat(missing.otherFamily()).isFalse();
+        assertThat(missing.keywords()).containsExactly("iPhone", "iPad");
+    }
+
+    @Test
+    void aMissingDeviceWithNothingAboveTheResultColumnsNamesNoCell() {
+        List<List<Object>> rows = List.of(
+                row("Login test"),
+                row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考"),
+                row(1, "FPT", "OK"));
+        Path file = workbook().sheet("Login", rows).write(dir, "TC_N.xlsx");
+
+        ToolIssue missing = workbooks.toolData(file, config.labels(), Operation.CREATE).issues().getFirst();
+
+        assertThat(missing.code()).isEqualTo(Code.DEVICE_MISSING);
+        assertThat(missing.cells()).isEmpty();
+        assertThat(missing.otherFamily()).isTrue();
+    }
+
+    @Test
+    void aDeviceNameFartherAboveThanTheWindowIsStillFoundByItsWord() {
+        List<List<Object>> rows = new ArrayList<>();
+        rows.add(row("Login", null, "iPhone", null, null, null, null, "iPad"));
+        for (int i = 0; i < 8; i++) rows.add(row("note " + i));
+        rows.add(row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考", "結果", "確認日", "確認者", "チケット", "備考"));
+        rows.add(row(1, "FPT", "OK"));
+        Path file = workbook().sheet("Login", rows).write(dir, "TC_F.xlsx");
+
+        TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
+
+        assertThat(created.issues()).isEmpty();
+        assertThat(created.blocks()).extracting(SheetConfig::device).containsExactly("iPhone", "iPad");
+        assertThat(created.blocks()).extracting(SheetConfig::startRow).containsOnly(11);
+    }
+
+    @Test
+    void theSearchFartherUpStopsAtTheTableAbove() {
+        List<List<Object>> rows = new ArrayList<>(twoDeviceSheet(List.of(row(1, "FPT", "OK"))));
+        for (int i = 0; i < 8; i++) rows.add(row("gap " + i));
+        rows.add(row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考"));
+        rows.add(row(1, "FPT", "OK"));
+        Path file = workbook().sheet("Login", rows).write(dir, "TC_G.xlsx");
+
+        TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
+
+        assertThat(created.issues()).extracting(ToolIssue::code).contains(Code.DEVICE_MISSING);
     }
 
     @Test
@@ -283,7 +331,7 @@ class PoiTestWorkbooksTest {
         book.sheet("Broken", List.of(row("No.", "担当者"))).write(dir, "changed.xlsx");
         before = Files.readAllBytes(file);
         var invalid = workbooks.toolData(file, config.labels(), Operation.UPDATE);
-        assertThat(invalid.issues()).containsExactly(ToolIssue.deviceMissing("Broken", 1, config.labels()));
+        assertThat(invalid.issues()).containsExactly(ToolIssue.deviceMissing("Broken", 1, config.labels(), List.of()));
         assertThat(Files.readAllBytes(file)).isEqualTo(before);
 
         book.sheet("Broken", List.of(row("History"))).write(dir, "changed.xlsx");
@@ -341,8 +389,10 @@ class PoiTestWorkbooksTest {
         assertThat(layout.blocks()).singleElement().satisfies(b -> assertThat(b.noteCol()).isEqualTo("G"));
         grid.set(93, List.of());
         grid.set(92, List.of("", "", "iPhone"));
+        assertThat(LayoutDetection.detect("Login", grid, labels, true).blocks()).extracting(SheetConfig::device).containsExactly("iPhone");
+        grid.set(92, List.of("", "", "Pixel"));
         assertThat(LayoutDetection.detect("Login", grid, labels, true).issues())
-                .containsExactly(ToolIssue.deviceMissing("Login", 100, labels));
+                .containsExactly(ToolIssue.deviceMissing("Login", 100, labels, List.of(new ToolIssue.SheetCell("C93", "Pixel"))));
         grid.addFirst(List.of());
         assertThat(LayoutDetection.detect("Login", grid, labels, true).candidate()).isFalse();
     }

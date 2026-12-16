@@ -22,9 +22,19 @@ export function toolIssue(issue: Schemas['ToolIssue']): string {
         : `${expected} within the first ${limit} rows and at least one result column label on that row or the next.`;
     }
     case 'DEVICE_MISSING': {
-      const first = Math.max(1, row - limit);
-      const where = row === 1 ? 'above the header' : first === row - 1 ? `in row ${first}` : `in rows ${first}–${row - 1}`;
-      return `Sheet ${sheet} · Header row ${row} · No device found ${where}. Expected a name containing ${words(issue.keywords ?? [])}.`;
+      const at = `Sheet ${sheet} · Header row ${row}`;
+      const cells = (issue.cells ?? []).map((c) => `${c.ref} “${c.text}”`).join(', ');
+      const many = (issue.cells ?? []).length > 1;
+      if (!cells) {
+        const example = issue.keywords?.[0] ? `, e.g. “${issue.keywords[0]}”,` : '';
+        return `${at} · No device name above the result columns. Write the device name${example} in a row above the header, over its result columns.`;
+      }
+      const match = `${cells} ${many ? 'match' : 'matches'} no word of Device families`;
+      return issue.other_family
+        ? `${at} · No device found: ${match} and ${many ? 'are' : 'is'} not over a full set of result columns. `
+          + 'Put each device name right above its own Result, Test date, PIC, Ticket ID and Note columns, or add a word of it to a family in Config › Device families.'
+        : `${at} · No device found: ${match} (${words(issue.keywords ?? [])}). `
+          + 'Add a word of it to a family in Config › Device families, or add a family with no words to count every other device.';
     }
     case 'RESULT_COLUMNS_MISSING': {
       const missing = Object.entries(labels ?? {}).map(([key, values]) => `${fields[key]} (${words(values)})`);

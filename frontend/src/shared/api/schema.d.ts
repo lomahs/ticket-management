@@ -4067,6 +4067,10 @@ export interface components {
             /** Format: double */
             bal?: number;
         };
+        SheetCell: {
+            ref: string;
+            text: string;
+        };
         ShiftBody: {
             /** Format: int32 */
             days?: number;
@@ -4411,6 +4415,7 @@ export interface components {
             operation: "create" | "check" | "update";
         };
         ToolIssue: {
+            cells: components["schemas"]["SheetCell"][] | null;
             /** @enum {string} */
             code: "NO_TEST_SHEET" | "HEADER_NOT_FOUND" | "DEVICE_MISSING" | "RESULT_COLUMNS_MISSING" | "DUPLICATE_BLOCK" | "INVALID_DETECTED_RANGE" | "BLOCK_ADDED" | "SHEET_REMOVED" | "BLOCK_REMOVED" | "FIELD_CHANGED" | "TOOL_DATA_INVALID" | "FILE_ERROR" | "REREAD_FAILED" | "TOOL_DATA_EXISTS" | "TOOL_DATA_MISSING";
             device: string | null;
@@ -4422,6 +4427,7 @@ export interface components {
                 [key: string]: string[];
             } | null;
             message: string | null;
+            other_family: boolean | null;
             /** Format: int32 */
             scan_limit: number | null;
             sheet: string | null;
