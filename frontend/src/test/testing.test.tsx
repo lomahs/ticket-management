@@ -376,6 +376,94 @@ describe('Testing › Tool', () => {
       .toEqual(['ITA', 'ITB', 'No ']));
   });
 
+  it('deletes a linked workbook from tracking and tracks it again without restoring the upload', async () => {
+    const name = 'TC_Sample_02.xlsx';
+    const requests: unknown[] = [];
+    let view = source;
+    const change = (state: string) => async ({ request }: { request: Request }) => {
+      requests.push([new URL(request.url).pathname, await request.json()]);
+      view = { ...source, files: source.files.map((f) => f.name === name
+        ? { ...source.files[0], name, state, has_tool_data: state === 'new', blocks: 0, cases: 0 } : f) };
+      return HttpResponse.json(view);
+    };
+    server.use(
+      http.get(`${API}/PAY-1100/source`, () => HttpResponse.json(view)),
+      http.post(`${API}/PAY-1100/untrack`, change('untracked')),
+      http.post(`${API}/PAY-1100/track`, change('new')),
+    );
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    fireEvent.click(within(await row(name)).getByRole('checkbox'));
+    fireEvent.click(button(`Actions for ${name}`));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete…' }));
+    const dialog = await screen.findByRole('dialog', { name: `Delete ${name}` });
+    expect(dialog.textContent).toMatch(/uploaded results.*link to Login/);
+    expect(dialog.textContent).toContain('The workbook itself is not touched.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await screen.findByText('Not tracked');
+    await ready();
+    const excluded = within(await row(name));
+    expect((excluded.getByRole('checkbox') as HTMLInputElement).disabled).toBe(true);
+    expect(excluded.queryByRole('combobox')).toBeNull();
+    expect(excluded.queryByText('Missing')).toBeNull();
+    fireEvent.click(button(`Actions for ${name}`));
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Track again' }));
+    await waitFor(() => expect(screen.queryByText('Not tracked')).toBeNull());
+    const restored = within(await row(name));
+    expect(restored.getByText('New')).toBeTruthy();
+    expect((restored.getByRole('checkbox') as HTMLInputElement).checked).toBe(false);
+    expect(requests).toEqual([['/api/v1/testing/PAY-1100/untrack', { name }], ['/api/v1/testing/PAY-1100/track', { name }]]);
+  });
+
+  it('drops only the deleted file from a Clear preview and a finished Check', async () => {
+    const name = 'TC_Sample_01.xlsx';
+    const other = 'TC_Sample_02.xlsx';
+    const asked: unknown[] = [];
+    let view = source;
+    server.use(
+      http.get(`${API}/PAY-1100/source`, () => HttpResponse.json(view)),
+      http.post(`${API}/PAY-1100/untrack`, () => {
+        view = { ...source, files: source.files.map((f) => f.name === name
+          ? { ...f, state: 'untracked', has_tool_data: false, blocks: 0, cases: 0 } : f) };
+        return HttpResponse.json(view);
+      }),
+      http.post(`${API}/PAY-1100/runs/tool-data`, async ({ request }) => {
+        const body = await request.json() as Schemas['ToolDataIn'];
+        asked.push(body);
+        return body.operation === 'check'
+          ? accepted('check', [name, other].map((file) => progress(file, 'failed', { can_update: true })))
+          : accepted('update', [progress(other)]);
+      }),
+      http.post(`${API}/PAY-1100/clear`, async ({ request }) => {
+        const body = await request.json() as Schemas['ClearIn'];
+        asked.push(body);
+        return HttpResponse.json(body.files?.map((file) => ({ file, rows: 2, blocks: [], error: null })));
+      }),
+    );
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    fireEvent.click(button('Check TOOL_DATA in all'));
+    await screen.findByRole('button', { name: 'Update TOOL_DATA in 2 files' });
+    for (const file of [name, other]) fireEvent.click(within(await row(file)).getByRole('checkbox'));
+    fireEvent.click(button('Clear results…'));
+    fireEvent.click(button('Preview'));
+    const preview = await screen.findByRole('region', { name: 'Clear results' });
+    expect(within(preview).getByText(name)).toBeTruthy();
+    fireEvent.click(button(`Actions for ${name}`));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete…' }));
+    const dialog = screen.getByRole('dialog', { name: `Delete ${name}` });
+    expect(dialog.textContent).not.toMatch(/uploaded results|link/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await screen.findByText('Not tracked');
+    await waitFor(() => expect(within(preview).queryByText(name)).toBeNull());
+    expect(within(preview).getByText(other)).toBeTruthy();
+    fireEvent.click(within(preview).getByRole('button', { name: 'Apply' }));
+    await waitFor(() => expect(asked.at(-1)).toMatchObject({ files: [other], apply: true }));
+    fireEvent.click(button('Update TOOL_DATA in 1 file'));
+    await waitFor(() => expect(asked.at(-1)).toEqual({ files: [other], operation: 'update' }));
+  });
+
   it('marks a file not in the folder and removes it', async () => {
     renderApp('/testing/tool?anken=PAY-1100');
     const r = await row('Old.xlsx');
@@ -383,6 +471,7 @@ describe('Testing › Tool', () => {
     fireEvent.click(within(r).getByRole('button', { name: 'Actions for Old.xlsx' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
     const dialog = await screen.findByRole('dialog', { name: 'Remove Old.xlsx' });
+    expect(dialog.textContent).toContain('The workbook itself is not touched.');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(sent.at(-1)?.call).toBe('DELETE /PAY-1100/files/9'));
     // a file still in the folder offers no Remove

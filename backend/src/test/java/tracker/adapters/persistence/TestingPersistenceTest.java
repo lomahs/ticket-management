@@ -9,6 +9,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 import tracker.TrackerTest;
 import tracker.application.ports.TestingRepository;
@@ -21,6 +22,7 @@ class TestingPersistenceTest {
     static final String AT = "2026-10-07T09:00:00Z";
 
     @Autowired TestingRepository repo;
+    @Autowired JdbcClient jdbc;
 
     static TestCase tc(int row, String result) {
         return new TestCase("Login", "iPhone", row, Integer.toString(row), "FPT", result, row == 3 ? "2026-10-07" : null, "an", "", "");
@@ -57,6 +59,25 @@ class TestingPersistenceTest {
         assertThat(repo.files(EPIC)).extracting(TestFile::id).containsExactly(b);
         assertThat(repo.cases(EPIC)).containsOnlyKeys(b);
         assertThat(repo.files("PAY-2000")).isEmpty();
+    }
+
+    @Test
+    void untrackIsAtomicAndScopedToTheExactRelativeNameAndAnken() {
+        String name = "ITA/A.xlsx";
+        long id = repo.upload(EPIC, name, 1, List.of(tc(3, "OK")), "Minh", AT);
+        repo.link(id, "ITA Execute", "Login");
+        repo.upload(EPIC, "ITB/A.xlsx", 1, List.of(), "Minh", AT);
+        repo.upload("PAY-2000", name, 1, List.of(), "Minh", AT);
+        assertThatThrownBy(() -> repo.untrack(EPIC, name, null, AT)).isInstanceOf(DataAccessException.class);
+        assertThat(repo.cases(EPIC)).containsKey(id);
+        assertThat(repo.files(EPIC)).extracting(TestFile::functionName).contains("Login");
+
+        repo.untrack(EPIC, name, "Lan", AT);
+        assertThat(repo.untracked(EPIC)).containsExactly(name);
+        assertThat(repo.files(EPIC)).extracting(TestFile::name).containsExactly("ITB/A.xlsx");
+        assertThat(jdbc.sql("SELECT count(*) FROM test_case WHERE file_id = :id").param("id", id).query(Integer.class).single()).isZero();
+        assertThat(repo.files("PAY-2000")).extracting(TestFile::name).containsExactly(name);
+        assertThat(repo.untracked("PAY-2000")).isEmpty();
     }
 
     @Test

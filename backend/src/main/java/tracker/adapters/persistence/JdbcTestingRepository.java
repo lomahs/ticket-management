@@ -3,6 +3,7 @@ package tracker.adapters.persistence;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -27,9 +28,35 @@ class JdbcTestingRepository implements TestingRepository {
     }
 
     @Override
+    @Transactional
     public void saveFolder(String epic, String path) {
+        if (path.equals(folder(epic))) return;
+        jdbc.sql("DELETE FROM test_untracked WHERE epic_key = :epic").param("epic", epic).update();
         jdbc.sql("INSERT INTO test_folder (epic_key, path) VALUES (:epic, :path) ON CONFLICT (epic_key) DO UPDATE SET path = excluded.path")
                 .param("epic", epic).param("path", path).update();
+    }
+
+    @Override
+    public Set<String> untracked(String epic) {
+        return Set.copyOf(jdbc.sql("SELECT name FROM test_untracked WHERE epic_key = :epic")
+                .param("epic", epic).query(String.class).list());
+    }
+
+    @Override
+    @Transactional
+    public void untrack(String epic, String name, String by, String at) {
+        jdbc.sql("DELETE FROM test_file WHERE epic_key = :epic AND name = :name")
+                .param("epic", epic).param("name", name).update();
+        jdbc.sql("""
+                INSERT INTO test_untracked (epic_key, name, untracked_by, untracked_at) VALUES (:epic, :name, :by, :at)
+                ON CONFLICT (epic_key, name) DO NOTHING
+                """).param("epic", epic).param("name", name).param("by", by).param("at", at).update();
+    }
+
+    @Override
+    public void track(String epic, String name) {
+        jdbc.sql("DELETE FROM test_untracked WHERE epic_key = :epic AND name = :name")
+                .param("epic", epic).param("name", name).update();
     }
 
     @Override

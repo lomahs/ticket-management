@@ -9,13 +9,13 @@ const states = {
   waiting: ['clock', 'Waiting'], working: ['refresh-cw', 'Working'], done: ['circle-check', 'Success'], failed: ['triangle-alert', 'Failed'],
 } as const;
 
-export function FileProgress({ run, busy, dismiss, update }: {
-  run: Schemas['RunView']; busy: boolean; dismiss: () => void; update: (files: string[]) => void;
+export function FileProgress({ run, busy, dismiss, update, checkable }: {
+  run: Schemas['RunView']; busy: boolean; dismiss: () => void; update: (files: string[]) => void; checkable: string[];
 }) {
   const finished = !run.running && run.kind !== 'load';
   const title = finished ? `${run.kind[0].toUpperCase()}${run.kind.slice(1)} TOOL_DATA` : titles[run.kind];
   const eligible = finished && !run.error && run.kind === 'check'
-    ? run.files.filter((file) => file.can_update).map((file) => file.file) : [];
+    ? run.files.filter((file) => file.can_update && checkable.includes(file.file)).map((file) => file.file) : [];
   return (
     <section className="card tc-progress" aria-label={title}>
       <div className="tc-progress-line" role="status">

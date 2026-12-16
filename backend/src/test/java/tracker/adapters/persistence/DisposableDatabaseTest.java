@@ -45,7 +45,11 @@ class DisposableDatabaseTest {
         assertThat(SqliteDataSourceConfig.matchesMigrations(file)).isTrue();
 
         // older code: the last migrations are not applied yet, so they are only pending
-        jdbc.sql("DELETE FROM flyway_schema_history WHERE version IN ('31', '32')").update();
+        jdbc.sql("""
+                DELETE FROM flyway_schema_history WHERE installed_rank IN (
+                    SELECT installed_rank FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 2
+                )
+                """).update();
         assertThat(SqliteDataSourceConfig.matchesMigrations(file)).isTrue();
     }
 

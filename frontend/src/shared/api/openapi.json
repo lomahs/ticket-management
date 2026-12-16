@@ -5023,6 +5023,78 @@
         "tags" : [ "testing-api" ]
       }
     },
+    "/api/v1/testing/{epic}/track" : {
+      "post" : {
+        "operationId" : "track",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TrackingIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/untrack" : {
+      "post" : {
+        "operationId" : "untrack",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TrackingIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
     "/api/v1/testing/{epic}/upload" : {
       "post" : {
         "operationId" : "upload",
@@ -11695,6 +11767,16 @@
           }
         },
         "required" : [ "code", "device", "field", "header_row", "keywords", "labels", "message", "scan_limit", "sheet", "sheet_value", "tool_value" ]
+      },
+      "TrackingIn" : {
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string",
+            "minLength" : 1
+          }
+        },
+        "required" : [ "name" ]
       },
       "TypeIn" : {
         "type" : "object",

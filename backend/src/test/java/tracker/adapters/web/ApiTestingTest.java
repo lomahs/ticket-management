@@ -59,6 +59,35 @@ class ApiTestingTest extends ApiTestSupport {
     }
 
     @Test
+    void trackingRequiresWriteAndScopeAndExcludedFilesAreRejectedBeforeWork() throws Exception {
+        String path = BASE + "/PAY-1100";
+        JsonNode files = call(post(path + "/load").with(as(PIM))).json().get("files");
+        String name = files.get(1).get("name").asText();
+        var body = Map.of("name", name);
+        for (String action : List.of("/untrack", "/track")) {
+            problem(call(json(post(path + action), body).with(as(AN))), 403, "forbidden");
+            problem(call(json(post(BASE + "/PAY-1300" + action), body).with(as(PIM))), 404, "not_found");
+            problem(call(json(post(path + action), Map.of("name", "./" + name)).with(as(PIM))), 422, "invalid");
+        }
+        Res deleted = call(json(post(path + "/untrack"), body).with(as(PIM)));
+        assertThat(deleted.json().at("/files/1/state").asText()).isEqualTo("untracked");
+        var mixed = List.of(files.get(0).get("name").asText(), name);
+        problem(call(json(post(path + "/upload"), Map.of("files", mixed)).with(as(PIM))), 422, "invalid");
+        for (boolean apply : List.of(false, true)) {
+            problem(call(json(post(path + "/clear"), Map.of("files", mixed, "apply", apply)).with(as(PIM))), 422, "invalid");
+        }
+        for (String route : List.of("/tool-data", "/runs/tool-data")) {
+            for (String op : List.of("create", "check", "update")) {
+                Res r = call(json(post(path + route), Map.of("files", mixed, "operation", op)).with(as(PIM)));
+                assertThat(problem(r, 422, "invalid").get("detail").asText()).contains(name + " is not tracked");
+            }
+        }
+        assertThat(call(get(path + "/runs/current").with(as(PIM))).status()).isEqualTo(204);
+        assertThat(call(json(post(path + "/track"), body).with(as(PIM))).json().at("/files/1/state"))
+                .isEqualTo(files.get(1).get("state"));
+    }
+
+    @Test
     void runsAreScopedToWritersAndReconnectByAnken() throws Exception {
         String path = BASE + "/PAY-1100/runs";
         problem(call(get(path + "/current").with(as(AN))), 403, "forbidden");

@@ -12,7 +12,7 @@ import { Loading, QueryError } from '../../../shared/ui/states';
 import { useEscape } from '../../../shared/ui/useEscape';
 import {
   functionsQuery, sourceQuery, summaryQuery, testingConfigQuery, useBrowse, useClear, useLinkFunction, useRemoveFile, useSetFolder,
-  useTestingRun, useUpload,
+  useTestingRun, useTrackFile, useUntrackFile, useUpload,
 } from '../api';
 import { functionLabel, statusesOf, type StatusDef } from '../model/tone';
 import { FileProgress } from './FileProgress';
@@ -42,7 +42,8 @@ function reportWrites(toast: ReturnType<typeof useToast>, what: string, results:
   else toast(`${what} in ${written} file${written === 1 ? '' : 's'} · ${failed.length} failed: ${errors}`, true);
 }
 
-const STATES: Record<string, { label: (f: FileRow) => string; bg: string; fg: string; icon?: 'triangle-alert' | 'circle-check' }> = {
+const STATES: Record<string, { label: (f: FileRow) => string; bg: string; fg: string; icon?: 'triangle-alert' | 'circle-check' | 'eye-off' }> = {
+  untracked: { label: () => 'Not tracked', bg: 'var(--surface-hover)', fg: 'var(--text-muted)', icon: 'eye-off' },
   new: { label: () => 'New', bg: 'var(--st-wip-bg)', fg: 'var(--text-heading)' },
   changed: { label: (f) => `Changed ${f.changed}`, bg: 'var(--hl-amber)', fg: 'var(--hl-amber-fg)' },
   same: { label: () => 'Up to date', bg: 'var(--hl-ok)', fg: 'var(--hl-ok-fg)', icon: 'circle-check' },
@@ -82,6 +83,8 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
   const upload = useUpload(epic);
   const link = useLinkFunction(epic);
   const remove = useRemoveFile(epic);
+  const untrack = useUntrackFile(epic);
+  const track = useTrackFile(epic);
   const [picked, setPicked] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const resultKey = `testing.result.${epic}`;
@@ -104,7 +107,26 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
   const check = files.filter(usable).map((f) => f.name);
   const lastUpload = files.filter((f) => f.uploaded_at).sort((a, b) => (b.uploaded_at ?? '').localeCompare(a.uploaded_at ?? ''))[0];
   const fail = (e: unknown) => toast(errorMessage(e), true);
-  const busy = !!run?.running || start.isPending || setFolder.isPending || upload.isPending || (write && current.isPending);
+  const busy = !!run?.running || start.isPending || setFolder.isPending || upload.isPending || (write && current.isPending)
+    || untrack.isPending || track.isPending;
+  const confirmRemoval = async (f: FileRow) => {
+    if (f.state === 'missing') {
+      if (f.id == null) return;
+      await remove.mutateAsync(f.id);
+      toast(`${f.name} removed`, 'success');
+    } else {
+      await untrack.mutateAsync(f.name);
+      setPicked((names) => names.filter((name) => name !== f.name));
+      setClearing(false);
+      setPreview((p) => {
+        if (!p) return null;
+        const results = p.results.filter((r) => r.file !== f.name);
+        return results.length ? { ...p, results } : null;
+      });
+      toast(`Stopped tracking ${f.name}`, 'success');
+    }
+    setRemoving(null);
+  };
   const refresh = () => qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey });
   const load = async (path: string) => {
     if (path !== (view.path ?? '')) await setFolder.mutateAsync(path);
@@ -148,7 +170,7 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
       <SourceCard view={view} write={write} busy={busy} load={load} />
       {write && current.isError && <QueryError error={current.error} />}
       {run && (run.running || (run.kind === 'load' ? run.failed > 0 : run.run_id === resultId)) && (
-        <FileProgress run={run} busy={busy} dismiss={dismissResult} update={(names) => tool('update', names)} />
+        <FileProgress run={run} busy={busy} dismiss={dismissResult} checkable={check} update={(names) => tool('update', names)} />
       )}
       <section className="card" aria-label="Test case files" style={{ minWidth: 0 }}>
         <div className="tc-bar">
@@ -222,22 +244,22 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
                     )}
                     <td>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                        <span className="heading" style={{ overflowWrap: 'anywhere', fontWeight: 600 }}>{f.name}</span>
+                        <span className={f.state === 'untracked' ? 'muted' : 'heading'} style={{ overflowWrap: 'anywhere', fontWeight: 600 }}>{f.name}</span>
                         {f.error && <span style={{ fontSize: 12, color: 'var(--hl-red-fg)' }}>{f.error}</span>}
                         {f.uploaded_at && <span className="eyebrow">Uploaded by {f.uploaded_by ?? 'someone'}, {relTime(f.uploaded_at)}</span>}
                       </div>
                     </td>
                     <td style={{ maxWidth: 0 }}>
-                      <FunctionPicker file={f} functions={functions} editable={write} busy={link.isPending}
-                        onPick={(task, fn) => { if (f.id != null) link.mutateAsync({ id: f.id, task, fn }).catch(fail); }} />
+                      {f.state !== 'untracked' && <FunctionPicker file={f} functions={functions} editable={write} busy={link.isPending}
+                        onPick={(task, fn) => { if (f.id != null) link.mutateAsync({ id: f.id, task, fn }).catch(fail); }} />}
                       {write && !f.task && f.suggestion && (
                         <Suggestion file={f} suggestion={f.suggestion} busy={link.isPending}
                           onLink={(s) => { if (f.id != null) link.mutateAsync({ id: f.id, task: s.task, fn: s.function }).catch(fail); }} />
                       )}
                     </td>
-                    <td className="num mono">{f.cases}</td>
+                    <td className="num mono">{f.state === 'untracked' ? <span className="muted">—</span> : f.cases}</td>
                     <td>
-                      {f.has_tool_data || f.blocks > 0
+                      {f.state === 'untracked' ? null : f.has_tool_data || f.blocks > 0
                         ? <span>{f.blocks} block{f.blocks === 1 ? '' : 's'}</span>
                         : <span className="tc-chip" style={{ background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)' }}><Icon name="triangle-alert" size={12} />Missing</span>}
                     </td>
@@ -247,6 +269,7 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
                         <RowMenu f={f} busy={busy}
                           tool={() => tool(f.has_tool_data ? 'check' : 'create', [f.name])}
                           clear={() => { setPicked([f.name]); setPreview(null); setClearing(true); }}
+                          track={() => void track.mutateAsync(f.name).then(() => toast(`Tracking ${f.name} again`, 'success'), fail)}
                           remove={() => setRemoving(f)} />
                       </td>
                     )}
@@ -266,8 +289,8 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
         </div>
       </section>
       {removing && (
-        <RemoveDialog f={removing} busy={remove.isPending} close={() => setRemoving(null)}
-          confirm={() => { if (removing.id != null) void remove.mutateAsync(removing.id).then(() => { setRemoving(null); toast(`${removing.name} removed`, 'success'); }, fail); }} />
+        <RemoveDialog f={removing} busy={removing.state === 'missing' ? remove.isPending : busy} close={() => setRemoving(null)}
+          confirm={() => void confirmRemoval(removing).catch(fail)} />
       )}
     </>
   );
@@ -315,16 +338,17 @@ function StateChip({ f }: { f: FileRow }) {
   );
 }
 
-function RowMenu({ f, busy, tool, clear, remove }: { f: FileRow; busy: boolean; tool: () => void; clear: () => void; remove: () => void }) {
-  const canTool = inFolder(f) && !f.error;
-  const canRemove = f.state === 'missing' && f.id != null;
-  if (!canTool && !canRemove) return null;
-  if (busy && canTool) return <button className="tt-menu-btn" aria-label={`Actions for ${f.name}`} disabled><Icon name="ellipsis" size={16} /></button>;
+function RowMenu({ f, busy, tool, clear, remove, track }: {
+  f: FileRow; busy: boolean; tool: () => void; clear: () => void; remove: () => void; track: () => void;
+}) {
+  const missing = f.state === 'missing';
+  if (missing && f.id == null) return null;
+  if (busy && !missing) return <button className="tt-menu-btn" aria-label={`Actions for ${f.name}`} disabled><Icon name="ellipsis" size={16} /></button>;
   return (
     <Menu label={`Actions for ${f.name}`} button={<Icon name="ellipsis" size={16} />}>
       {(close) => (
         <>
-          {canTool && (
+          {eligible(f) && (
             <>
               <MenuItem onSelect={() => { close(); tool(); }}>
                 <Icon name="file-check" size={14} />{f.has_tool_data ? 'Check TOOL_DATA' : 'Create TOOL_DATA'}
@@ -332,7 +356,9 @@ function RowMenu({ f, busy, tool, clear, remove }: { f: FileRow; busy: boolean; 
               {usable(f) && <MenuItem onSelect={() => { close(); clear(); }}><Icon name="eraser" size={14} />Clear results</MenuItem>}
             </>
           )}
-          {canRemove && <MenuItem onSelect={() => { close(); remove(); }}><Icon name="trash-2" size={14} />Remove</MenuItem>}
+          {f.state === 'untracked'
+            ? <MenuItem onSelect={() => { close(); track(); }}><Icon name="rotate-ccw" size={14} />Track again</MenuItem>
+            : <MenuItem onSelect={() => { close(); remove(); }}><Icon name="trash-2" size={14} />{missing ? 'Remove' : 'Delete…'}</MenuItem>}
         </>
       )}
     </Menu>
@@ -427,17 +453,23 @@ function ClearLines({ r }: { r: ClearResult }) {
 
 function RemoveDialog({ f, busy, close, confirm }: { f: FileRow; busy: boolean; close: () => void; confirm: () => void }) {
   useEscape(close, !busy);
+  const missing = f.state === 'missing';
+  const action = missing ? 'Remove' : 'Delete';
+  const title = `${action} ${f.name}`;
+  const link = f.function ? ` and its link to ${f.function}` : '';
   return (
     <div className="scrim" onClick={close}>
-      <div className="dialog" role="dialog" aria-modal="true" aria-label={`Remove ${f.name}`} onClick={(e) => e.stopPropagation()} style={{ width: 'min(460px,100%)' }}>
-        <div className="dialog-title">Remove {f.name}</div>
+      <div className="dialog" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} style={{ width: 'min(460px,100%)' }}>
+        <div className="dialog-title" style={{ overflowWrap: 'anywhere' }}>{title}</div>
         <p style={{ margin: 0 }}>
-          The file is no longer in the folder. Removing it deletes its uploaded results{f.function ? ` and its link to ${f.function}` : ''} from
-          Team Tracker. The workbook itself is not touched.
+          {missing
+            ? `The file is no longer in the folder. Removing it deletes its uploaded results${link} from Team Tracker.`
+            : `Team Tracker will stop tracking this file${f.id == null ? '' : ` and delete its uploaded results${link}`}.`}{' '}
+          The workbook itself is not touched.
         </p>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <Button appearance="subtle" onClick={close}>Cancel</Button>
-          <Button disabled={busy} onClick={confirm}>Remove</Button>
+          <Button disabled={busy} onClick={confirm}>{action}</Button>
         </div>
       </div>
     </div>

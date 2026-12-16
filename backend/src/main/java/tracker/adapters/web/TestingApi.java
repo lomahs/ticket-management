@@ -62,7 +62,10 @@ public class TestingApi {
     public record PathOut(@Nullable String path) {
     }
 
-    /** @param files names as Tool lists them; none: every file loaded */
+    public record TrackingIn(@NotEmpty String name) {
+    }
+
+    /** @param files names as Tool lists them; none: every tracked file loaded */
     public record FilesIn(@Nullable List<String> files) {
     }
 
@@ -161,6 +164,18 @@ public class TestingApi {
     @PostMapping("/{epic}/upload")
     public SourceView upload(@PathVariable String epic, @RequestBody FilesIn body, Viewer viewer) {
         return testing.upload(scope(viewer, epic), epic, orEmpty(body.files()), viewer);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PostMapping("/{epic}/untrack")
+    public SourceView untrack(@PathVariable String epic, @Valid @RequestBody TrackingIn body, Viewer viewer) {
+        return testing.untrack(scope(viewer, epic), epic, body.name(), viewer);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PostMapping("/{epic}/track")
+    public SourceView track(@PathVariable String epic, @Valid @RequestBody TrackingIn body, Viewer viewer) {
+        return testing.track(scope(viewer, epic), epic, body.name());
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)

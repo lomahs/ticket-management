@@ -99,7 +99,7 @@ public class TestingService {
      *
      * @param id      the uploaded file; null before its first upload
      * @param state   new (not uploaded), changed (differs from the upload), same, missing (uploaded, not in the folder any
-     *                more: R5), error (cannot be read), uploaded (on the server, the folder not loaded since the app started)
+     *                more: R5), error (cannot be read), uploaded (on the server before Load), untracked (excluded from operations)
      * @param cases   In Scope cases (R16), of the loaded file or else of the upload
      * @param changed cases whose result, test date or PIC differ from the upload, rows added or gone included
      */
@@ -165,6 +165,7 @@ public class TestingService {
         Map<String, TestFile> stored = new TreeMap<>(TestingWorkspace.NAME_ORDER);
         repo.files(epic).forEach(f -> stored.put(f.name(), f));
         Map<Long, List<TestCase>> storedCases = repo.cases(epic);
+        Set<String> untracked = repo.untracked(epic);
         Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
         Set<List<String>> taken = new HashSet<>();
         stored.values().stream().filter(f -> f.taskName() != null).forEach(f -> taken.add(List.of(f.taskName(), f.functionName())));
@@ -177,6 +178,10 @@ public class TestingService {
         for (String name : names) {
             TestFile f = stored.get(name);
             Loaded l = p == null ? null : p.files().get(name);
+            if (untracked.contains(name)) {
+                if (l != null) rows.add(new FileRow(null, name, "untracked", false, 0, 0, 0, null, null, null, null, null, null, null));
+                continue;
+            }
             List<TestCase> up = f == null ? List.of() : storedCases.getOrDefault(f.id(), List.of());
             String state;
             int changed = 0;
@@ -270,29 +275,48 @@ public class TestingService {
     }
 
     private SourceView uploadReserved(AnkenScope scope, String epic, List<String> files, Viewer by) {
-        Preview p = requirePreview(epic);
-        List<String> names = files == null || files.isEmpty() ? null : files;
+        Selection selection = select(epic, files);
+        boolean named = files != null && !files.isEmpty();
         String at = Instant.now(clock).toString();
         Map<String, Read> chosen = new LinkedHashMap<>();
-        for (Map.Entry<String, Loaded> e : p.files().entrySet()) {
-            if (names != null && !names.contains(e.getKey())) continue;
-            Read r = e.getValue().read();
+        for (String name : selection.names()) {
+            Loaded loaded = selection.preview().files().get(name);
+            Read r = loaded.read();
             if (r == null || !r.hasToolData()) {
-                if (names != null) {
-                    throw new Invalid(e.getKey() + " has no results to upload: "
-                            + (r == null ? e.getValue().error() : "it has no TOOL_DATA sheet"), "files");
+                if (named) {
+                    throw new Invalid(name + " has no results to upload: "
+                            + (r == null ? loaded.error() : "it has no TOOL_DATA sheet"), "files");
                 }
                 continue;
             }
-            chosen.put(e.getKey(), r);
-        }
-        if (names != null) {
-            for (String n : names) {
-                if (!p.files().containsKey(n)) throw new Invalid(n + " is not in the folder loaded", "files");
-            }
+            chosen.put(name, r);
         }
         chosen.forEach((name, r) -> repo.upload(epic, name, r.blocks().size(), r.cases(), by.name(), at));
         return source(scope, epic);
+    }
+
+    public SourceView untrack(AnkenScope scope, String epic, String name, Viewer by) {
+        return runs.exclusive(epic, () -> {
+            requireKnown(epic, name);
+            repo.untrack(epic, name, by.name(), Instant.now(clock).toString());
+            return source(scope, epic);
+        });
+    }
+
+    public SourceView track(AnkenScope scope, String epic, String name) {
+        return runs.exclusive(epic, () -> {
+            requireKnown(epic, name);
+            repo.track(epic, name);
+            return source(scope, epic);
+        });
+    }
+
+    private void requireKnown(String epic, String name) {
+        Preview p = preview(epic, repo.folder(epic));
+        if (p != null && p.files().containsKey(name)) return;
+        if (repo.files(epic).stream().noneMatch(f -> f.name().equals(name))) {
+            throw new Invalid(name + " is not a known file of the anken", "name");
+        }
     }
 
     /** Removes an uploaded file, its cases and its link (R5). */
@@ -344,8 +368,9 @@ public class TestingService {
     private Batch toolBatch(String epic, List<String> files, Operation operation) {
         if (operation == null) throw new Invalid("Choose create, check or update", "operation");
         if (files == null || files.isEmpty()) throw new Invalid("Choose at least one file", "files");
-        Preview p = requirePreview(epic);
-        List<String> selected = names(p, files).stream().distinct().toList();
+        Selection selection = select(epic, files);
+        Preview p = selection.preview();
+        List<String> selected = selection.names().stream().distinct().toList();
         TestingConfig config = config(repo.configs());
         return new Batch(Kind.valueOf(operation.name()), selected, name -> toolDataOne(epic, p, config, name, operation), () -> {});
     }
@@ -378,14 +403,15 @@ public class TestingService {
     }
 
     private List<ClearResult> clearReserved(String epic, List<String> files, List<String> keep, boolean apply) {
-        Preview p = requirePreview(epic);
+        Selection selection = select(epic, files);
+        Preview p = selection.preview();
         TestingConfig c = config(repo.configs());
         Set<String> kept = new LinkedHashSet<>(keep == null ? List.of() : keep);
         for (String k : kept) {
             if (!c.statuses().known(k)) throw new Invalid("Unknown status " + k, "keep");
         }
         List<ClearResult> out = new ArrayList<>();
-        for (String name : names(p, files)) {
+        for (String name : selection.names()) {
             Path file = resolve(p, name);
             Read r = p.files().get(name).read();
             if (r == null || !r.hasToolData()) {
@@ -526,25 +552,30 @@ public class TestingService {
         return p != null && Objects.equals(p.path(), path) ? p : null;
     }
 
-    private Preview requirePreview(String epic) {
+    private record Selection(Preview preview, List<String> names) {}
+
+    /** Validate the entire request before any workbook is processed. Empty means every tracked file. */
+    private Selection select(String epic, List<String> files) {
+        Set<String> untracked = repo.untracked(epic);
+        if (files != null) {
+            for (String n : files) {
+                if (n == null) throw new Invalid("Choose a file name", "files");
+                if (untracked.contains(n)) throw new Invalid(n + " is not tracked", "files");
+            }
+        }
         Preview p = preview(epic, repo.folder(epic));
         if (p == null) {
             throw new Invalid("Load the folder first", "files");
         }
-        return p;
-    }
-
-    /** The names asked for, each one of the preview; every file of the preview when none is asked for. */
-    private static List<String> names(Preview p, List<String> files) {
         if (files == null || files.isEmpty()) {
-            return new ArrayList<>(p.files().keySet());
+            return new Selection(p, p.files().keySet().stream().filter(n -> !untracked.contains(n)).toList());
         }
         for (String n : files) {
             if (!p.files().containsKey(n)) {
                 throw new Invalid(n + " is not in the folder loaded", "files");
             }
         }
-        return files;
+        return new Selection(p, files);
     }
 
     /** The path of a file of the preview, which must be inside the folder (Review Focus 4). */

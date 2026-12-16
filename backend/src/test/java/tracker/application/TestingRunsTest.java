@@ -79,6 +79,8 @@ class TestingRunsTest {
             assertThatThrownBy(() -> service.startLoad(EPIC)).isInstanceOf(Conflict.class);
             assertThatThrownBy(() -> service.setFolder(null, EPIC, dir.toString())).isInstanceOf(Conflict.class);
             assertThatThrownBy(() -> service.upload(null, EPIC, List.of(), null)).isInstanceOf(Conflict.class);
+            assertThatThrownBy(() -> service.untrack(null, EPIC, "A.xlsx", null)).isInstanceOf(Conflict.class);
+            assertThatThrownBy(() -> service.track(null, EPIC, "A.xlsx")).isInstanceOf(Conflict.class);
             assertThatThrownBy(() -> service.clear(null, EPIC, List.of(), List.of(), false)).isInstanceOf(Conflict.class);
             assertThatThrownBy(() -> service.load(null, EPIC)).isInstanceOf(Conflict.class);
             assertThatThrownBy(() -> service.toolData(null, EPIC, List.of(), Operation.CREATE)).isInstanceOf(Conflict.class);

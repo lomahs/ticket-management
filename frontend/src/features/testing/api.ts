@@ -97,6 +97,12 @@ export const useClear = (epic: string) =>
 export const useUpload = (epic: string) =>
   useTestingWrite(epic, (files: string[]) => unwrap(http.POST('/api/v1/testing/{epic}/upload', { ...path(epic), body: { files } })));
 
+export const useUntrackFile = (epic: string) =>
+  useTestingWrite(epic, (name: string) => unwrap(http.POST('/api/v1/testing/{epic}/untrack', { ...path(epic), body: { name } })));
+
+export const useTrackFile = (epic: string) =>
+  useTestingWrite(epic, (name: string) => unwrap(http.POST('/api/v1/testing/{epic}/track', { ...path(epic), body: { name } })));
+
 export const useRemoveFile = (epic: string) =>
   useTestingWrite(epic, (id: number) => unwrap(http.DELETE('/api/v1/testing/{epic}/files/{id}', { params: { path: { epic, id } } })));
 

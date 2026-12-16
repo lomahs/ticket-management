@@ -2,6 +2,7 @@ package tracker.application.ports;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
@@ -16,7 +17,15 @@ public interface TestingRepository {
 
     @Nullable String folder(String epic);
 
+    /** Changing the path also clears the anken's tracking exclusions. */
     void saveFolder(String epic, String path);
+
+    Set<String> untracked(String epic);
+
+    /** Delete any upload and mark the folder-relative name in one transaction. */
+    void untrack(String epic, String name, String by, String at);
+
+    void track(String epic, String name);
 
     /** By name. */
     List<TestFile> files(String epic);

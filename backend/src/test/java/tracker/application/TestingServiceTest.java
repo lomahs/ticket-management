@@ -36,6 +36,7 @@ import tracker.application.service.DetailPlanService.DayHours;
 import tracker.application.service.DetailPlanService.MatrixLine;
 import tracker.application.service.TestingRuns.State;
 import tracker.application.service.TestingService;
+import tracker.application.service.TestingWorkspace;
 import tracker.application.service.TestingService.FileRow;
 import tracker.application.service.TestingService.FunctionOption;
 import tracker.domain.AccessStatus;
@@ -53,6 +54,7 @@ class TestingServiceTest {
             true, Set.of());
 
     @Autowired TestingService testing;
+    @Autowired TestingWorkspace workspace;
     @Autowired DetailPlanService details;
     @Autowired TestWorkbooks workbooks;
     @Autowired TestingRepository repo;
@@ -137,6 +139,73 @@ class TestingServiceTest {
         } finally {
             Files.setPosixFilePermissions(locked, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
         }
+    }
+
+    @Test
+    void untrackingDeletesResultsAndLinkAndKeepsTheWorkbookOutOfBulkOperations() throws IOException {
+        testPhases();
+        String name = "ITA-Execute_Login.xlsx";
+        long id = uploaded(name, 2, 1);
+        long other = uploaded("ITB-Execute_Login.xlsx", 3, 1);
+        testing.link(SCOPE, EPIC, id, "ITA Execute", "Login");
+        testing.link(SCOPE, EPIC, other, "ITB Execute", "Login");
+        Path path = dir.resolve(name);
+        byte[] before = Files.readAllBytes(path);
+        testing.untrack(SCOPE, EPIC, name, PIM);
+        assertThat(rowOf(name)).isEqualTo(new FileRow(null, name, "untracked", false, 0, 0, 0, null, null, null, null, null, null, null));
+        workspace.drop(EPIC);
+        testing.load(SCOPE, EPIC);
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
+        assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::id).containsExactly(other);
+        assertThat(testing.cases(SCOPE, EPIC, List.of())).extracting(TestingService.CaseRow::fileId).containsOnly(other);
+        assertThat(testing.burndown(SCOPE, EPIC, null, null).linked()).extracting(FunctionOption::fileId).containsExactly(other);
+        assertThat(testing.functions(SCOPE, EPIC)).filteredOn(f -> "ITA Execute".equals(f.task()) && "Login".equals(f.function()))
+                .singleElement().satisfies(f -> assertThat(f.fileId()).isNull());
+        for (boolean apply : List.of(false, true)) {
+            assertThat(testing.clear(SCOPE, EPIC, List.of(), List.of(), apply))
+                    .extracting(TestingService.ClearResult::file).containsExactly("ITB-Execute_Login.xlsx");
+        }
+        assertThat(Files.readAllBytes(path)).isEqualTo(before);
+        testing.track(SCOPE, EPIC, name);
+        assertThat(rowOf(name)).extracting(FileRow::state, FileRow::id, FileRow::task, FileRow::cases)
+                .containsExactly("new", null, null, 2);
+        assertThat(repo.files(EPIC)).hasSize(1);
+    }
+
+    @Test
+    void exclusionsSurviveDisappearanceAndResetOnlyOnChangingTheFolder() throws IOException {
+        Path a = file("A.xlsx", 2, 1);
+        Files.writeString(dir.resolve("Bad.xlsx"), "unreadable workbook");
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        testing.load(SCOPE, EPIC);
+        assertThat(rowOf("Bad.xlsx").state()).isEqualTo("error");
+        testing.untrack(SCOPE, EPIC, "Bad.xlsx", PIM);
+        testing.untrack(SCOPE, EPIC, "A.xlsx", PIM);
+        Files.delete(a);
+        assertThat(testing.load(SCOPE, EPIC).files()).extracting(FileRow::name).containsExactly("Bad.xlsx");
+        file("A.xlsx", 2, 1);
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        assertThat(testing.load(SCOPE, EPIC).files()).extracting(FileRow::state).containsExactly("untracked", "untracked");
+        repo.untrack("PAY-2000", "A.xlsx", "Pia", "2026-10-07T09:00:00Z");
+        testing.setFolder(SCOPE, EPIC, Files.createDirectory(dir.resolve("other")).toString());
+        assertThat(repo.untracked(EPIC)).isEmpty();
+        assertThat(repo.untracked("PAY-2000")).containsExactly("A.xlsx");
+    }
+
+    @Test
+    void untrackWorksBeforeLoadAndMixedRequestsDoNoWork() throws IOException {
+        uploaded("B.xlsx", 1, 1);
+        workspace.drop(EPIC);
+        assertThat(rowOf("B.xlsx").state()).isEqualTo("uploaded");
+        assertThat(testing.untrack(SCOPE, EPIC, "B.xlsx", PIM).files()).isEmpty();
+        Path a = file("A.xlsx", 2, 1);
+        byte[] before = Files.readAllBytes(a);
+        testing.load(SCOPE, EPIC);
+        var mixed = List.of("A.xlsx", "B.xlsx");
+        assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, mixed, PIM)).hasMessageContaining("B.xlsx is not tracked");
+        assertThat(repo.files(EPIC)).isEmpty();
+        assertThatThrownBy(() -> testing.clear(SCOPE, EPIC, mixed, List.of(), true)).hasMessageContaining("B.xlsx is not tracked");
+        assertThat(Files.readAllBytes(a)).isEqualTo(before);
     }
 
     @Test

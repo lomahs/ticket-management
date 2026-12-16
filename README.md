@@ -257,6 +257,7 @@ machine's folder dialog (macOS and Windows; elsewhere, type the path).
 3. **Upload results** sends the loaded results to the server, where everyone with Testing read sees them on Summary,
    Burndown, Daily and Detail. Link a file to a function of the Detail plan to put it on the Burndown and on the Function
    matrix.
+4. **Tool › ⋯ › Delete** removes uploaded results and the link, then skips the file until **Track again** or a folder change. The Excel file stays untouched.
 
 Admins and PIMs load, link and upload (feature `testing`, write); PM, BA and BAL read; only admins change **Config** (how a
 sheet is read). The demo copies three sample workbooks next to the demo database for PAY-1100.
