@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent, type CSSProperties, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useId, type ChangeEvent, type CSSProperties, type InputHTMLAttributes, type ReactNode } from 'react';
 import { Icon, type IconName } from './Icon';
 
 export function FieldLabel({ htmlFor, children }: { htmlFor: string; children: ReactNode }) {
@@ -23,23 +23,21 @@ export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElemen
 export function TextField({
   label, iconBefore, id, value, onChange, type = 'text', disabled = false, size = 'md', mono = false, style, ...rest
 }: TextFieldProps) {
-  const [f, setF] = useState(false);
   const autoId = useId();
   const fid = id ?? autoId;
   const sm = size === 'sm';
   const invalid = rest['aria-invalid'] === true || rest['aria-invalid'] === 'true';
-  const wide = f || invalid;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, ...style }}>
       {label && <FieldLabel htmlFor={fid}>{label}</FieldLabel>}
-      <div
+      <div className="tt-text-field"
         style={{
           display: 'flex', alignItems: 'center', gap: sm ? 6 : 8,
           height: sm ? 30 : 40, boxSizing: 'border-box',
           borderRadius: sm ? 999 : 'var(--radius-md)',
           background: disabled ? 'var(--color-primary-a04)' : 'var(--surface-card)',
-          border: `${wide ? '2px' : '1px'} solid ${invalid ? 'var(--hl-red-fg)' : f ? 'var(--border-focus)' : 'var(--border-strong)'}`,
-          paddingLeft: (sm ? 10 : 12) - (wide ? 1 : 0), paddingRight: 12,
+          border: invalid ? '2px solid var(--hl-red-fg)' : '1px solid var(--border-strong)',
+          paddingLeft: (sm ? 10 : 12) - (invalid ? 1 : 0), paddingRight: 12,
           color: 'var(--text-muted)',
           transition: 'border-color var(--duration-fast) var(--easing-standard)',
         }}
@@ -51,8 +49,6 @@ export function TextField({
           value={value}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value, e)}
-          onFocus={() => setF(true)}
-          onBlur={() => setF(false)}
           style={{
             flex: 1, minWidth: 0, border: 0, outline: 0, background: 'transparent',
             font: 'var(--type-body-sm)', fontSize: sm ? 12 : undefined,

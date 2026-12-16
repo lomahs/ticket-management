@@ -1,13 +1,17 @@
 import { Link } from '@tanstack/react-router';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentPropsWithRef, type ReactNode } from 'react';
 import { useEscape } from './useEscape';
+
+type TriggerProps = Pick<ComponentPropsWithRef<'button'>,
+  'ref' | 'disabled' | 'aria-label' | 'aria-haspopup' | 'aria-expanded' | 'title' | 'onClick'>;
 
 /**
  * A button that opens a small menu under it (the top bar's admin and account menus). It closes on Escape (focus goes back to
  * the button), on a press outside, when focus leaves it, and when an item calls `close`.
  */
-export function Menu({ label, button, badge, align = 'end', title, children }: {
-  label: string; button: ReactNode; badge?: ReactNode; align?: 'start' | 'end'; title?: string; children: (close: () => void) => ReactNode;
+export function Menu({ label, button, badge, align = 'end', title, disabled = false, children }: {
+  label: string; button: ReactNode | ((props: TriggerProps) => ReactNode); badge?: ReactNode; align?: 'start' | 'end';
+  title?: string; disabled?: boolean; children: (close: () => void) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -19,13 +23,17 @@ export function Menu({ label, button, badge, align = 'end', title, children }: {
     document.addEventListener('mousedown', down);
     return () => document.removeEventListener('mousedown', down);
   }, [open]);
+  if (disabled && open) setOpen(false);
+  const trigger: TriggerProps = {
+    ref: btn, disabled, 'aria-label': label, title: title ?? label, 'aria-haspopup': 'menu',
+    'aria-expanded': open, onClick: () => setOpen((o) => !o),
+  };
   return (
     <div ref={root} className="tt-menu-root"
       onBlur={(e) => { if (open && e.relatedTarget && !root.current?.contains(e.relatedTarget as Node)) setOpen(false); }}>
-      <button ref={btn} type="button" className="tt-menu-btn hv-bg" aria-label={label} title={title ?? label} aria-haspopup="menu"
-        aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        {button}{badge}
-      </button>
+      {typeof button === 'function' ? button(trigger) : (
+        <button type="button" className="tt-menu-btn hv-bg" {...trigger}>{button}{badge}</button>
+      )}
       {open && (
         <div role="menu" aria-label={label} className={`tt-menu${align === 'start' ? ' start' : ''}`}>
           {children(() => setOpen(false))}

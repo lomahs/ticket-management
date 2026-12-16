@@ -45,7 +45,7 @@ export function AppShell() {
       {/* a screen's own tabs (Effort, Planning, Function matrix) land here, so the header reads as one block */}
       <div ref={setSubNav} className="tt-subnav" />
       <SubNavSlot.Provider value={subNav}>
-      <main style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: `20px 28px ${fabClear}px`, '--page-end': `${fabClear}px` } as CSSProperties}>
+      <main style={{ flex: 1, minHeight: 0, overflow: 'auto', scrollbarGutter: 'stable', padding: `20px 28px ${fabClear}px`, '--page-end': `${fabClear}px` } as CSSProperties}>
         {!allowed ? <NoScreenAccess /> : draft ? <DraftNotice draft={draft} /> : <Outlet />}
       </main>
       </SubNavSlot.Provider>

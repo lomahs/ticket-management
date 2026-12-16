@@ -5,6 +5,7 @@ body { background: var(--surface-page); color: var(--text-body); font: var(--typ
 a { color: var(--text-link); text-decoration: none; }
 a:hover { color: var(--text-heading); text-decoration: underline; }
 :focus-visible { outline: var(--focus-outline); outline-offset: var(--focus-offset); }
+.tt-text-field:has(> input:focus-visible) { outline: var(--focus-outline); outline-offset: var(--focus-offset); }
 
 /* App shell. Inside the app, form controls use 12px radius and 14px text. */
 .tt-root {
@@ -809,10 +810,13 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 
 /* Testing (tc-): the Tool screen's files table, its inline panels and chips */
 .tc-tool { min-width: 0; }
+.tc-tool-path:not(:focus) { text-overflow: ellipsis; }
+.tc-tool-group, .tc-tool-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tc-tool-actions { margin-left: auto; }
 .tc-tool-head { display: grid; gap: 12px; padding: 16px 16px 12px; }
 .tc-tool-line, .tc-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .tc-tool-head .title { font-size: var(--fs-small); }
-.tc-tool .seg { padding: 4px; flex-wrap: wrap; }
+.tc-tool .seg { padding: 2px; flex-wrap: wrap; }
 .tc-tool .seg button { height: 28px; }
 .tc-tool .seg button span { margin-left: 4px; font-weight: 400; }
 .tc-tool .tc-filter, .tc-unlinked { display: inline-flex; align-items: center; gap: 4px; }
@@ -820,7 +824,6 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 .tc-tool .tc-filter[aria-pressed="true"], .tc-tool [data-tone="attention"] {
   color: var(--hl-amber-fg); background: var(--hl-amber); border-color: transparent;
 }
-.tc-tool-head .tt-menu-btn { border-radius: var(--radius-pill); color: var(--text-heading); padding: 0 12px; font: 600 14px/1 var(--font-text); }
 .tc-progress {
   margin: 0 16px 12px; padding: 8px 12px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle);
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
@@ -833,8 +836,19 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 .tc-tool [data-tone="muted"] { background: var(--st-nys-bg); color: var(--text-muted); }
 .tc-tool [data-tone="ok"] { background: var(--hl-ok); color: var(--hl-ok-fg); }
 .tc-tool-scroll { overflow-x: auto; }
-.tc-tool .tc-table { table-layout: fixed; min-width: 800px; }
+.tc-tool .tc-table { table-layout: fixed; min-width: 680px; }
 .tc-tool .tc-table th { box-sizing: border-box; }
+.tc-tool-select { width: 36px; }
+.tc-tool-cases { width: 80px; }
+.tc-tool-status { width: 232px; }
+.tc-tool-next { width: 152px; }
+.tc-tool-menu { width: 44px; }
+.tc-tool .tc-table td:last-child:has(.tt-menu-root) { padding-inline: 6px; }
+@media (max-width: 800px) {
+  .tc-tool .tc-table th, .tc-tool .tc-table td { padding-inline: 6px; }
+  .tc-tool-cases { width: 56px; }
+  .tc-tool-status { width: 176px; }
+}
 .tc-tool .tc-phase td { background: var(--surface-tint); font: var(--type-caption); color: var(--text-muted); }
 .tc-tool .tc-phase b { color: var(--text-heading); }
 .tc-file { overflow-wrap: anywhere; }
@@ -842,10 +856,11 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 .tc-file .tc-tool-line { gap: 4px; }
 .tc-file .tc-select { flex: 1; height: 32px; border-radius: var(--radius-md); }
 .tc-unlinked { color: var(--hl-amber-fg); }
+.tc-unlinked-missing { color: var(--text-muted); }
 .tc-file-status { display: grid; gap: 4px; justify-items: start; }
 .tc-file-issue { margin-top: 4px; padding: 8px 12px; border-radius: var(--radius-md); font: var(--type-caption); overflow-wrap: anywhere; }
 .tc-issue-toggle {
-  background: transparent; border: 0; padding: 0; color: inherit; font: 600 14px/1 var(--font-text);
+  background: transparent; border: 0; padding: 0; color: inherit; font-size: inherit; font-weight: 600;
   cursor: pointer; text-decoration: underline; text-underline-offset: 3px;
 }
 .tc-file-issue ul { margin: 4px 0; padding-left: 16px; }
@@ -968,7 +983,7 @@ a.tc-kpi:hover { text-decoration: none; }
 .tc-ledger th.tc-sticky { background: var(--surface-hover); }
 .tc-sub .tc-sticky { background: var(--surface-page); }
 .tc-group td { font-weight: 600; }
-.tc-day td, .tc-phase td { background: var(--surface-hover); font-weight: 700; }
+.tc-day td { background: var(--surface-hover); font-weight: 700; }
 .tc-table tfoot td { border-top: 1px solid var(--border-strong); font-weight: 700; }
 .tc-exec { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .tc-stack { display: inline-flex; flex: none; width: 72px; height: 6px; border-radius: var(--radius-pill); overflow: hidden; background: var(--surface-hover); }

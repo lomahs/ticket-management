@@ -16,6 +16,24 @@ const open = () => fireEvent.click(screen.getByRole('button', { name: 'Account' 
 afterEach(cleanup);
 
 describe('Menu', () => {
+  it('does not open a disabled trigger', () => {
+    render(<Menu label="Account" button="HM" disabled>{() => 'Sign out'}</Menu>);
+    expect((screen.getByRole('button', { name: 'Account' }) as HTMLButtonElement).disabled).toBe(true);
+    open();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('closes an open menu when disabled and stays closed when enabled again', () => {
+    const menu = (disabled: boolean) => <Menu label="Account" button="HM" disabled={disabled}>{() => 'Sign out'}</Menu>;
+    const { rerender } = render(menu(false));
+    open();
+    expect(screen.getByRole('menu')).toBeTruthy();
+    rerender(menu(true));
+    expect(screen.queryByRole('menu')).toBeNull();
+    rerender(menu(false));
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('opens on click and lists its items', () => {
     renderMenu();
     expect(screen.queryByRole('menu')).toBeNull();

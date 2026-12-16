@@ -66,6 +66,118 @@ const asReader = () => server.use(http.get('*/api/v1/me', () => HttpResponse.jso
 const row = async (name: string) => screen.findByRole('row', { name: new RegExp(name.replace('.', '\\.')) });
 
 describe('Testing › Tool', () => {
+  it('hides folder controls and unused columns on missing files', async () => {
+    renderApp('/testing/tool?anken=PAY-1100&view=missing');
+    const old = within(await row('Old.xlsx'));
+    const files = within(screen.getByRole('region', { name: 'Test case files' }));
+    expect(files.queryByText(/1 file needs TOOL_DATA/)).toBeNull();
+    for (const name of [/^Create TOOL_DATA/, /^Check TOOL_DATA/, /^Upload all results/, /^More actions$/]) {
+      expect(files.queryByRole('button', { name })).toBeNull();
+    }
+    expect(files.getByText('Uploaded results kept on the server.')).toBeTruthy();
+    expect(files.queryByRole('checkbox')).toBeNull();
+    expect(files.queryByRole('columnheader', { name: 'Next' })).toBeNull();
+    expect(files.getAllByRole('columnheader')).toHaveLength(4);
+    expect(old.getAllByRole('cell')).toHaveLength(4);
+    expect(old.getByRole('button', { name: 'Actions for Old.xlsx' })).toBeTruthy();
+    expect(old.getByRole('button', { name: 'Edit the function of Old.xlsx' })).toBeTruthy();
+    expect(old.queryByText(/^Uploaded by/)).toBeNull();
+    expect(files.getByText(/^Last upload by Minh/)).toBeTruthy();
+  });
+
+  it('keeps the bulk Upload selection across both non-folder views', async () => {
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const names = ['TC_Sample_01.xlsx', 'TC_Sample_02.xlsx'];
+    for (const name of names) fireEvent.click(screen.getByRole('checkbox', { name: 'Select ' + name }));
+    const reads = sourceReads;
+    fireEvent.click(button('Not in folder 1'));
+    await row('Old.xlsx');
+    expect(screen.queryByText('Clear selection')).toBeNull();
+    fireEvent.click(button('Not tracked 0'));
+    await screen.findByText('Left out of workbook actions.');
+    expect(screen.queryByText('Clear selection')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^(Create TOOL_DATA|Check TOOL_DATA|Upload |More actions)/ })).toBeNull();
+    fireEvent.click(button('In folder 4'));
+    await row(names[0]);
+    expect(sourceReads).toBe(reads);
+    expect(sent).toEqual([]);
+    fireEvent.click(button('Upload 2 files'));
+    await waitFor(() => expect(sent.at(-1)?.body).toEqual({ files: names }));
+  });
+
+  it.each(['Cancel', 'Discard', 'Apply'])('keeps the bulk selection after row Clear and %s', async (action) => {
+    const selected = ['TC_Sample_01.xlsx', 'TC_Sample_02.xlsx'];
+    const other = 'TC_Sample_04.xlsx';
+    const requests: unknown[] = [];
+    server.use(http.post(`${API}/PAY-1100/clear`, async ({ request }) => {
+      requests.push(await request.json());
+      return HttpResponse.json([{ file: other, blocks: [], rows: 12, error: null }]);
+    }));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const select = (name: string) => screen.getByRole('checkbox', { name: 'Select ' + name }) as HTMLInputElement;
+    for (const name of selected) fireEvent.click(select(name));
+    fireEvent.click(button('Actions for ' + other));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear results' }));
+    expect(screen.getByText('Clear results of ' + other)).toBeTruthy();
+    expect(select(other).checked).toBe(false);
+    if (action === 'Cancel') {
+      fireEvent.click(button('Cancel'));
+      expect(requests).toEqual([]);
+    } else {
+      fireEvent.click(button('Preview'));
+      const preview = await screen.findByRole('region', { name: 'Clear results' });
+      fireEvent.click(within(preview).getByRole('button', { name: action }));
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Clear results' })).toBeNull());
+      const target = { files: [other], keep: ['Cancel'] };
+      expect(requests).toEqual(action === 'Discard' ? [{ ...target, apply: false }]
+        : [{ ...target, apply: false }, { ...target, apply: true }]);
+    }
+    for (const name of selected) expect(select(name).checked).toBe(true);
+    expect(select(other).checked).toBe(false);
+    openClear();
+    expect(screen.getByText('Clear results of 2 files')).toBeTruthy();
+  });
+
+  it('shows Clear and its preview only in the folder and restores both without refetching', async () => {
+    const file = 'TC_Sample_01.xlsx';
+    const requests: unknown[] = [];
+    server.use(http.post(`${API}/PAY-1100/clear`, async ({ request }) => {
+      requests.push(await request.json());
+      return HttpResponse.json([{ file, blocks: [], rows: 12, error: null }]);
+    }));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const reads = sourceReads;
+    const leaveAndReturn = async () => {
+      for (const tab of ['Not in folder 1', 'Not tracked 0']) {
+        fireEvent.click(button(tab));
+        await waitFor(() => expect(button(tab).getAttribute('aria-pressed')).toBe('true'));
+        expect(screen.queryByRole('group', { name: 'Keep these results' })).toBeNull();
+        expect(screen.queryByRole('region', { name: 'Clear results' })).toBeNull();
+      }
+      fireEvent.click(button('In folder 4'));
+      await row(file);
+    };
+    fireEvent.click(within(await row(file)).getByRole('checkbox'));
+    openClear();
+    const pending = () => screen.getByRole('checkbox', { name: 'Pending' }) as HTMLInputElement;
+    fireEvent.click(pending());
+    await leaveAndReturn();
+    expect(pending().checked).toBe(true);
+    expect(requests).toEqual([]);
+    fireEvent.click(button('Preview'));
+    await screen.findByRole('region', { name: 'Clear results' });
+    await leaveAndReturn();
+    const preview = within(screen.getByRole('region', { name: 'Clear results' }));
+    expect(preview.getByText(file)).toBeTruthy();
+    expect(preview.getByText('12 rows')).toBeTruthy();
+    expect(requests).toEqual([{ files: [file], keep: ['Pending', 'Cancel'], apply: false }]);
+    expect(sourceReads).toBe(reads);
+    expect(sent).toEqual([]);
+  });
+
   it('keeps progress and result actions across file views and opens failures in the folder', async () => {
     const name = source.files[0].name;
     current = { run_id: 'check-1', kind: 'check', running: true, total: 1, completed: 0, failed: 0,
