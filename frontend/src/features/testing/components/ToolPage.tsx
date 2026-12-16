@@ -12,7 +12,7 @@ import { Loading, QueryError } from '../../../shared/ui/states';
 import { useEscape } from '../../../shared/ui/useEscape';
 import {
   functionsQuery, sourceQuery, summaryQuery, testingConfigQuery, useBrowse, useClear, useLinkFunction, useRemoveFile, useSetFolder,
-  useTestingRun, useTrackFile, useUntrackFile, useUpload,
+  useSetManageScope, useTestingRun, useTrackFile, useUntrackFile, useUpload,
 } from '../api';
 import { functionLabel, statusesOf, type StatusDef } from '../model/tone';
 import { FileProgress } from './FileProgress';
@@ -32,6 +32,8 @@ const inFolder = (f: FileRow) => f.state === 'new' || f.state === 'changed' || f
 const eligible = (f: FileRow) => inFolder(f) && !f.error;
 /** Its results can be uploaded or cleared. */
 const usable = (f: FileRow) => eligible(f) && f.has_tool_data;
+/** An empty Scope mapping can be repaired by Check and Update before uploading. */
+const checkable = (f: FileRow) => usable(f) || (f.state === 'error' && f.has_tool_data);
 
 function reportWrites(toast: ReturnType<typeof useToast>, what: string, results: { error?: string | null }[]) {
   const failed = results.filter((r) => r.error);
@@ -80,6 +82,7 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
   const qc = useQueryClient();
   const { run, current, start } = useTestingRun(epic, write);
   const setFolder = useSetFolder(epic);
+  const setManageScope = useSetManageScope(epic);
   const upload = useUpload(epic);
   const link = useLinkFunction(epic);
   const remove = useRemoveFile(epic);
@@ -104,11 +107,19 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
   const targets = files.filter((f) => eligible(f) && (!selected.length || selected.includes(f.name)));
   const chosen = targets.filter(usable).map((f) => f.name);
   const missing = targets.filter((f) => !f.has_tool_data).map((f) => f.name);
-  const check = files.filter(usable).map((f) => f.name);
+  const check = files.filter(checkable).map((f) => f.name);
   const lastUpload = files.filter((f) => f.uploaded_at).sort((a, b) => (b.uploaded_at ?? '').localeCompare(a.uploaded_at ?? ''))[0];
   const fail = (e: unknown) => toast(errorMessage(e), true);
   const busy = !!run?.running || start.isPending || setFolder.isPending || upload.isPending || (write && current.isPending)
-    || untrack.isPending || track.isPending;
+    || untrack.isPending || track.isPending || setManageScope.isPending;
+  const toggleScope = async () => {
+    const next = await setManageScope.mutateAsync(!view.manage_scope);
+    setPicked([]);
+    setClearing(false);
+    setPreview(null);
+    dismissResult();
+    toast(`Manage scope turned ${next.manage_scope ? 'on' : 'off'}. Load again before workbook actions.`, 'success');
+  };
   const confirmRemoval = async (f: FileRow) => {
     if (f.state === 'missing') {
       if (f.id == null) return;
@@ -167,9 +178,9 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
   );
   return (
     <>
-      <SourceCard view={view} write={write} busy={busy} load={load} />
+      <SourceCard view={view} write={write} busy={busy} load={load} toggleScope={() => void toggleScope().catch(fail)} />
       {write && current.isError && <QueryError error={current.error} />}
-      {run && (run.running || (run.kind === 'load' ? run.failed > 0 : run.run_id === resultId)) && (
+      {run && (run.running || (run.kind === 'load' ? view.loaded_at && run.failed > 0 : run.run_id === resultId)) && (
         <FileProgress run={run} busy={busy} dismiss={dismissResult} checkable={check} update={(names) => tool('update', names)} />
       )}
       <section className="card" aria-label="Test case files" style={{ minWidth: 0 }}>
@@ -297,13 +308,21 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
 }
 
 /** The folder of this anken's test case files on this machine, and Load (it reads every workbook; nothing is sent yet). */
-function SourceCard({ view, write, busy, load }: {
+function SourceCard({ view, write, busy, load, toggleScope }: {
+  toggleScope: () => void;
   view: Schemas['SourceView']; write: boolean; busy: boolean; load: (path: string) => Promise<void>;
 }) {
   const toast = useToast();
   const [path, setPath] = useState(view.path ?? '');
   const browse = useBrowse();
   const run = () => load(path.trim()).catch((e: unknown) => toast(errorMessage(e), true));
+  const scopeSwitch = (
+    <Button role="switch" aria-checked={view.manage_scope} appearance="subtle"
+      disabled={!write || busy} onClick={toggleScope}>
+      Manage scope
+      <span className="tc-switch" aria-hidden="true" />
+    </Button>
+  );
   return (
     <section className="card" aria-label="Source" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 10 }}>
       {write ? (
@@ -315,11 +334,15 @@ function SourceCard({ view, write, busy, load }: {
             Browse
           </Button>
           <Button iconBefore="refresh-cw" disabled={busy || !path.trim()} onClick={() => void run()}>Load</Button>
+          {scopeSwitch}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
           <span className="eyebrow">Test case folder</span>
-          <span className="mono heading" style={{ overflowWrap: 'anywhere' }}>{view.path ?? 'Not set'}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span className="mono heading" style={{ overflowWrap: 'anywhere' }}>{view.path ?? 'Not set'}</span>
+            {scopeSwitch}
+          </div>
         </div>
       )}
       <span className="eyebrow">
@@ -348,7 +371,7 @@ function RowMenu({ f, busy, tool, clear, remove, track }: {
     <Menu label={`Actions for ${f.name}`} button={<Icon name="ellipsis" size={16} />}>
       {(close) => (
         <>
-          {eligible(f) && (
+          {(eligible(f) || checkable(f)) && (
             <>
               <MenuItem onSelect={() => { close(); tool(); }}>
                 <Icon name="file-check" size={14} />{f.has_tool_data ? 'Check TOOL_DATA' : 'Create TOOL_DATA'}

@@ -12,6 +12,10 @@ public record SheetConfig(String sheet, String device, int startRow, int endRow,
     public static final List<String> COLUMNS = List.of("sheet", "device", "start_row", "end_row", "test_no_col", "scope_col",
             "result_col", "test_date_col", "pic_col", "ticket_id_col", "note_col");
 
+    SheetConfig withScopeCol(String letter) {
+        return new SheetConfig(sheet, device, startRow, endRow, testNoCol, letter, resultCol, testDateCol, picCol, ticketIdCol, noteCol);
+    }
+
     /** The value of a TOOL_DATA column. */
     public String get(String column) {
         return switch (column) {

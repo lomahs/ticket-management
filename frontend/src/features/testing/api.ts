@@ -55,6 +55,9 @@ function useTestingWrite<A>(epic: string, fn: (args: A) => Promise<Schemas['Sour
   });
 }
 
+export const useSetManageScope = (epic: string) =>
+  useTestingWrite(epic, (manage: boolean) => unwrap(http.PUT('/api/v1/testing/{epic}/scope', { ...path(epic), body: { manage } })));
+
 export const useSetFolder = (epic: string) =>
   useTestingWrite(epic, (folder: string) => unwrap(http.PUT('/api/v1/testing/{epic}/source', { ...path(epic), body: { path: folder } })));
 

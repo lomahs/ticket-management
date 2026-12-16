@@ -22,6 +22,20 @@ class JdbcTestingRepository implements TestingRepository {
     }
 
     @Override
+    public boolean manageScope(String epic) {
+        return jdbc.sql("SELECT manage_scope FROM test_scope_settings WHERE epic_key = :epic")
+                .param("epic", epic).query(Integer.class).optional().orElse(1) == 1;
+    }
+
+    @Override
+    public void saveManageScope(String epic, boolean manage) {
+        jdbc.sql("""
+                INSERT INTO test_scope_settings (epic_key, manage_scope) VALUES (:epic, :manage)
+                ON CONFLICT (epic_key) DO UPDATE SET manage_scope = excluded.manage_scope
+                """).param("epic", epic).param("manage", manage ? 1 : 0).update();
+    }
+
+    @Override
     public @Nullable String folder(String epic) {
         return jdbc.sql("SELECT path FROM test_folder WHERE epic_key = :epic").param("epic", epic).query(String.class).optional()
                 .orElse(null);

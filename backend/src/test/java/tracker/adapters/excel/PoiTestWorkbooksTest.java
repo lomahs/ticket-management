@@ -50,6 +50,88 @@ class PoiTestWorkbooksTest {
     }
 
     @Test
+    void unmanagedCreateIgnoresHistoryAndAcceptsResultLabelsOnTheNextRow() {
+        var file = workbook()
+                .sheet("History", List.of(row("No.", "Date", "Content"), row(1, "2026-10-07", "Initial revision")))
+                .sheet("Login", List.of(row(null, "iPhone"), row("No."),
+                        row(null, "結果", "確認日", "確認者", "Ticket", "Note"), row(1, "OK")))
+                .write(dir, "with-history.xlsx");
+
+        var created = workbooks.toolData(file, config.labels(), Operation.CREATE, false);
+        assertThat(created.issues()).isEmpty();
+        assertThat(created.blocks()).extracting(SheetConfig::sheet).containsExactly("Login");
+        assertThat(workbooks.read(file, false).cases()).hasSize(1);
+    }
+
+    @Test
+    void unmanagedCandidatesStillReportMissingDevicesAndColumnsForConfiguredLabels() {
+        var labels = SheetLabels.parse(config.labels().json().replace("Note", "Remarks"));
+        var missingDevice = LayoutDetection.detect("Login", List.of(List.of("No", "Remarks (optional)")), labels, false);
+        assertThat(missingDevice.issues()).extracting(ToolIssue::code).containsExactly(Code.DEVICE_MISSING);
+        var incomplete = LayoutDetection.detect("Login", List.of(List.of("", "iPhone"), List.of("No."), List.of("", "Remarks")), labels, false);
+        assertThat(incomplete.issues()).extracting(ToolIssue::code).containsExactly(Code.RESULT_COLUMNS_MISSING);
+        assertThat(LayoutDetection.detect("History", List.of(List.of("No.", "Note")), labels, false).candidate()).isFalse();
+    }
+
+    @Test
+    void unmanagedWorkbookCreatesReadsAndChecksWithoutScope() {
+        Path file = workbook().sheet("Login", List.of(
+                row(null, "iPhone", null, null, null, null, "iPad"),
+                row("No.", "結果", "確認日", "確認者", "Ticket", "Note", "結果", "確認日", "確認者", "Ticket", "Note"),
+                row(1, "OK"), row(null, "Group title"), row("TC-2"), row(3))).write(dir, "no-scope.xlsx");
+        var created = workbooks.toolData(file, config.labels(), Operation.CREATE, false);
+        assertThat(created.issues()).isEmpty();
+        assertThat(created.blocks()).hasSize(2).allMatch(block -> block.scopeCol().isEmpty());
+        var read = workbooks.read(file, false);
+        assertThat(read.cases()).extracting(TestCase::caseNo).containsExactly("1", "TC-2", "3", "1", "TC-2", "3");
+        assertThat(read.cases()).allMatch(c -> c.scope().isEmpty());
+        var check = workbooks.toolData(file, config.labels(), Operation.CHECK, false);
+        assertThat(check.issues()).isEmpty();
+        assertThat(check.differences()).isEmpty();
+        // The group title sits in a result column, but has no case number.
+        assertThat(workbooks.planClear(file, config.statuses(), Set.of(), false).rows()).isOne();
+    }
+
+    @Test
+    void unmanagedCheckIgnoresMissingBlankInvalidAndExistingScopeMappings() throws IOException {
+        for (String mapping : List.of("missing", "", "?", "ZZZ", "B")) {
+            var header = new ArrayList<Object>(SheetConfig.COLUMNS);
+            if (mapping.equals("missing")) header.set(5, "unused");
+            var block = new ArrayList<>(IPHONE_BLOCK);
+            block.set(5, mapping);
+            var sheet = twoDeviceSheet(List.of(row(1, "JP", "OK"), row(2), row(3), row(4)));
+            sheet.getFirst().set(7, null);
+            var file = workbook().sheet("Login", sheet).sheet("TOOL_DATA", List.of(header, block)).write(dir, "ignored.xlsx");
+            byte[] before = Files.readAllBytes(file);
+            var read = workbooks.read(file, false);
+            assertThat(read.cases()).hasSize(4);
+            assertThat(read.cases().getFirst().scope()).isEqualTo(mapping.equals("B") ? "JP" : "");
+            for (Operation op : List.of(Operation.CHECK, Operation.UPDATE)) {
+                var report = workbooks.toolData(file, config.labels(), op, false);
+                assertThat(report.issues()).isEmpty();
+                assertThat(report.differences()).isEmpty();
+            }
+            assertThat(Files.readAllBytes(file)).isEqualTo(before);
+            assertThat(workbooks.planClear(file, config.statuses(), Set.of(), false).rows()).isOne();
+            workbooks.applyClear(file, config.statuses(), Set.of(), false);
+            assertThat(workbooks.read(file, false).cases().getFirst().result()).isEmpty();
+        }
+    }
+
+    @Test
+    void unmanagedUpdatePreservesExistingScopeAndHeaderIssuesNameOnlyRequiredLabels() {
+        var file = workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "JP"))))
+                .toolData(List.of(IPHONE_BLOCK, IPAD_BLOCK)).write(dir, "update.xlsx");
+        var report = workbooks.toolData(file, config.labels(), Operation.UPDATE, false);
+        assertThat(report.differences()).extracting(ToolIssue::field).containsExactly("end_row", "end_row");
+        assertThat(workbooks.read(file).cases()).hasSize(2).allMatch(c -> c.scope().equals("JP"));
+        var history = workbook().sheet("History", List.of(row("Title"))).write(dir, "history.xlsx");
+        var issue = workbooks.toolData(history, config.labels(), Operation.CREATE, false).issues().getFirst();
+        assertThat(issue.code()).isEqualTo(Code.NO_TEST_SHEET);
+        assertThat(issue.labels()).containsOnlyKeys("test_no_col");
+    }
+
+    @Test
     void readsCasesOfEveryBlockAndSkipsRowsWithoutScope() {
         TestWorkbooks.Read read = workbooks.read(sampleWithToolData());
         assertThat(read.hasToolData()).isTrue();
@@ -113,7 +195,7 @@ class PoiTestWorkbooksTest {
         var cover = List.of(row("No."), row("担当者", "No"));
         var noCases = workbook().sheet("History", cover).write(dir, "cover.xlsx");
         var report = workbooks.toolData(noCases, config.labels(), Operation.CREATE);
-        assertThat(report.issues()).containsExactly(ToolIssue.header(null, config.labels()));
+        assertThat(report.issues()).containsExactly(ToolIssue.header(null, config.labels(), true));
         assertThat(workbooks.toolData(noCases, config.labels(), Operation.CHECK).issues())
                 .containsExactly(ToolIssue.failure(Code.TOOL_DATA_MISSING, null));
 
@@ -126,7 +208,7 @@ class PoiTestWorkbooksTest {
         byte[] before = Files.readAllBytes(file);
         for (Operation op : List.of(Operation.CHECK, Operation.UPDATE)) {
             var invalid = workbooks.toolData(file, config.labels(), op);
-            assertThat(invalid.issues()).containsExactly(ToolIssue.header("Login", config.labels()));
+            assertThat(invalid.issues()).containsExactly(ToolIssue.header("Login", config.labels(), true));
             assertThat(invalid.differences()).isEmpty();
             assertThat(Files.readAllBytes(file)).isEqualTo(before);
         }
@@ -204,14 +286,14 @@ class PoiTestWorkbooksTest {
         grid.set(93, List.of("", "", "iPhone"));
         grid.set(99, List.of("NUMBER", "Owner"));
         grid.add(List.of("", "", "結果", "確認日", "確認者", "Ticket ID", "Note 1"));
-        var layout = LayoutDetection.detect("Login", grid, labels);
+        var layout = LayoutDetection.detect("Login", grid, labels, true);
         assertThat(layout.blocks()).singleElement().satisfies(b -> assertThat(b.noteCol()).isEqualTo("G"));
         grid.set(93, List.of());
         grid.set(92, List.of("", "", "iPhone"));
-        assertThat(LayoutDetection.detect("Login", grid, labels).issues())
+        assertThat(LayoutDetection.detect("Login", grid, labels, true).issues())
                 .containsExactly(ToolIssue.deviceMissing("Login", 100, labels));
         grid.addFirst(List.of());
-        assertThat(LayoutDetection.detect("Login", grid, labels).candidate()).isFalse();
+        assertThat(LayoutDetection.detect("Login", grid, labels, true).candidate()).isFalse();
     }
 
     @Test
@@ -220,7 +302,7 @@ class PoiTestWorkbooksTest {
         grid.add(List.of("", "", "iPhone"));
         grid.add(List.of("No.", "担当者", "結果", "確認日", "確認者", "Ticket", "Note"));
         grid.addAll(Collections.nCopies(100_001, List.of("1", "FPT")));
-        assertThat(LayoutDetection.detect("Login", grid, config.labels()).issues())
+        assertThat(LayoutDetection.detect("Login", grid, config.labels(), true).issues())
                 .containsExactly(ToolIssue.block(Code.INVALID_DETECTED_RANGE, "Login", "iPhone"));
     }
 

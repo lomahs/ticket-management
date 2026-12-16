@@ -248,11 +248,14 @@ The **Testing** tab tracks the Excel test case files of each anken, as the `test
 own folder of `.xlsx` files on the machine that runs Team Tracker (the admin's or the PIM's): **Browse** opens that
 machine's folder dialog (macOS and Windows; elsewhere, type the path).
 
+**Manage scope** in Tool defaults to on per anken. Turn it off to use rows with a filled No. and group uploaded cases under All immediately. Load again before workbook actions.
+
 1. **Tool › Load** reads every workbook in the folder and its subfolders and shows what changed; nothing is sent yet.
 2. **Create TOOL_DATA** writes immediately for each valid file missing the sheet. **Check TOOL_DATA** reads the current
    workbook and reports differences without writing. The progress panel shows success or a specific failure for each file.
    **Update TOOL_DATA** checks differing files again and replaces their metadata, removing obsolete entries only when
-   the remaining layout is complete. A test case sheet needs a Test No. header followed by Scope on the same row.
+   the remaining layout is complete. A test case sheet needs a Test No. header followed by Scope on the same row when managed.
+   With scope off, Test No. needs at least one configured result column label on that row or the row below.
    A missing device or result column blocks the entire file. **Clear results** still requires a preview and **Apply**.
 3. **Upload results** sends the loaded results to the server, where everyone with Testing read sees them on Summary,
    Burndown, Daily and Detail. Link a file to a function of the Detail plan to put it on the Burndown and on the Function

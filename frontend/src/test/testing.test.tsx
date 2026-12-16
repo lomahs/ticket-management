@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { toolIssue } from '../features/testing/model/toolIssue';
 import type { Schemas } from '../shared/api/types';
 import meBa from './fixtures/me-ba.json';
 import { burndownView, cases, dailyView, day, functions, source, summary, testingConfig } from './fixtures/testing';
@@ -71,6 +72,62 @@ describe('Testing › Tool', () => {
     expect(within(tabs).getByRole('tab', { name: 'Summary' }).getAttribute('aria-selected')).toBe('true');
   });
 
+  it('changes scope immediately, refreshes figures and requires a new Load', async () => {
+    let manage = true;
+    let summaryReads = 0;
+    const view = () => manage ? source : { ...source, manage_scope: false, loaded_at: null, files: [] };
+    server.use(
+      http.get(`${API}/PAY-1100/source`, () => HttpResponse.json(view())),
+      http.get(`${API}/PAY-1100/summary`, () => { summaryReads++; return HttpResponse.json(summary); }),
+      http.put(`${API}/PAY-1100/scope`, async ({ request }) => {
+        const body = await request.json() as { manage: boolean };
+        manage = body.manage;
+        sent.push({ call: request.method, body });
+        return HttpResponse.json(view());
+      }),
+    );
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const toggle = screen.getByRole('switch', { name: 'Manage scope' });
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(toggle);
+    await screen.findByText(/Manage scope turned off/);
+    fireEvent.click(button('Dismiss'));
+    expect(screen.getByText('Not loaded since Team Tracker started')).toBeTruthy();
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(sent).toEqual([{ call: 'PUT', body: { manage: false } }]);
+    expect(summaryReads).toBeGreaterThan(1);
+    expect(button('Upload all results').disabled).toBe(true);
+    fireEvent.click(toggle);
+    await screen.findByText(/Manage scope turned on/);
+    fireEvent.click(button('Dismiss'));
+    expect(screen.queryByText(/Manage scope turned/)).toBeNull();
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('allows Check and Update for an empty scope mapping without allowing Upload or Clear', async () => {
+    const file = { ...source.files[0], state: 'error', error: 'Missing Scope mapping' };
+    const diff = issue('FIELD_CHANGED', { sheet: 'Login', device: 'iPhone', field: 'scope_col', tool_value: '', sheet_value: 'B' });
+    server.use(
+      http.get(`${API}/PAY-1100/source`, () => HttpResponse.json({ ...source, files: [file] })),
+      http.post(`${API}/PAY-1100/runs/tool-data`, () => accepted('check', [progress(file.name, 'failed', { issues: [diff], can_update: true })])),
+    );
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    expect(button('Upload all results').disabled).toBe(true);
+    expect(button('Clear results…').disabled).toBe(true);
+    fireEvent.click(button('Check TOOL_DATA in all'));
+    expect(await screen.findByRole('button', { name: 'Update TOOL_DATA in 1 file' })).toBeTruthy();
+    expect(screen.getByText(/Scope column differs/)).toBeTruthy();
+  });
+
+  it('names only the required labels for header issues', () => {
+    const labels = { test_no_col: ['No.'] };
+    expect(toolIssue(issue('NO_TEST_SHEET', { labels, scan_limit: 10 }))).toContain('Expected “No.” within the first 10 rows and at least one result column label on that row or the next');
+    expect(toolIssue(issue('HEADER_NOT_FOUND', { sheet: 'A', labels: { ...labels, scope_col: ['Owner'] } })))
+      .toContain('Expected “No.” with “Owner” to its right');
+  });
+
   it('loads the folder and uploads the selected files', async () => {
     renderApp('/testing/tool?anken=PAY-1100');
     const folder = await screen.findByRole('textbox', { name: 'Test case folder' });
@@ -129,6 +186,7 @@ describe('Testing › Tool', () => {
     renderApp('/testing/tool?anken=PAY-1100');
     const bar = await screen.findByRole('progressbar', { name: 'Loading test cases' });
     expect(bar.getAttribute('value')).toBe('1');
+    expect((screen.getByRole('switch', { name: 'Manage scope' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText('B.xlsx').parentElement?.textContent).toContain('Done');
     expect(screen.getByText('Working')).toBeTruthy();
     expect(screen.getByText('Waiting')).toBeTruthy();
@@ -488,6 +546,7 @@ describe('Testing › Tool', () => {
     expect(within(r).queryByRole('checkbox')).toBeNull();
     expect(within(r).queryByRole('button', { name: /Actions for/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Load' })).toBeNull();
+    expect((screen.getByRole('switch', { name: 'Manage scope' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: /Upload/ })).toBeNull();
   });
 });
@@ -544,6 +603,27 @@ describe('Testing › Config', () => {
 
 describe('Testing › Summary and Detail', () => {
   beforeEach(() => server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json(summary))));
+
+  it('counts All, hides Scope and clears stale scope links in Detail', async () => {
+    const all = { ...summary, manage_scope: false, scopes: [{ key: 'ALL', label: 'All', match: [], excluded: false, fallback: false }],
+      rows: summary.rows.map((r) => ({ ...r, scope_group: 'ALL' })) };
+    server.use(
+      http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json(all)),
+      http.get(`${API}/PAY-1100/cases`, () => HttpResponse.json(cases.map((c) => ({ ...c, scope: '', scope_group: 'ALL' })))),
+    );
+    const { router } = renderApp('/testing?anken=PAY-1100');
+    expect(within(await screen.findByRole('group', { name: 'Totals' })).getByText('45')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'All' })).toBeTruthy();
+    await router.navigate({ to: '/testing/detail', search: { anken: 'PAY-1100', scope: ['JP'], status: [] } });
+    const chips = await screen.findByRole('group', { name: 'Scope groups' });
+    expect(within(chips).getAllByRole('button')).toHaveLength(1);
+    const chip = within(chips).getByRole('button', { name: 'All' }) as HTMLButtonElement;
+    expect(chip.disabled).toBe(true);
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+    expect(await screen.findByText('4 cases')).toBeTruthy();
+    expect(screen.queryByRole('columnheader', { name: 'Scope' })).toBeNull();
+    await waitFor(() => expect(router.state.location.search.scope).toBeUndefined());
+  });
 
   it('opens Detail on a count with its filters', async () => {
     server.use(http.get(`${API}/PAY-1100/cases`, () => HttpResponse.json(cases)));

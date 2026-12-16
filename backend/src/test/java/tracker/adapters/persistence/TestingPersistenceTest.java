@@ -24,6 +24,18 @@ class TestingPersistenceTest {
     @Autowired TestingRepository repo;
     @Autowired JdbcClient jdbc;
 
+    @Test
+    void manageScopeDefaultsOnAndIsIndependentOfFoldersAndOtherAnkens() {
+        assertThat(repo.manageScope(EPIC)).isTrue();
+        repo.saveManageScope(EPIC, false);
+        repo.saveFolder(EPIC, "/tmp/a");
+        repo.saveFolder(EPIC, "/tmp/b");
+        assertThat(new JdbcTestingRepository(jdbc).manageScope(EPIC)).isFalse();
+        assertThat(repo.manageScope("PAY-2000")).isTrue();
+        repo.saveManageScope(EPIC, true);
+        assertThat(repo.manageScope(EPIC)).isTrue();
+    }
+
     static TestCase tc(int row, String result) {
         return new TestCase("Login", "iPhone", row, Integer.toString(row), "FPT", result, row == 3 ? "2026-10-07" : null, "an", "", "");
     }

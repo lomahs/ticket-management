@@ -51,6 +51,24 @@ class ApiTestingTest extends ApiTestSupport {
     }
 
     @Test
+    void manageScopeRequiresTestingWriteAndAVisibleAnken() throws Exception {
+        String path = BASE + "/PAY-1100";
+        String endpoint = path + "/scope";
+        var off = Map.of("manage", false);
+        assertThat(call(get(path + "/source").with(as(AN))).json().get("manage_scope").booleanValue()).isTrue();
+        problem(call(json(put(endpoint), off).with(as(AN))), 403, "forbidden");
+        problem(call(json(put(BASE + "/PAY-1300/scope"), off).with(as(PIM))), 404, "not_found");
+        problem(call(json(put(endpoint), Map.of()).with(as(PIM))), 400, "invalid");
+        var changed = call(json(put(endpoint), off).with(as(PIM)));
+        assertThat(changed.status()).isEqualTo(200);
+        assertThat(changed.json().get("manage_scope").booleanValue()).isFalse();
+        var summary = call(get(path + "/summary").with(as(AN))).json();
+        assertThat(summary.get("manage_scope").booleanValue()).isFalse();
+        assertThat(summary.at("/scopes/0/key").asText()).isEqualTo("ALL");
+        assertThat(call(json(put(endpoint), Map.of("manage", true))).json().get("manage_scope").booleanValue()).isTrue();
+    }
+
+    @Test
     void aBaReadsButCannotUpload() throws Exception {
         assertThat(call(get(BASE + "/PAY-1100/summary").with(as(AN))).status()).isEqualTo(200);
         assertThat(call(get(BASE + "/PAY-1100/source").with(as(AN))).status()).isEqualTo(200);

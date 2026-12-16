@@ -8,11 +8,11 @@ export function StatusChip({ status, fallback }: { status: Schemas['Status'] | u
 }
 
 /** A pressable chip of a filter (statuses, scope groups): pressed shows the colour, unpressed an outline. */
-export function FilterChip({ label, pressed, tone, onClick }: { label: string; pressed: boolean; tone?: string; onClick: () => void }) {
+export function FilterChip({ label, pressed, disabled, tone, onClick }: { label: string; pressed: boolean; disabled?: boolean; tone?: string; onClick: () => void }) {
   const t = toneOf(tone);
   return (
-    <button type="button" aria-pressed={pressed} onClick={onClick} className="tc-filter"
-      style={pressed ? { background: t.bg, color: t.fg, borderColor: 'transparent' } : undefined}>
+    <button type="button" aria-pressed={pressed} disabled={disabled} onClick={onClick} className="tc-filter"
+      style={pressed ? { background: t.bg, color: disabled ? undefined : t.fg, borderColor: 'transparent' } : undefined}>
       {label}
     </button>
   );

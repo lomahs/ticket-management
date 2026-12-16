@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { getRouteApi } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, DateRangeField, TextField } from '../../../shared/ds';
 import { ymd } from '../../../shared/format/dates';
@@ -53,7 +53,13 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
   const review = v.statuses.filter((s) => s.review).map((s) => s.key);
   const counting = v.scopes.filter((g) => !g.excluded).map((g) => g.key);
   const statuses = search.status ?? review;
-  const scopes = search.scope ?? counting;
+  // A saved Detail link may refer to the other scope mode. Preserve intentional empty selections when managed.
+  const staleScope = search.scope !== undefined && (!v.manage_scope
+    || search.scope.some((key) => !v.scopes.some((g) => g.key === key)));
+  const scopes = staleScope ? counting : search.scope ?? counting;
+  useEffect(() => {
+    if (staleScope) void navigate({ replace: true, search: (s) => ({ ...s, scope: undefined }) });
+  }, [navigate, staleScope]);
   const [pic, setPic] = useState('');
   const [range, setRange] = useState({ from: '', to: '' });
   const [q, setQ] = useState('');
@@ -87,7 +93,7 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
         </div>
         <div role="group" aria-label="Scope groups" className="tc-chips">
           <span className="tc-chips-l">Scope</span>
-          {v.scopes.map((g) => <FilterChip key={g.key} label={g.excluded ? `${g.label} (not counted)` : g.label} pressed={scopes.includes(g.key)} onClick={() => set({ scope: toggle(scopes, g.key) })} />)}
+          {v.scopes.map((g) => <FilterChip key={g.key} label={g.excluded ? `${g.label} (not counted)` : g.label} disabled={!v.manage_scope} pressed={scopes.includes(g.key)} onClick={() => set({ scope: toggle(scopes, g.key) })} />)}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <PhasePicker phases={whole.phases} value={search.phase} onChange={(p) => set({ phase: p, file: undefined })} />
@@ -132,7 +138,7 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
             <table className="tc-table" aria-label="Cases">
               <thead>
                 <tr>
-                  {COLUMNS.map(([k, l]) => <SortTh key={k} k={k} label={l} sort={sort} onSort={(x) => { setPage(0); setSort(x); }} />)}
+                  {COLUMNS.filter(([k]) => v.manage_scope || k !== 'scope').map(([k, l]) => <SortTh key={k} k={k} label={l} sort={sort} onSort={(x) => { setPage(0); setSort(x); }} />)}
                 </tr>
               </thead>
               <tbody>
@@ -142,7 +148,7 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
                     <td style={{ whiteSpace: 'nowrap' }}>{c.sheet} <span className="muted mono">· {c.row}</span></td>
                     <td>{c.device}</td>
                     <td className="mono">{c.case_no}</td>
-                    <td>{c.scope}</td>
+                    {v.manage_scope && <td>{c.scope}</td>}
                     <td><StatusChip status={byKey.get(c.status)} fallback={c.status} /></td>
                     <td className="mono">{c.test_date ? ymd(c.test_date) : <span className="muted">—</span>}</td>
                     <td>{c.pic || <span className="muted">—</span>}</td>

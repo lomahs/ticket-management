@@ -20,9 +20,10 @@ public record ToolIssue(Code code, @Nullable String sheet, @Nullable String devi
         return new ToolIssue(code, null, null, null, null, null, null, null, null, null, message);
     }
 
-    public static ToolIssue header(@Nullable String sheet, SheetLabels labels) {
+    public static ToolIssue header(@Nullable String sheet, SheetLabels labels, boolean manageScope) {
+        var required = manageScope ? labels.header() : Map.of("test_no_col", labels.header().get("test_no_col"));
         return new ToolIssue(sheet == null ? Code.NO_TEST_SHEET : Code.HEADER_NOT_FOUND, sheet, null, null,
-                labels.maxHeaderScanRows(), labels.header(), null, null, null, null, null);
+                labels.maxHeaderScanRows(), required, null, null, null, null, null);
     }
 
     public static ToolIssue deviceMissing(String sheet, int row, SheetLabels labels) {

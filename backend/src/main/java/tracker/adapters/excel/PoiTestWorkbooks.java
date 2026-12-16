@@ -43,18 +43,18 @@ public class PoiTestWorkbooks implements TestWorkbooks {
     public static final String TOOL_DATA = "TOOL_DATA";
 
     @Override
-    public Read read(Path file) {
+    public Read read(Path file, boolean manageScope) {
         return withWorkbook(file, wb -> {
             Sheet tool = toolSheet(wb);
             if (tool == null) {
                 return new Read(false, List.of(), List.of());
             }
-            List<SheetConfig> blocks = toolData(tool);
+            List<SheetConfig> blocks = toolData(tool, manageScope);
             List<TestCase> cases = new ArrayList<>();
             for (SheetConfig b : blocks) {
                 Sheet sheet = wb.getSheet(b.sheet());
                 if (sheet != null) {
-                    cases.addAll(cases(sheet, b));
+                    cases.addAll(cases(sheet, b, manageScope));
                 }
             }
             return new Read(true, blocks, cases);
@@ -62,18 +62,18 @@ public class PoiTestWorkbooks implements TestWorkbooks {
     }
 
     @Override
-    public Detection toolData(Path file, SheetLabels labels, Operation operation) {
+    public Detection toolData(Path file, SheetLabels labels, Operation operation, boolean manageScope) {
         if (operation == Operation.CHECK) {
-            return withWorkbook(file, wb -> detect(wb, labels, operation));
+            return withWorkbook(file, wb -> detect(wb, labels, operation, manageScope));
         }
         return rewrite(file, wb -> {
-            Detection report = detect(wb, labels, operation);
+            Detection report = detect(wb, labels, operation, manageScope);
             if (report.needsWrite(operation)) writeToolData(wb, report.blocks());
             return report;
         }, report -> report.needsWrite(operation));
     }
 
-    private static Detection detect(Workbook wb, SheetLabels labels, Operation operation) {
+    private static Detection detect(Workbook wb, SheetLabels labels, Operation operation, boolean manageScope) {
         Sheet tool = toolSheet(wb);
         if (operation == Operation.CREATE && tool != null) {
             return Detection.failed(ToolIssue.failure(Code.TOOL_DATA_EXISTS, null));
@@ -83,7 +83,7 @@ public class PoiTestWorkbooks implements TestWorkbooks {
         }
         List<SheetConfig> existing;
         try {
-            existing = tool == null ? List.of() : toolData(tool);
+            existing = tool == null ? List.of() : toolData(tool, manageScope);
         } catch (IllegalArgumentException e) {
             return Detection.failed(ToolIssue.failure(Code.TOOL_DATA_INVALID, e.getMessage()));
         }
@@ -95,16 +95,17 @@ public class PoiTestWorkbooks implements TestWorkbooks {
             String name = sheet.getSheetName();
             if (TOOL_DATA.equalsIgnoreCase(name.strip())) continue;
             sheets.add(name);
-            var layout = LayoutDetection.detect(name, grid(sheet), labels);
+            var layout = LayoutDetection.detect(name, grid(sheet), labels, manageScope);
             candidate |= layout.candidate();
             if (!layout.candidate() && existing.stream().anyMatch(b -> b.sheet().equalsIgnoreCase(name))) {
-                issues.add(ToolIssue.header(name, labels));
+                issues.add(ToolIssue.header(name, labels, manageScope));
             }
             issues.addAll(layout.issues());
             blocks.addAll(layout.blocks());
         }
-        if (!candidate && issues.isEmpty()) issues.add(ToolIssue.header(null, labels));
+        if (!candidate && issues.isEmpty()) issues.add(ToolIssue.header(null, labels, manageScope));
         issues.addAll(ToolDataDiff.duplicates(blocks));
+        if (!manageScope && tool != null) blocks = ToolDataDiff.retainScopeColumns(existing, blocks);
         List<ToolIssue> differences = tool != null && issues.isEmpty()
                 ? ToolDataDiff.diff(existing, blocks, sheets) : List.of();
         return new Detection(blocks, issues, differences);
@@ -140,15 +141,15 @@ public class PoiTestWorkbooks implements TestWorkbooks {
     }
 
     @Override
-    public ClearPlan planClear(Path file, ResultStatuses statuses, Set<String> keep) {
-        return withWorkbook(file, wb -> plan(wb, statuses, keep).plan());
+    public ClearPlan planClear(Path file, ResultStatuses statuses, Set<String> keep, boolean manageScope) {
+        return withWorkbook(file, wb -> plan(wb, statuses, keep, manageScope).plan());
     }
 
     @Override
-    public void applyClear(Path file, ResultStatuses statuses, Set<String> keep) {
+    public void applyClear(Path file, ResultStatuses statuses, Set<String> keep, boolean manageScope) {
         requireClosed(file);
         rewrite(file, wb -> {
-            for (Clearing c : plan(wb, statuses, keep).rows()) {
+            for (Clearing c : plan(wb, statuses, keep, manageScope).rows()) {
                 Sheet sheet = wb.getSheet(c.block().sheet());
                 Row row = sheet.getRow(c.row() - 1);
                 if (row == null) continue;
@@ -172,18 +173,21 @@ public class PoiTestWorkbooks implements TestWorkbooks {
     }
 
     /** As the old clearing: every row of a block with one of its five result cells filled, unless its status is kept. */
-    private Planned plan(Workbook wb, ResultStatuses statuses, Set<String> keep) {
+    private Planned plan(Workbook wb, ResultStatuses statuses, Set<String> keep, boolean manageScope) {
         Sheet tool = toolSheet(wb);
         if (tool == null) {
             throw new IllegalArgumentException("Sheet '" + TOOL_DATA + "' not found");
         }
         Map<List<String>, Integer> counts = new LinkedHashMap<>();
         List<Clearing> rows = new ArrayList<>();
-        for (SheetConfig b : toolData(tool)) {
+        for (SheetConfig b : toolData(tool, manageScope)) {
+            if (manageScope && b.scopeCol().isEmpty()) throw new IllegalArgumentException("Run Check TOOL_DATA to restore Scope");
             Sheet sheet = wb.getSheet(b.sheet());
             if (sheet == null) continue;
+            int no = ExcelCells.column(b.testNoCol());
             for (int r = b.startRow(); r <= b.endRow(); r++) {
                 Row row = sheet.getRow(r - 1);
+                if (!manageScope && ExcelCells.text(row, no).isEmpty()) continue;
                 String result = ExcelCells.text(row, ExcelCells.column(b.resultCol()));
                 String pic = ExcelCells.text(row, ExcelCells.column(b.picCol()));
                 boolean blank = result.isEmpty() && pic.isEmpty()
@@ -219,7 +223,7 @@ public class PoiTestWorkbooks implements TestWorkbooks {
     }
 
     /** The TOOL_DATA rows: headers case-insensitive, rows without a sheet skipped, every number and letter checked. */
-    private static List<SheetConfig> toolData(Sheet tool) {
+    private static List<SheetConfig> toolData(Sheet tool, boolean manageScope) {
         Row head = tool.getRow(tool.getFirstRowNum());
         Map<String, Integer> at = new LinkedHashMap<>();
         if (head != null) {
@@ -228,6 +232,7 @@ public class PoiTestWorkbooks implements TestWorkbooks {
             }
         }
         for (String col : SheetConfig.COLUMNS) {
+            if (!manageScope && col.equals("scope_col")) continue;
             if (!at.containsKey(col)) {
                 throw new IllegalArgumentException("Missing column '" + col + "' in " + TOOL_DATA);
             }
@@ -252,13 +257,23 @@ public class PoiTestWorkbooks implements TestWorkbooks {
                         + MAX_ROW_SPAN + " rows");
             }
             out.add(new SheetConfig(sheet, ExcelCells.text(row, at.get("device")), start, end,
-                    letter(row, at.get("test_no_col"), "test_no_col", excelRow), letter(row, at.get("scope_col"), "scope_col", excelRow),
+                    letter(row, at.get("test_no_col"), "test_no_col", excelRow), scopeColumn(row, at, excelRow, manageScope),
                     letter(row, at.get("result_col"), "result_col", excelRow),
                     letter(row, at.get("test_date_col"), "test_date_col", excelRow), letter(row, at.get("pic_col"), "pic_col", excelRow),
                     letter(row, at.get("ticket_id_col"), "ticket_id_col", excelRow),
                     letter(row, at.get("note_col"), "note_col", excelRow)));
         }
         return out;
+    }
+
+    /** A blank mapping from Create with Scope off can be repaired by Check and Update after switching it back on. */
+    private static String scopeColumn(Row row, Map<String, Integer> at, int excelRow, boolean manageScope) {
+        int col = at.getOrDefault("scope_col", -1);
+        String value = ExcelCells.text(row, col).toUpperCase(java.util.Locale.ROOT);
+        if (value.isEmpty()) return "";
+        if (manageScope) return letter(row, col, "scope_col", excelRow);
+        int index = ExcelCells.column(value);
+        return index >= 0 && index < org.apache.poi.ss.SpreadsheetVersion.EXCEL2007.getMaxColumns() ? value : "";
     }
 
     private static int number(Row row, int col, String name, int excelRow) {
@@ -284,8 +299,8 @@ public class PoiTestWorkbooks implements TestWorkbooks {
         return text;
     }
 
-    /** The cases of one block: a row without Scope is not a case. */
-    private static List<TestCase> cases(Sheet sheet, SheetConfig b) {
+    /** The cases of one block: require Scope when managed, otherwise require No. and retain any mapped Scope. */
+    private static List<TestCase> cases(Sheet sheet, SheetConfig b, boolean manageScope) {
         int no = ExcelCells.column(b.testNoCol());
         int scope = ExcelCells.column(b.scopeCol());
         int result = ExcelCells.column(b.resultCol());
@@ -298,8 +313,9 @@ public class PoiTestWorkbooks implements TestWorkbooks {
         for (int r = b.startRow(); r <= last; r++) {
             Row row = sheet.getRow(r - 1);
             String s = ExcelCells.text(row, scope);
-            if (s.isEmpty()) continue;
-            out.add(new TestCase(b.sheet(), b.device(), r, ExcelCells.text(row, no), s, ExcelCells.text(row, result),
+            String caseNo = ExcelCells.text(row, no);
+            if (manageScope ? s.isEmpty() : caseNo.isEmpty()) continue;
+            out.add(new TestCase(b.sheet(), b.device(), r, caseNo, s, ExcelCells.text(row, result),
                     ExcelCells.date(row, date), ExcelCells.text(row, pic), ExcelCells.text(row, ticket), ExcelCells.text(row, note)));
         }
         return out;

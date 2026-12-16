@@ -31,6 +31,13 @@ public final class ToolDataDiff {
         return issues;
     }
 
+    /** Keep usable scope mappings on matching blocks so an unrelated Update preserves them while Scope is off. */
+    public static List<SheetConfig> retainScopeColumns(List<SheetConfig> existing, List<SheetConfig> detected) {
+        Map<SheetConfig, String> mappings = new TreeMap<>(BY_BLOCK);
+        existing.forEach(b -> mappings.put(b, b.scopeCol()));
+        return detected.stream().map(b -> b.withScopeCol(mappings.getOrDefault(b, ""))).toList();
+    }
+
     /** Changes in TOOL_DATA order followed by additions in detection order. */
     public static List<ToolIssue> diff(List<SheetConfig> existing, List<SheetConfig> detected, Set<String> sheets) {
         Set<String> present = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);

@@ -36,7 +36,11 @@ public interface TestWorkbooks {
     }
 
     /** Reads the TOOL_DATA sheet and the cases it points at; a workbook without the sheet has no cases. */
-    Read read(Path file);
+    default Read read(Path file) {
+        return read(file, true);
+    }
+
+    Read read(Path file, boolean manageScope);
 
     enum Operation {
         CREATE, CHECK, UPDATE;
@@ -70,11 +74,23 @@ public interface TestWorkbooks {
     }
 
     /** Inspect the current workbook and, for Create or Update, save that same workbook only when validation succeeds. */
-    Detection toolData(Path file, SheetLabels labels, Operation operation);
+    default Detection toolData(Path file, SheetLabels labels, Operation operation) {
+        return toolData(file, labels, operation, true);
+    }
+
+    Detection toolData(Path file, SheetLabels labels, Operation operation, boolean manageScope);
 
     /** The rows whose result cells Clear results would empty: rows with a result cell filled and a status not in {@code keep}. */
-    ClearPlan planClear(Path file, ResultStatuses statuses, Set<String> keep);
+    default ClearPlan planClear(Path file, ResultStatuses statuses, Set<String> keep) {
+        return planClear(file, statuses, keep, true);
+    }
+
+    ClearPlan planClear(Path file, ResultStatuses statuses, Set<String> keep, boolean manageScope);
 
     /** Empties result, test date, PIC, ticket and note of the rows {@link #planClear} names. */
-    void applyClear(Path file, ResultStatuses statuses, Set<String> keep);
+    default void applyClear(Path file, ResultStatuses statuses, Set<String> keep) {
+        applyClear(file, statuses, keep, true);
+    }
+
+    void applyClear(Path file, ResultStatuses statuses, Set<String> keep, boolean manageScope);
 }

@@ -14,7 +14,7 @@ import tracker.application.ports.TestWorkbooks.Read;
 /** The last Load of each anken's folder, kept in memory until the next Load (R3: shown first, uploaded on request). */
 @Component
 public class TestingWorkspace {
-    /** @param read null when the file could not be read; @param error why */
+    /** @param read null on read failure; @param error a read failure or a missing mapping requiring Check */
     public record Loaded(@Nullable Read read, @Nullable String error) {
         public Loaded {
             if (read != null) read = new Read(read.hasToolData(), java.util.List.copyOf(read.blocks()), java.util.List.copyOf(read.cases()));

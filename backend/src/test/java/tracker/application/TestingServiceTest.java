@@ -125,6 +125,9 @@ class TestingServiceTest {
                 .write(dir, "TC_A.xlsx");
         testing.load(SCOPE, EPIC);
         assertThat(rowOf("TC_A.xlsx")).extracting(FileRow::state, FileRow::changed).containsExactly("changed", 1);
+        testing.setManageScope(SCOPE, EPIC, false);
+        testing.load(SCOPE, EPIC);
+        assertThat(rowOf("TC_A.xlsx").state()).isEqualTo("same");
     }
 
     @Test
@@ -432,6 +435,83 @@ class TestingServiceTest {
         testing.load(SCOPE, EPIC);
         testing.upload(SCOPE, EPIC, List.of(name), PIM);
         return rowOf(name).id();
+    }
+
+    @Test
+    void togglingReclassifiesTheUploadAndDropsOnlyThePreview() {
+        long id = uploaded("A.xlsx", 2, 1);
+        var fn = plannedFunction();
+        testing.link(SCOPE, EPIC, id, fn.task(), fn.function());
+        var stored = repo.cases(EPIC);
+        var managed = testing.summary(SCOPE, EPIC);
+        assertThat(managed.manageScope()).isTrue();
+        assertThat(testing.setManageScope(SCOPE, EPIC, true).loadedAt()).isNotNull();
+        var source = testing.setManageScope(SCOPE, EPIC, false);
+        assertThat(source.loadedAt()).isNull();
+        assertThat(source.manageScope()).isFalse();
+        assertThat(source.files().getFirst().cases()).isEqualTo(3);
+        assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, List.of(), PIM)).isInstanceOf(Invalid.class);
+        var summary = testing.summary(SCOPE, EPIC);
+        assertThat(summary.scopes()).singleElement().satisfies(group -> {
+            assertThat(group.key()).isEqualTo("ALL");
+            assertThat(group.label()).isEqualTo("All");
+            assertThat(group.excluded()).isFalse();
+        });
+        assertThat(summary.rows()).singleElement().satisfies(r -> assertThat(r.total()).isEqualTo(3));
+        assertThat(testing.daily(SCOPE, EPIC).rows().getFirst().executed()).isEqualTo(2);
+        assertThat(testing.burndown(SCOPE, EPIC, null, null).chart().total()).isEqualTo(3);
+        assertThat(testing.functions(SCOPE, EPIC)).filteredOn(o -> o.fileId() != null)
+                .singleElement().satisfies(o -> assertThat(o.counts().total()).isEqualTo(3));
+        assertThat(testing.cases(SCOPE, EPIC, List.of())).allMatch(c -> c.scopeGroup().equals("ALL"));
+        testing.setManageScope(SCOPE, EPIC, true);
+        assertThat(testing.summary(SCOPE, EPIC)).isEqualTo(managed);
+        assertThat(repo.cases(EPIC)).isEqualTo(stored);
+    }
+
+    @Test
+    void unmanagedUploadKeepsMappedScopesAndMissingValuesFallBackWhenReenabled() {
+        testing.setManageScope(SCOPE, EPIC, false);
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "JP", "OK"), row(2, null), row(3, "FPT", "対象外"))))
+                .toolData(List.of(row("Login", "iPhone", 3, 5, "A", "B", "C", "D", "E", "F", "G")))
+                .write(dir, "A.xlsx");
+        testing.load(SCOPE, EPIC);
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
+        assertThat(rowOf("A.xlsx").cases()).isEqualTo(2);
+        assertThat(testing.summary(SCOPE, EPIC).rows().getFirst().total()).isEqualTo(2);
+        testing.setManageScope(SCOPE, EPIC, true);
+        assertThat(testing.cases(SCOPE, EPIC, List.of())).extracting(TestingService.CaseRow::scopeGroup)
+                .containsExactly("JP", "Other", "FPT");
+    }
+
+    @Test
+    void blankScopeMappingsAreCheckableButCannotReplaceTheUploadUntilRepaired() {
+        String name = "A.xlsx";
+        var names = List.of(name);
+        workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "FPT", "OK")))).write(dir, name);
+        testing.setManageScope(SCOPE, EPIC, false);
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        testing.load(SCOPE, EPIC);
+        assertThat(testing.toolData(SCOPE, EPIC, names, Operation.CREATE).getFirst().state()).isEqualTo(State.DONE);
+        testing.upload(SCOPE, EPIC, names, PIM);
+        assertThat(rowOf(name).cases()).isEqualTo(2);
+        assertThat(testing.clear(SCOPE, EPIC, names, List.of(), false).getFirst().rows()).isOne();
+        assertThat(testing.clear(SCOPE, EPIC, names, List.of(), true).getFirst().error()).isNull();
+        assertThat(rowOf(name).changed()).isOne();
+        testing.setManageScope(SCOPE, EPIC, true);
+        testing.load(SCOPE, EPIC);
+        assertThat(rowOf(name).hasToolData()).isTrue();
+        assertThat(rowOf(name).error()).contains("Check");
+        assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, names, PIM)).isInstanceOf(Invalid.class);
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
+        assertThat(testing.cases(SCOPE, EPIC, List.of())).hasSize(2).allMatch(c -> c.scopeGroup().equals("Other"));
+        var check = testing.toolData(SCOPE, EPIC, names, Operation.CHECK).getFirst();
+        assertThat(check.canUpdate()).isTrue();
+        assertThat(check.issues()).extracting(ToolIssue::field).containsExactly("scope_col", "scope_col");
+        assertThat(testing.toolData(SCOPE, EPIC, names, Operation.UPDATE).getFirst().state()).isEqualTo(State.DONE);
+        assertThat(rowOf(name).error()).isNull();
+        assertThat(rowOf(name).cases()).isEqualTo(2);
+        assertThat(testing.toolData(SCOPE, EPIC, names, Operation.CHECK).getFirst().state()).isEqualTo(State.DONE);
     }
 
     @Test

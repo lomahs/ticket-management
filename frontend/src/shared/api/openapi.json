@@ -4898,6 +4898,42 @@
         "tags" : [ "testing-api" ]
       }
     },
+    "/api/v1/testing/{epic}/scope" : {
+      "put" : {
+        "operationId" : "setScope",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ScopeIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
     "/api/v1/testing/{epic}/source" : {
       "get" : {
         "operationId" : "source",
@@ -10596,6 +10632,15 @@
         },
         "required" : [ "epic_key", "id", "phases", "reason", "saved_at", "saved_by" ]
       },
+      "ScopeIn" : {
+        "type" : "object",
+        "properties" : {
+          "manage" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "manage" ]
+      },
       "ScopeMember" : {
         "type" : "object",
         "properties" : {
@@ -10718,11 +10763,14 @@
           "loaded_at" : {
             "type" : [ "string", "null" ]
           },
+          "manage_scope" : {
+            "type" : "boolean"
+          },
           "path" : {
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "files", "loaded_at", "path" ]
+        "required" : [ "files", "loaded_at", "manage_scope", "path" ]
       },
       "StartIn" : {
         "type" : "object",
@@ -11088,6 +11136,9 @@
               "$ref" : "#/components/schemas/FileInfo"
             }
           },
+          "manage_scope" : {
+            "type" : "boolean"
+          },
           "phases" : {
             "type" : "array",
             "items" : {
@@ -11113,7 +11164,7 @@
             }
           }
         },
-        "required" : [ "files", "phases", "rows", "scopes", "statuses" ]
+        "required" : [ "files", "manage_scope", "phases", "rows", "scopes", "statuses" ]
       },
       "SyncIn" : {
         "type" : "object",

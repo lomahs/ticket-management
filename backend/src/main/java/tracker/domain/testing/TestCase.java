@@ -8,4 +8,7 @@ import org.jspecify.annotations.Nullable;
  */
 public record TestCase(String sheet, String device, int row, String caseNo, String scope, String result,
                        @Nullable String testDate, String pic, String ticketId, String note) {
+    public TestCase withoutScope() {
+        return scope.isEmpty() ? this : new TestCase(sheet, device, row, caseNo, "", result, testDate, pic, ticketId, note);
+    }
 }

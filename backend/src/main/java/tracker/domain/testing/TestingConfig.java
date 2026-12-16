@@ -6,8 +6,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-/** The four testing configs together (R8): one for the whole app. */
-public record TestingConfig(ResultStatuses statuses, ScopeGroups scopes, DeviceFamilies devices, SheetLabels labels) {
+/** The four global testing configs (R8) with the anken's scope setting applied. */
+public record TestingConfig(ResultStatuses statuses, ScopeGroups scopes, DeviceFamilies devices, SheetLabels labels, boolean manageScope) {
     public static final String RESULT_STATUS = "result_status";
     public static final String SCOPE_GROUPS = "scope_groups";
     public static final String DEVICE_GROUPS = "device_groups";
@@ -35,11 +35,16 @@ public record TestingConfig(ResultStatuses statuses, ScopeGroups scopes, DeviceF
 
     /** The configs by name, a default where one is missing. */
     public static TestingConfig of(Map<String, String> stored) {
+        return of(stored, true);
+    }
+
+    public static TestingConfig of(Map<String, String> stored, boolean manageScope) {
+        ScopeGroups scopes = ScopeGroups.parse(stored.getOrDefault(SCOPE_GROUPS, defaultJson(SCOPE_GROUPS)));
         return new TestingConfig(
                 ResultStatuses.parse(stored.getOrDefault(RESULT_STATUS, defaultJson(RESULT_STATUS))),
-                ScopeGroups.parse(stored.getOrDefault(SCOPE_GROUPS, defaultJson(SCOPE_GROUPS))),
+                manageScope ? scopes : scopes.asAll(),
                 DeviceFamilies.parse(stored.getOrDefault(DEVICE_GROUPS, defaultJson(DEVICE_GROUPS))),
-                SheetLabels.parse(stored.getOrDefault(SHEET_LABELS, defaultJson(SHEET_LABELS))));
+                SheetLabels.parse(stored.getOrDefault(SHEET_LABELS, defaultJson(SHEET_LABELS))), manageScope);
     }
 
     /** Validates {@code json} as the config {@code name}; a fault is a {@link tracker.domain.RuleError}. */

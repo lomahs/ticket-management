@@ -13,7 +13,8 @@ import tracker.domain.testing.ToolIssue.Code;
 
 /**
  * Detects the TOOL_DATA rows of a sheet from its labels, as {@code test-management}'s detection: a header row holds a test
- * number label and, after it, a scope label; the row with the most device cells in the window above it names the devices;
+ * number label with Scope to its right when managed, or at least one result label on that row or the next when unmanaged.
+ * The row with the most device cells in the window above it names the devices;
  * each device's five result columns are found on the header row or the row below, between its device cell and the next;
  * data runs from the first numbered row below the header to the last non-blank row. Every incomplete block is reported.
  */
@@ -26,7 +27,7 @@ final class LayoutDetection {
     record Layout(boolean candidate, List<SheetConfig> blocks, List<ToolIssue> issues) {}
 
     /** @param rows the sheet's cells as trimmed text, row by row */
-    static Layout detect(String sheet, List<List<String>> rows, SheetLabels labels) {
+    static Layout detect(String sheet, List<List<String>> rows, SheetLabels labels, boolean manageScope) {
         List<SheetConfig> out = new ArrayList<>();
         List<ToolIssue> issues = new ArrayList<>();
         boolean candidate = false;
@@ -40,19 +41,22 @@ final class LayoutDetection {
                 if (v.isEmpty()) continue;
                 if (noCol < 0 && labels.matchesHeader("test_no_col", v)) {
                     noCol = c;
+                    if (!manageScope) break;
                 } else if (noCol >= 0 && labels.matchesHeader("scope_col", v)) {
                     scopeCol = c;
                     break;
                 }
             }
-            if (noCol < 0 || scopeCol < 0) continue;
+            if (noCol < 0 || (manageScope && scopeCol < 0)) continue;
+            int width = Math.max(row.size(), h + 1 < rows.size() ? rows.get(h + 1).size() : 0);
+            // A revision history can have a No. column too. Check both header rows before requiring a device.
+            if (!manageScope && subColumns(rows, h, 0, width, labels).isEmpty()) continue;
             candidate = true;
             List<int[]> devices = deviceRow(rows, h, labels);
             if (devices.isEmpty()) {
                 issues.add(ToolIssue.deviceMissing(sheet, h + 1, labels));
                 continue;
             }
-            int width = Math.max(row.size(), h + 1 < rows.size() ? rows.get(h + 1).size() : 0);
             int start = firstDataRow(rows, h, noCol, labels);
             Integer end = null;
             for (int p = 0; p < devices.size(); p++) {
@@ -76,7 +80,7 @@ final class LayoutDetection {
                     issues.add(ToolIssue.block(Code.INVALID_DETECTED_RANGE, sheet, device));
                     continue;
                 }
-                out.add(new SheetConfig(sheet, device, start, end, ExcelCells.letter(noCol), ExcelCells.letter(scopeCol),
+                out.add(new SheetConfig(sheet, device, start, end, ExcelCells.letter(noCol), manageScope ? ExcelCells.letter(scopeCol) : "",
                         ExcelCells.letter(cols.get("result_col")), ExcelCells.letter(cols.get("test_date_col")),
                         ExcelCells.letter(cols.get("pic_col")), ExcelCells.letter(cols.get("ticket_id_col")),
                         ExcelCells.letter(cols.get("note_col"))));

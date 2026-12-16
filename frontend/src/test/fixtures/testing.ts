@@ -19,6 +19,7 @@ const file = (over: Record<string, unknown>) => ({
 });
 
 export const source = {
+  manage_scope: true,
   path: '/data/PAY-1100',
   loaded_at: '2026-10-07T09:00:00Z',
   files: [
@@ -52,6 +53,7 @@ export const scopes = [
 const zero = Object.fromEntries(statuses.map((s) => [s.key, 0]));
 const counts = (c: Record<string, number>) => ({ ...zero, ...c });
 export const summary = {
+  manage_scope: true,
   statuses, scopes,
   files: [{ id: 7, name: 'TC_Sample_02.xlsx', task: TASK, function: 'Login', phase: 'ITA' }, { id: 8, name: 'TC_Sample_04.xlsx', task: null, function: null, phase: null }],
   phases: ['ITA'],

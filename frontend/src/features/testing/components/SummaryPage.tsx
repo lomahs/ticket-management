@@ -83,7 +83,7 @@ function SummaryCard({ v, file, phase, epic }: { v: Schemas['SummaryView']; file
   const t = statusTotals(v, file);
   const shown = v.statuses.filter((s) => !s.excluded);
   const inScope = v.scopes.filter((g) => !g.excluded).map((g) => g.key);
-  const to = (status: string[]) => ({ anken: epic, phase, file, status, scope: inScope });
+  const to = (status: string[]) => ({ anken: epic, phase, file, status, scope: v.manage_scope ? inScope : undefined });
   const executed = executedOf(t, v.statuses);
   return (
     <section className="card" aria-label="Summary" style={{ minWidth: 0 }}>
@@ -154,7 +154,7 @@ function GroupTable({ epic, v, group, rows, mode }: {
     const name = nameOf(r.file_id);
     const where = m === 'split' ? { device: r.device } : m === 'family' ? { family: r.family } : {};
     const on = m === 'combined' ? '' : ` on ${r.device}`;
-    const search = (status: string[]) => ({ anken: epic, status, file: r.file_id, scope: [group.key], ...where });
+    const search = (status: string[]) => ({ anken: epic, status, file: r.file_id, scope: v.manage_scope ? [group.key] : undefined, ...where });
     const expandable = m === 'combined' && !sub;
     const isOpen = open.includes(r.file_id);
     return (

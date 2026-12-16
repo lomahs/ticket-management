@@ -2052,6 +2052,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/testing/{epic}/scope": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setScope"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/testing/{epic}/source": {
         parameters: {
             query?: never;
@@ -4019,6 +4035,9 @@ export interface components {
             saved_at: string;
             saved_by: string;
         };
+        ScopeIn: {
+            manage: boolean;
+        };
         ScopeMember: {
             color: string;
             country: string;
@@ -4061,6 +4080,7 @@ export interface components {
         SourceView: {
             files: components["schemas"]["FileRow"][];
             loaded_at: string | null;
+            manage_scope: boolean;
             path: string | null;
         };
         StartIn: {
@@ -4182,6 +4202,7 @@ export interface components {
         };
         SummaryView: {
             files: components["schemas"]["FileInfo"][];
+            manage_scope: boolean;
             phases: string[];
             rows: components["schemas"]["SummaryRow"][];
             scopes: components["schemas"]["Group"][];
@@ -8286,6 +8307,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunView"];
+                };
+            };
+        };
+    };
+    setScope: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopeIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceView"];
                 };
             };
         };

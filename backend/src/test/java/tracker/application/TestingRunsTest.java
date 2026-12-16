@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -48,6 +49,11 @@ class TestingRunsTest {
 
     @TempDir Path dir;
 
+    @BeforeEach
+    void defaultScope() {
+        when(repo.manageScope(any())).thenReturn(true);
+    }
+
     @AfterEach
     void close() {
         runs.close();
@@ -62,11 +68,11 @@ class TestingRunsTest {
         workspace.publish(EPIC, null, previous);
         clearInvocations(workspace);
         CountDownLatch release = new CountDownLatch(1);
-        when(books.read(a)).thenAnswer(call -> {
+        when(books.read(a, true)).thenAnswer(call -> {
             if (!release.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("A timed out");
             return empty;
         });
-        when(books.read(b)).thenReturn(empty);
+        when(books.read(b, true)).thenReturn(empty);
         try {
             var started = service.startLoad(EPIC);
             await().atMost(3, TimeUnit.SECONDS).untilAsserted(() -> {
@@ -77,6 +83,7 @@ class TestingRunsTest {
                 assertThat(workspace.get(EPIC)).isSameAs(previous);
             });
             assertThatThrownBy(() -> service.startLoad(EPIC)).isInstanceOf(Conflict.class);
+            assertThatThrownBy(() -> service.setManageScope(null, EPIC, false)).isInstanceOf(Conflict.class);
             assertThatThrownBy(() -> service.setFolder(null, EPIC, dir.toString())).isInstanceOf(Conflict.class);
             assertThatThrownBy(() -> service.upload(null, EPIC, List.of(), null)).isInstanceOf(Conflict.class);
             assertThatThrownBy(() -> service.untrack(null, EPIC, "A.xlsx", null)).isInstanceOf(Conflict.class);
@@ -100,7 +107,7 @@ class TestingRunsTest {
         Files.createFile(dir.resolve("one.xlsx"));
         when(repo.folder(EPIC)).thenReturn(dir.toString());
         CountDownLatch release = new CountDownLatch(1);
-        when(books.read(any())).thenAnswer(call -> {
+        when(books.read(any(), eq(true))).thenAnswer(call -> {
             release.await(5, TimeUnit.SECONDS);
             return empty;
         });
@@ -136,7 +143,7 @@ class TestingRunsTest {
         var peak = new AtomicInteger();
         var entered = new CountDownLatch(2);
         var release = new CountDownLatch(1);
-        when(books.read(any())).thenAnswer(call -> {
+        when(books.read(any(), eq(true))).thenAnswer(call -> {
             peak.accumulateAndGet(active.incrementAndGet(), Math::max);
             entered.countDown();
             try {
@@ -175,7 +182,7 @@ class TestingRunsTest {
         var releaseFirst = new CountDownLatch(1);
         var releaseRest = new CountDownLatch(1);
         var otherRead = new CountDownLatch(1);
-        when(books.read(any())).thenAnswer(call -> {
+        when(books.read(any(), eq(true))).thenAnswer(call -> {
             Path file = call.getArgument(0);
             if (file.equals(next)) {
                 otherRead.countDown();
@@ -206,7 +213,7 @@ class TestingRunsTest {
     void fatalWorkerFailureDoesNotPublishOrKeepTheAnkenBusy() throws Exception {
         Path file = Files.createFile(dir.resolve("broken.xlsx"));
         when(repo.folder(EPIC)).thenReturn(dir.toString());
-        when(books.read(file)).thenThrow(new OutOfMemoryError("simulated")).thenReturn(empty);
+        when(books.read(file, true)).thenThrow(new OutOfMemoryError("simulated")).thenReturn(empty);
         service.startLoad(EPIC);
         await().until(() -> !runs.current(EPIC).running());
         assertThat(runs.current(EPIC).error()).contains("simulated");
@@ -224,10 +231,10 @@ class TestingRunsTest {
         var before = new Loaded(new Read(true, List.of(), List.of()), null);
         workspace.publish(EPIC, null, new Preview(dir.toString(), "before", Map.of(name, before)));
         var plan = new TestWorkbooks.ClearPlan(List.of(new TestWorkbooks.ClearBlock("Login", "Phone", 2)));
-        when(books.planClear(eq(file), any(), any())).thenReturn(plan);
-        when(books.read(file)).thenThrow(new TestWorkbooks.Failed("unreadable"));
+        when(books.planClear(eq(file), any(), any(), eq(true))).thenReturn(plan);
+        when(books.read(file, true)).thenThrow(new TestWorkbooks.Failed("unreadable"));
         var result = service.clear(null, EPIC, List.of(name), List.of(), true).getFirst();
-        verify(books).applyClear(eq(file), any(), any());
+        verify(books).applyClear(eq(file), any(), any(), eq(true));
         assertThat(result.error()).isEqualTo("Results cleared but reread failed: unreadable");
         assertThat(result.rows()).isEqualTo(2);
         assertThat(workspace.get(EPIC).files().get(name).error()).isEqualTo("unreadable");
@@ -241,12 +248,12 @@ class TestingRunsTest {
         when(repo.folder(EPIC)).thenReturn(dir.toString());
         workspace.publish(EPIC, null, new Preview(dir.toString(), "before", Map.of(
                 "ok.xlsx", missing, "locked.xlsx", missing, "bad.xlsx", missing, "unchanged.xlsx", new Loaded(read, null))));
-        when(books.toolData(any(), any(), eq(Operation.CREATE)))
+        when(books.toolData(any(), any(), eq(Operation.CREATE), eq(true)))
                 .thenReturn(new TestWorkbooks.Detection(blocks, List.of(), List.of()));
-        when(books.toolData(eq(dir.resolve("locked.xlsx")), any(), eq(Operation.CREATE)))
+        when(books.toolData(eq(dir.resolve("locked.xlsx")), any(), eq(Operation.CREATE), eq(true)))
                 .thenThrow(new TestWorkbooks.Failed("locked"));
-        when(books.read(dir.resolve("ok.xlsx"))).thenReturn(read);
-        when(books.read(dir.resolve("bad.xlsx"))).thenThrow(new TestWorkbooks.Failed("bad.xlsx"));
+        when(books.read(dir.resolve("ok.xlsx"), true)).thenReturn(read);
+        when(books.read(dir.resolve("bad.xlsx"), true)).thenThrow(new TestWorkbooks.Failed("bad.xlsx"));
         service.startToolData(EPIC, List.of("locked.xlsx", "ok.xlsx", "bad.xlsx", "ok.xlsx"), Operation.CREATE);
         await().until(() -> !runs.current(EPIC).running());
         var run = runs.current(EPIC);
@@ -254,7 +261,7 @@ class TestingRunsTest {
         assertThat(run.files()).extracting(TestingRuns.FileProgress::state).containsExactly(State.FAILED, State.DONE, State.FAILED);
         assertThat(run.files().getFirst().issues()).containsExactly(ToolIssue.failure(Code.FILE_ERROR, "locked"));
         assertThat(run.files().getLast().issues()).containsExactly(ToolIssue.failure(Code.REREAD_FAILED, "bad.xlsx"));
-        verify(books, times(2)).read(any());
+        verify(books, times(2)).read(any(), eq(true));
         assertThat(workspace.get(EPIC).files().get("ok.xlsx").read()).isEqualTo(read);
         assertThat(workspace.get(EPIC).files().get("bad.xlsx").error()).isEqualTo("bad.xlsx");
     }
@@ -266,11 +273,11 @@ class TestingRunsTest {
         workspace.publish(EPIC, null, new Preview(dir.toString(), "before", Map.of("a.xlsx", loaded, "b.xlsx", loaded)));
         var release = new CountDownLatch(1);
         var issue = ToolIssue.block(Code.BLOCK_ADDED, "Login", "iPad");
-        when(books.toolData(eq(dir.resolve("a.xlsx")), any(), eq(Operation.CHECK))).thenAnswer(call -> {
+        when(books.toolData(eq(dir.resolve("a.xlsx")), any(), eq(Operation.CHECK), eq(true))).thenAnswer(call -> {
             release.await(5, TimeUnit.SECONDS);
             return new TestWorkbooks.Detection(List.of(), List.of(), List.of());
         });
-        when(books.toolData(eq(dir.resolve("b.xlsx")), any(), eq(Operation.CHECK)))
+        when(books.toolData(eq(dir.resolve("b.xlsx")), any(), eq(Operation.CHECK), eq(true)))
                 .thenReturn(new TestWorkbooks.Detection(List.of(), List.of(), List.of(issue)));
         try {
             service.startToolData(EPIC, List.of("a.xlsx", "b.xlsx"), Operation.CHECK);
@@ -284,6 +291,6 @@ class TestingRunsTest {
             release.countDown();
         }
         await().until(() -> !runs.current(EPIC).running());
-        verify(books, never()).read(any());
+        verify(books, never()).read(any(), eq(true));
     }
 }

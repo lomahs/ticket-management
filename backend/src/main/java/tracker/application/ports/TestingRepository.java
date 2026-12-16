@@ -15,6 +15,10 @@ public interface TestingRepository {
                     String uploadedAt, String uploadedBy) {
     }
 
+    boolean manageScope(String epic);
+
+    void saveManageScope(String epic, boolean manage);
+
     @Nullable String folder(String epic);
 
     /** Changing the path also clears the anken's tracking exclusions. */

@@ -29,6 +29,11 @@ public final class ScopeGroups {
         this.json = json;
     }
 
+    /** With no lookup entries every value resolves to the sole group. Keep the editable global JSON intact. */
+    ScopeGroups asAll() {
+        return new ScopeGroups(List.of(new Group("ALL", "All", List.of(), false, false)), Map.of(), json);
+    }
+
     public static ScopeGroups parse(String json) {
         String src = "scope_groups";
         JsonNode root = Json.object(json, src);

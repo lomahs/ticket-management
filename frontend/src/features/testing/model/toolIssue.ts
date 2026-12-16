@@ -16,7 +16,10 @@ export function toolIssue(issue: Schemas['ToolIssue']): string {
     case 'NO_TEST_SHEET':
     case 'HEADER_NOT_FOUND': {
       const what = sheet ? `Sheet ${sheet} · Test case header not found.` : 'No test case sheet found.';
-      return `${what} Expected ${words(labels?.test_no_col)} with ${words(labels?.scope_col)} to its right on the same row within the first ${limit} rows.`;
+      const expected = `${what} Expected ${words(labels?.test_no_col)}`;
+      return labels?.scope_col
+        ? `${expected} with ${words(labels.scope_col)} to its right on the same row within the first ${limit} rows.`
+        : `${expected} within the first ${limit} rows and at least one result column label on that row or the next.`;
     }
     case 'DEVICE_MISSING': {
       const first = Math.max(1, row - limit);

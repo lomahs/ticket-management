@@ -62,6 +62,9 @@ public class TestingApi {
     public record PathOut(@Nullable String path) {
     }
 
+    public record ScopeIn(@NotNull Boolean manage) {
+    }
+
     public record TrackingIn(@NotEmpty String name) {
     }
 
@@ -108,6 +111,12 @@ public class TestingApi {
     @GetMapping("/{epic}/source")
     public SourceView source(@PathVariable String epic, Viewer viewer) {
         return testing.source(scope(viewer, epic), epic);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PutMapping("/{epic}/scope")
+    public SourceView setScope(@PathVariable String epic, @Valid @RequestBody ScopeIn body, Viewer viewer) {
+        return testing.setManageScope(scope(viewer, epic), epic, body.manage());
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
