@@ -23,6 +23,8 @@ const plan = (x: { planned_start?: string | null; planned_end?: string | null })
   (x.planned_start || x.planned_end ? `${dm(x.planned_start) || '?'} – ${dm(x.planned_end) || '?'}` : '');
 /** The functions sorted by one step column: its Planned Start, then its Planned End. None: by Create start. */
 type StepSort = { step: string; dir: 'asc' | 'desc' } | null;
+/** The rows a Task card's chip keeps: its late functions, or those in progress. */
+type RowFilter = 'late' | 'ok' | null;
 
 /**
  * The functions and tickets of the phase picked in Process (or of every phase), one card per Task. A Task opens by itself
@@ -139,26 +141,40 @@ function TaskCard({ t, today, open, toggle, sort, onSort }: {
   const unit = t.functions.length ? 'function' : 'sub-task';
   const done = t.total > 0 && t.closed >= t.total;
   const expanded = open ?? ((late > 0 || running > 0) && !done);
+  // a chip filters the rows to its own (late / on track and started); a second click shows them all again
+  const [only, setOnly] = useState<RowFilter>(null);
+  const pick = (f: Exclude<RowFilter, null>) => {
+    setOnly(only === f ? null : f);
+    if (only !== f) toggle(true);
+  };
+  const filterable = rows.length > 0;
+  const fns = only ? t.functions.filter((f) => schedOf(fnSteps(f))[0] === only) : t.functions;
+  const tickets = only ? t.tickets.filter((x) => schedOf([x])[0] === only) : t.tickets;
   return (
     <div className="do-acc">
-      <button type="button" className="do-acc-h" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
-        <Icon name="chevron-right" size={16} style={{ color: 'var(--text-muted)', transition: 'transform var(--duration-fast) var(--easing-standard)', transform: expanded ? 'rotate(90deg)' : 'none' }} />
-        <b style={{ font: '700 15px/1.2 var(--font-text)', color: 'var(--text-heading)' }}>{t.name}</b>
-        <span style={{ font: '500 12px var(--font-mono)', color: 'var(--text-muted)' }}>{t.key}</span>
-        <span aria-hidden="true" style={{ width: 110, height: 6, borderRadius: 99, background: 'var(--border-subtle)', overflow: 'hidden', marginLeft: 6 }}>
-          <span style={{ display: 'block', height: 6, width: `${t.pct}%`, background: 'var(--text-heading)', borderRadius: 99 }} />
-        </span>
-        <span style={{ font: '700 13px/1 var(--font-text)', color: 'var(--text-heading)' }}>{t.pct}%</span>
-        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t.closed}/{t.total} sub-tasks done</span>
-        <span className="spacer" />
-        {late > 0 && <CountChip tone="late">{late} {unit}{late === 1 ? '' : 's'} late</CountChip>}
-        {running > 0 && <CountChip tone="run">{running} {unit}{running === 1 ? '' : 's'} in progress</CountChip>}
+      <div className="do-acc-h split">
+        <button type="button" className="do-acc-t" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
+          <Icon name="chevron-right" size={16} style={{ color: 'var(--text-muted)', transition: 'transform var(--duration-fast) var(--easing-standard)', transform: expanded ? 'rotate(90deg)' : 'none' }} />
+          <b style={{ font: '700 15px/1.2 var(--font-text)', color: 'var(--text-heading)' }}>{t.name}</b>
+          <span style={{ font: '500 12px var(--font-mono)', color: 'var(--text-muted)' }}>{t.key}</span>
+          <span aria-hidden="true" style={{ width: 110, height: 6, borderRadius: 99, background: 'var(--border-subtle)', overflow: 'hidden', marginLeft: 6 }}>
+            <span style={{ display: 'block', height: 6, width: `${t.pct}%`, background: 'var(--text-heading)', borderRadius: 99 }} />
+          </span>
+          <span style={{ font: '700 13px/1 var(--font-text)', color: 'var(--text-heading)' }}>{t.pct}%</span>
+          <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t.closed}/{t.total} sub-tasks done</span>
+        </button>
+        {late > 0 && (
+          <CountChip tone="late" pressed={only === 'late'} onClick={filterable ? () => pick('late') : undefined}>{late} {unit}{late === 1 ? '' : 's'} late</CountChip>
+        )}
+        {running > 0 && (
+          <CountChip tone="run" pressed={only === 'ok'} onClick={filterable ? () => pick('ok') : undefined}>{running} {unit}{running === 1 ? '' : 's'} in progress</CountChip>
+        )}
         {done && <SchedPill s="done" />}
-      </button>
+      </div>
       {expanded && (
         <div className="do-acc-b">
-          {t.functions.length > 0 && <Functions fns={t.functions} today={today} sort={sort} onSort={onSort} />}
-          {t.tickets.length > 0 && <Tickets tickets={t.tickets} today={today} />}
+          {t.functions.length > 0 && <Functions all={t.functions} fns={fns} only={only} today={today} sort={sort} onSort={onSort} />}
+          {tickets.length > 0 && <Tickets tickets={tickets} today={today} />}
           <Unmatched t={t} />
           {!t.functions.length && !t.tickets.length && !t.unmatched && (
             <div style={{ padding: '12px 18px', fontSize: 12.5, color: 'var(--text-muted)' }}>No functions or tickets listed.</div>
@@ -225,14 +241,20 @@ function StepSummary({ fns, step, today }: { fns: Fn[]; step: string; today: str
   );
 }
 
-function Functions({ fns, today, sort, onSort }: { fns: Fn[]; today: string; sort: StepSort; onSort: (s: StepSort) => void }) {
-  const short = fns.every((f) => f.steps.length < STEPS.length);
+/** `all`: every function of the Task (the step summary counts them); `fns`: the rows shown, `only` the chip filter on. */
+function Functions({ all, fns, only, today, sort, onSort }: {
+  all: Fn[]; fns: Fn[]; only: RowFilter; today: string; sort: StepSort; onSort: (s: StepSort) => void;
+}) {
+  const short = all.every((f) => f.steps.length < STEPS.length);
   const rows = sortFunctions(fns, sort);
   const by = sort ? STEPS.find((s) => s.k === sort.step)?.short : null;
   return (
     <>
       <div className="do-head" style={{ gridTemplateColumns: COLS }}>
-        <span>Function <span style={{ fontWeight: 500, color: 'var(--text-muted)' }}>· {by ? `sorted by ${by}` : 'sorted by Create start'}</span></span>
+        <span>
+          Function <span style={{ fontWeight: 500, color: 'var(--text-muted)' }}>· {by ? `sorted by ${by}` : 'sorted by Create start'}</span>
+          {only && <span style={{ display: 'block', marginTop: 6, fontWeight: 500, color: 'var(--text-muted)' }}>{rows.length} of {all.length} shown · {only === 'late' ? 'late' : 'in progress'} only</span>}
+        </span>
         <span style={{ display: 'grid', gridTemplateColumns: `repeat(${STEPS.length},minmax(0,1fr))`, textAlign: 'center' }}>
           {STEPS.map((s, i) => {
             if (short && i >= 3) {
@@ -254,7 +276,7 @@ function Functions({ fns, today, sort, onSort }: { fns: Fn[]; today: string; sor
                   {s.short}
                   {dir && <Icon name={dir === 'asc' ? 'arrow-up' : 'arrow-down'} size={12} strokeWidth={2.4} />}
                 </button>
-                <StepSummary fns={fns} step={s.k} today={today} />
+                <StepSummary fns={all} step={s.k} today={today} />
               </span>
             );
           })}

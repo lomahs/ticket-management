@@ -93,8 +93,9 @@ describe('Daily Overview', () => {
     const fo = screen.getByRole('region', { name: 'Function overview' });
     const card = (name: RegExp) => within(fo).getByRole('button', { name });
     expect(card(/^Payment flow revision/).getAttribute('aria-expanded')).toBe('true');
-    expect(card(/^Payment flow revision/).textContent).toContain('1 function late');
-    expect(card(/^Payment flow revision/).textContent).toContain('3 functions in progress');
+    const head = (name: RegExp) => within(card(name).closest<HTMLElement>('.do-acc-h')!);
+    expect(head(/^Payment flow revision/).getByRole('button', { name: '1 function late' }).getAttribute('aria-pressed')).toBe('false');
+    expect(head(/^Payment flow revision/).getByRole('button', { name: '3 functions in progress' })).toBeTruthy();
     expect(within(fo).getByText('48% · 20/60 sub-tasks done')).toBeTruthy();
     expect(card(/^Requirement study/).getAttribute('aria-expanded')).toBe('true'); // a late ticket
     expect(card(/^Design review/).getAttribute('aria-expanded')).toBe('false'); // done
@@ -238,12 +239,43 @@ describe('Daily Overview', () => {
     expect(fo.getByLabelText(/^Fix Comment JM: 1 of 1 done/).textContent).toBe('Done 1/1');
     const header = fo.getByRole('button', { name: /^Payment flow revision/ });
     expect(header.textContent).toContain('8/12 sub-tasks done');
-    expect(header.textContent).toContain('1 function late');
-    expect(header.textContent).toContain('1 function in progress');
+    const chips = within(header.closest<HTMLElement>('.do-acc-h')!);
+    expect(chips.getByRole('button', { name: '1 function late' })).toBeTruthy();
+    expect(chips.getByRole('button', { name: '1 function in progress' })).toBeTruthy();
     const alpha = within(fo.getByText('Alpha').closest<HTMLElement>('.do-row')!);
     expect(alpha.getByText('Done')).toBeTruthy();
     expect(alpha.getByLabelText(/^With JM, reviewing · Tanaka\./).textContent).toBe('JM');
     expect(alpha.getByRole('button', { name: 'JM Review · Resolved · due today' })).toBeTruthy();
+  });
+
+  it('filters a Task card to its late functions, or to those in progress, from its chips; a second click shows all again', async () => {
+    server.use(http.get('*/api/v1/daily', () => HttpResponse.json({ ...live([]), content: content('2026-10-07', '') })));
+    renderApp('/daily?anken=PAY-1100');
+    const fo = within(await screen.findByRole('region', { name: 'Function overview' }));
+    const box = fo.getByRole('button', { name: /^Payment flow revision/ }).closest<HTMLElement>('.do-acc')!;
+    const head = within(box);
+    const body = within(box);
+    const names = () => fo.getAllByText(/^(Domestic card payment|Refund|Installments|Execute test case)$/).map((e) => e.textContent);
+    const create = body.getByLabelText(/^Create: /).getAttribute('aria-label');
+    expect(names()).toHaveLength(4);
+
+    const late = head.getByRole('button', { name: '1 function late' });
+    fireEvent.click(late);
+    expect(late.getAttribute('aria-pressed')).toBe('true');
+    expect(names()).toEqual(['Domestic card payment']);
+    expect(fo.getByText('1 of 4 shown · late only')).toBeTruthy();
+    expect(body.getByLabelText(/^Create: /).getAttribute('aria-label')).toBe(create); // the step summary still counts every function
+
+    const running = head.getByRole('button', { name: '3 functions in progress' });
+    fireEvent.click(running);
+    expect(late.getAttribute('aria-pressed')).toBe('false');
+    expect(names()).toHaveLength(3);
+    expect(names()).not.toContain('Domestic card payment');
+    expect(fo.getByText('3 of 4 shown · in progress only')).toBeTruthy();
+
+    fireEvent.click(running);
+    expect(names()).toHaveLength(4);
+    expect(fo.queryByText(/ shown · /)).toBeNull();
   });
 
   it('sorts the functions by a step column: its start, then its end; the third click goes back to the normal order', async () => {

@@ -47,17 +47,16 @@ export function Initial({ m, id, size = 28 }: { m: Member | undefined; id: strin
   );
 }
 
-/** A chip with an icon, for a Task's summary: late, in progress. */
-export function CountChip({ tone, children }: { tone: 'late' | 'run'; children: ReactNode }) {
+/** A chip with an icon, for a Task's summary: late, in progress. With `onClick` it is a toggle button (`pressed`). */
+export function CountChip({ tone, children, pressed, onClick }: { tone: 'late' | 'run'; children: ReactNode; pressed?: boolean; onClick?: () => void }) {
   const late = tone === 'late';
-  return (
-    <span className="do-pill" style={{
-      height: 22, background: late ? 'var(--do-red-bg)' : 'var(--do-wip-bg)', color: late ? 'var(--do-red-strong)' : 'var(--do-wip-strong)', fontWeight: 800,
-      boxShadow: `inset 0 0 0 1px color-mix(in oklch, ${late ? 'var(--do-red)' : 'var(--st-wip)'} 35%, transparent)`,
-    }}>
-      {late ? <Icon name="clock" size={11} strokeWidth={2.6} /> : <Dot />}{children}
-    </span>
-  );
+  const style: CSSProperties = {
+    height: 22, background: late ? 'var(--do-red-bg)' : 'var(--do-wip-bg)', color: late ? 'var(--do-red-strong)' : 'var(--do-wip-strong)', fontWeight: 800,
+    boxShadow: pressed ? '0 0 0 1.5px currentColor' : `inset 0 0 0 1px color-mix(in oklch, ${late ? 'var(--do-red)' : 'var(--st-wip)'} 35%, transparent)`,
+  };
+  const body = <>{late ? <Icon name="clock" size={11} strokeWidth={2.6} /> : <Dot />}{children}</>;
+  if (!onClick) return <span className="do-pill" style={style}>{body}</span>;
+  return <button type="button" className="do-pill" aria-pressed={!!pressed} style={style} onClick={onClick}>{body}</button>;
 }
 
 export type StopKind = 'done' | 'now' | 'open' | 'due' | 'todo';

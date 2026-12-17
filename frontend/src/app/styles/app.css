@@ -191,6 +191,12 @@ a:hover { color: var(--text-heading); text-decoration: underline; }
   color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background var(--duration-fast) var(--easing-standard);
 }
 .do-acc-h:hover { background: var(--surface-hover); }
+/* a Task header with chips that filter: the toggle is its own button, the chips sit beside it */
+.do-acc-h.split { padding: 0 18px 0 0; cursor: default; }
+.do-acc-t {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 14px 0 14px 18px; border: 0; background: transparent;
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
 .do-acc-b { border-top: 1px solid var(--border-subtle); }
 .do-head { display: grid; gap: 16px; justify-content: start; padding: 10px 18px 8px; border-bottom: 1px solid var(--border-subtle); font: 700 11.5px/1 var(--font-text); color: var(--text-body); }
 .do-sorth {
