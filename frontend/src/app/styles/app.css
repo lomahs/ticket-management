@@ -401,21 +401,21 @@ button.do-pill[aria-pressed="true"] { box-shadow: 0 0 0 1.5px currentColor; }
 .pm-shift-n { width: 56px; height: 28px; padding: 0 6px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--surface-card); color: inherit; }
 .pm-shift-way { height: 28px; padding: 0 6px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--surface-card); color: inherit; }
 .pm-pick { margin: 0 2px 0 0; cursor: pointer; }
-/* the plan's checkboxes: a rounded box filled with the accent once ticked, a dash when only some of a function's steps are */
-.pm input[type="checkbox"], .pp input[type="checkbox"] {
+/* the plan's checkboxes (and Testing › Summary's scope group ticks): a rounded box filled with the accent once ticked, a dash when only some of a function's steps are */
+.pm input[type="checkbox"], .pp input[type="checkbox"], .tc-scopes input[type="checkbox"] {
   appearance: none; -webkit-appearance: none; flex: none; box-sizing: border-box; width: 16px; height: 16px; margin: 0 2px 0 0;
   border: 1.5px solid var(--border-strong); border-radius: 4px; background: var(--surface-card) center / 12px 12px no-repeat;
   cursor: pointer; vertical-align: middle; }
-.pm input[type="checkbox"]:hover:not(:disabled), .pp input[type="checkbox"]:hover:not(:disabled) { border-color: var(--pm-today, var(--button-primary-bg)); }
-.pm input[type="checkbox"]:focus-visible, .pp input[type="checkbox"]:focus-visible { outline: var(--focus-outline); outline-offset: var(--focus-offset); }
+.pm input[type="checkbox"]:hover:not(:disabled), .pp input[type="checkbox"]:hover:not(:disabled), .tc-scopes input[type="checkbox"]:hover:not(:disabled) { border-color: var(--pm-today, var(--button-primary-bg)); }
+.pm input[type="checkbox"]:focus-visible, .pp input[type="checkbox"]:focus-visible, .tc-scopes input[type="checkbox"]:focus-visible { outline: var(--focus-outline); outline-offset: var(--focus-offset); }
 .pm input[type="checkbox"]:checked, .pm input[type="checkbox"]:indeterminate,
-.pp input[type="checkbox"]:checked, .pp input[type="checkbox"]:indeterminate {
+.pp input[type="checkbox"]:checked, .tc-scopes input[type="checkbox"]:checked, .pp input[type="checkbox"]:indeterminate, .tc-scopes input[type="checkbox"]:indeterminate {
   border-color: var(--pm-today, var(--button-primary-bg)); background-color: var(--pm-today, var(--button-primary-bg)); }
-.pm input[type="checkbox"]:checked, .pp input[type="checkbox"]:checked {
+.pm input[type="checkbox"]:checked, .pp input[type="checkbox"]:checked, .tc-scopes input[type="checkbox"]:checked {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.5-5' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-.pm input[type="checkbox"]:indeterminate, .pp input[type="checkbox"]:indeterminate {
+.pm input[type="checkbox"]:indeterminate, .pp input[type="checkbox"]:indeterminate, .tc-scopes input[type="checkbox"]:indeterminate {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' stroke='white' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E"); }
-.pm input[type="checkbox"]:disabled, .pp input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
+.pm input[type="checkbox"]:disabled, .pp input[type="checkbox"]:disabled, .tc-scopes input[type="checkbox"]:disabled { opacity: .4; cursor: default; }
 /* where a line that cannot be picked has no box: its key lines up with the others */
 .pm-pick-sp { visibility: hidden; }
 .pm-name-open { border: 0; padding: 0; background: none; text-align: left; cursor: pointer; }
@@ -865,6 +865,10 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 .tc-file-issue ul { margin: 4px 0; padding-left: 16px; }
 .tc-tool .empty-row { padding: 28px; text-align: center; }
 .tc-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 14px 16px; border-bottom: 1px solid var(--border-subtle); }
+/* Summary: under a scope table's header, the scope groups it shows (ticked) and its files per state */
+.tc-scopes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border-subtle); font-size: 13px; }
+.tc-scopes-ticks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+.tc-scopes label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text-heading); }
 .tc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .tc-table th {
   padding: 8px 12px; background: var(--surface-hover); font-size: 11px; font-weight: 600; color: var(--text-muted);

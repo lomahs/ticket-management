@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
-import { Fragment, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Icon, IconButton } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { summaryQuery } from '../api';
-import { executedOf, groupRows, sortSummary, statusTotals, type RowMode, type SummaryKey, ofPhase } from '../model/summary';
+import { executedOf, fileStates, groupRows, type FileState, sortSummary, statusTotals, type RowMode, type SummaryKey, ofPhase } from '../model/summary';
 import type { SortBy } from '../model/sort';
 import { BurndownCard } from './BurndownCard';
 import { usePref } from '../../../shared/state/prefs';
@@ -19,23 +19,42 @@ const MODES: [RowMode, string][] = [['combined', 'Combined'], ['family', 'By dev
 type Per = '5' | '10' | 'all';
 const PER: [Per, string][] = [['5', '5'], ['10', '10'], ['all', 'All']];
 
-/** The uploaded results of the anken: totals, then one table per scope group; every count opens those cases in Detail. */
+/** One of the two scope tables: the groups that count (In scope) or those that do not (Out scope). */
+type Side = 'in' | 'out';
+/** What a scope table keeps in the URL: how a file is listed, rows per page and the groups it shows (unset: all). */
+interface TableView { mode: RowMode; per: Per; picked?: string[]; state?: FileState }
+type SetView = (side: Side, next: Partial<TableView>) => void;
+
+/** The uploaded results of the anken: totals, then the In scope and Out scope tables; every count opens those cases in Detail. */
 export function SummaryPage() {
-  const { rows = 'combined', file, phase, per = '10' } = route.useSearch();
+  const search = route.useSearch();
   const navigate = route.useNavigate();
+  const views: Record<Side, TableView> = {
+    in: { mode: search.inRows ?? 'combined', per: search.inPer ?? '10', picked: search.inScopes, state: search.inState },
+    out: { mode: search.outRows ?? 'combined', per: search.outPer ?? '10', picked: search.outScopes, state: search.outState },
+  };
+  const setView: SetView = (side, next) => void navigate({
+    search: (s) => {
+      const out = { ...s };
+      if ('mode' in next) out[side === 'in' ? 'inRows' : 'outRows'] = next.mode === 'combined' ? undefined : next.mode;
+      if ('per' in next) out[side === 'in' ? 'inPer' : 'outPer'] = next.per === '10' ? undefined : next.per;
+      if ('picked' in next) out[side === 'in' ? 'inScopes' : 'outScopes'] = next.picked;
+      if ('state' in next) out[side === 'in' ? 'inState' : 'outState'] = next.state;
+      return out;
+    },
+  });
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%', minWidth: 0 }}>
       <TestingHead at="/testing" title="Summary" />
-      <WithAnken>{(epic) => <Summary epic={epic} mode={rows} file={file} phase={phase} per={per}
-        setPer={(p) => void navigate({ search: (s) => ({ ...s, per: p === '10' ? undefined : p }) })} clearFile={() => void navigate({ search: (s) => ({ ...s, file: undefined }) })}
-        setMode={(m) => void navigate({ search: (s) => ({ ...s, rows: m === 'combined' ? undefined : m }) })}
+      <WithAnken>{(epic) => <Summary epic={epic} file={search.file} phase={search.phase} views={views} setView={setView}
+        clearFile={() => void navigate({ search: (s) => ({ ...s, file: undefined }) })}
         setPhase={(p) => void navigate({ search: (s) => ({ ...s, phase: p, file: undefined }) })} />}</WithAnken>
     </div>
   );
 }
 
-function Summary({ epic, mode, file, phase, per, setPer, clearFile, setMode, setPhase }: {
-  epic: string; mode: RowMode; file?: number; phase?: string; per: Per; setPer: (p: Per) => void; clearFile: () => void; setMode: (m: RowMode) => void; setPhase: (phase: string | undefined) => void;
+function Summary({ epic, file, phase, views, setView, clearFile, setPhase }: {
+  epic: string; file?: number; phase?: string; views: Record<Side, TableView>; setView: SetView; clearFile: () => void; setPhase: (phase: string | undefined) => void;
 }) {
   const q = useQuery(summaryQuery(epic));
   const [why, setWhy] = useState(false);
@@ -74,9 +93,11 @@ function Summary({ epic, mode, file, phase, per, setPer, clearFile, setMode, set
       )}
       <SummaryCard v={v} file={file} phase={phase} epic={epic} controls={picker} />
       <BurndownCard epic={epic} file={file} phase={phase} />
-      {v.scopes.map((g) => {
-        const rows = shown.filter((r) => r.scope_group === g.key);
-        return rows.length ? <GroupTable key={g.key} epic={epic} v={v} group={g} rows={rows} mode={mode} setMode={setMode} per={per} setPer={setPer} /> : null;
+      {(['in', 'out'] as const).map((side) => {
+        const groups = v.scopes.filter((g) => g.excluded === (side === 'out'));
+        const keys = new Set(groups.map((g) => g.key));
+        const rows = shown.filter((r) => keys.has(r.scope_group));
+        return rows.length ? <ScopeTable key={side} epic={epic} v={v} side={side} groups={groups} rows={rows} view={views[side]} setView={(n) => setView(side, n)} /> : null;
       })}
     </>
   );
@@ -138,11 +159,30 @@ function SummaryCard({ v, file, phase, epic, controls }: {
   );
 }
 
-function GroupTable({ epic, v, group, rows, mode, setMode, per, setPer }: {
-  epic: string; v: Schemas['SummaryView']; group: Schemas['Group']; rows: Schemas['SummaryRow'][]; mode: RowMode; setMode: (m: RowMode) => void;
-  per: Per; setPer: (p: Per) => void;
+/**
+ * The In scope or Out scope table: the rows of the scope groups ticked in its header, added up per file (and device or device
+ * type); its Rows mode, rows per page and ticks are its own.
+ */
+function ScopeTable({ epic, v, side, groups, rows: every, view, setView }: {
+  epic: string; v: Schemas['SummaryView']; side: Side; groups: Schemas['Group'][]; rows: Schemas['SummaryRow'][];
+  view: TableView; setView: (next: Partial<TableView>) => void;
 }) {
-  const [open, setOpen] = useState<number[]>([]);
+  const { mode, per } = view;
+  const title = side === 'in' ? 'In scope' : 'Out scope';
+  const picked = view.picked ?? groups.map((g) => g.key);
+  const pickedSet = new Set(picked);
+  const toggle = (key: string) => setView({
+    picked: groups.map((g) => g.key).filter((k) => (k === key ? !pickedSet.has(k) : pickedSet.has(k))),
+  });
+  // The ticked groups' rows as one group: a file's rows of FPT and JM Support add up.
+  const ticked = every.filter((r) => pickedSet.has(r.scope_group)).map((r) => ({ ...r, scope_group: side }));
+  // Each file's state over the ticked groups; a state picked shows its files only.
+  const states = fileStates(ticked, v.statuses);
+  const tally = (st: FileState) => [...states.values()].filter((x) => x === st).length;
+  const stateItems: ['all' | FileState, string, number][] = [
+    ['all', 'Total', states.size], ['done', 'Done', tally('done')], ['wip', 'WIP', tally('wip')], ['nys', 'NYS', tally('nys')]];
+  const rows = view.state ? ticked.filter((r) => states.get(r.file_id) === view.state) : ticked;
+  const scopeOf = v.manage_scope ? picked : undefined;
   const [sort, setSortBy] = useState<SortBy<SummaryKey> | null>(null);
   const [at, setAt] = useState(0);
   // One File column width for every scope table, kept in this browser.
@@ -151,14 +191,17 @@ function GroupTable({ epic, v, group, rows, mode, setMode, per, setPer }: {
   const setSort = (next: SortBy<SummaryKey> | null) => { setSortBy(next); setAt(0); };
   const files = new Map(v.files.map((f) => [f.id, f]));
   const nameOf = (id: number) => files.get(id)?.name ?? `File ${id}`;
-  const all = sortSummary(groupRows(rows, mode), sort, nameOf, v.statuses);
-  // A page holds whole files: with rows per device, every row of a file is on the file's page.
-  const order = [...new Set(all.map((r) => r.file_id))];
-  const size = per === 'all' ? order.length : Number(per);
-  const pages = Math.max(1, Math.ceil(order.length / Math.max(size, 1)));
+  // Combined: one row a file, with how many devices the file has in the ticked groups.
+  const deviceSets = new Map<number, Set<string>>();
+  for (const r of rows) deviceSets.set(r.file_id, (deviceSets.get(r.file_id) ?? new Set<string>()).add(r.device));
+  const devicesIn = (fileId: number) => deviceSets.get(fileId)?.size ?? 0;
+  const all = sortSummary(groupRows(rows, mode), sort, nameOf, v.statuses, mode === 'combined' ? (r) => devicesIn(r.file_id) : undefined);
+  // A page holds the rows the table shows in its mode: a file each when combined, a device or device type of a file otherwise.
+  const unit = mode === 'combined' ? 'Files' : 'Rows';
+  const size = per === 'all' ? all.length : Number(per);
+  const pages = Math.max(1, Math.ceil(all.length / Math.max(size, 1)));
   const page = Math.min(at, pages - 1);
-  const onPage = new Set(order.slice(page * size, (page + 1) * size));
-  const list = all.filter((r) => onPage.has(r.file_id));
+  const list = all.slice(page * size, (page + 1) * size);
   // A status left out of the total (Out Of Scope, Other) gets a column only when this table has some.
   const cols = v.statuses.filter((s) => !s.excluded || rows.some((r) => (r.counts[s.key] ?? 0) > 0));
   const counted = v.statuses.filter((s) => !s.excluded).map((s) => s.key);
@@ -168,27 +211,15 @@ function GroupTable({ epic, v, group, rows, mode, setMode, per, setPer }: {
     for (const [k, n] of Object.entries(r.counts)) sum.counts[k] = (sum.counts[k] ?? 0) + n;
   }
   const shownStatuses = v.statuses.filter((s) => !s.excluded);
-  const row = (r: Schemas['SummaryRow'], m: RowMode, sub = false) => {
+  const row = (r: Schemas['SummaryRow']) => {
     const name = nameOf(r.file_id);
-    const where = m === 'split' ? { device: r.device } : m === 'family' ? { family: r.family } : {};
-    const on = m === 'combined' ? '' : ` on ${r.device}`;
-    const search = (status: string[]) => ({ anken: epic, status, file: r.file_id, scope: v.manage_scope ? [group.key] : undefined, ...where });
-    const expandable = m === 'combined' && !sub;
-    const isOpen = open.includes(r.file_id);
+    const where = mode === 'split' ? { device: r.device } : mode === 'family' ? { family: r.family } : {};
+    const on = mode === 'combined' ? '' : ` on ${r.device}`;
+    const search = (status: string[]) => ({ anken: epic, status, file: r.file_id, scope: scopeOf, ...where });
     return (
-      <tr key={`${r.file_id}|${r.device}|${sub}`} className={sub ? 'tc-sub' : undefined}>
-        <td>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-            {expandable && (
-              <IconButton icon={isOpen ? 'chevron-down' : 'chevron-right'} size="sm" label={`${isOpen ? 'Hide' : 'Show'} the devices of ${name}`}
-                aria-expanded={isOpen} onClick={() => setOpen((o) => (isOpen ? o.filter((x) => x !== r.file_id) : [...o, r.file_id]))} />
-            )}
-            {sub ? <span className="muted" style={{ paddingLeft: 38 }}>{r.device}</span> : (
-              <span className="heading" style={{ fontWeight: 600, overflowWrap: 'anywhere', minWidth: 0 }}>{name}</span>
-            )}
-          </span>
-        </td>
-        {mode !== 'combined' && <td>{r.device}</td>}
+      <tr key={`${r.file_id}|${r.device}`}>
+        <td><span className="heading" style={{ fontWeight: 600, overflowWrap: 'anywhere', minWidth: 0 }}>{name}</span></td>
+        {mode === 'combined' ? <td className="num mono">{devicesIn(r.file_id)}</td> : <td>{r.device}</td>}
         <td className="num mono" style={{ fontWeight: 700 }}>
           <Link to="/testing/detail" search={search(counted)} aria-label={`${r.total} cases in ${name}${on}`} className="tc-count" style={{ color: 'var(--text-heading)' }}>{r.total}</Link>
         </td>
@@ -207,20 +238,38 @@ function GroupTable({ epic, v, group, rows, mode, setMode, per, setPer }: {
   };
   const th = (k: SummaryKey, label: string, num = false, color?: string) => <SortTh key={k} k={k} label={label} sort={sort} onSort={setSort} num={num} color={color} />;
   return (
-    <section className="card" aria-label={group.label} style={{ minWidth: 0 }}>
+    <section className="card" aria-label={title} style={{ minWidth: 0 }}>
       <div className="tc-bar">
-        <span className="title">{group.label}</span>
-        {group.excluded && <span className="tc-chip" style={{ background: 'var(--surface-hover)', color: 'var(--text-muted)' }}>Not in total</span>}
+        <span className="title">{title}</span>
+        {side === 'out' && <span className="tc-chip" style={{ background: 'var(--surface-hover)', color: 'var(--text-muted)' }}>Not in total</span>}
         <span className="eyebrow">{sum.total} case{sum.total === 1 ? '' : 's'} counted</span>
         <span className="spacer" />
         <span className="tc-exec eyebrow">{pct(executedOf(sum, v.statuses), sum.total)} executed<StackBar counts={sum.counts} statuses={shownStatuses} /></span>
         <span className="eyebrow">Rows</span>
-        <Seg outline label="Rows" items={MODES} value={mode} onPick={setMode} />
+        <Seg outline label="Rows" items={MODES} value={mode} onPick={(m) => { setAt(0); setView({ mode: m }); }} />
       </div>
+      <div className="tc-scopes">
+        {v.manage_scope && (
+          <div className="tc-scopes-ticks" role="group" aria-label={`Scope groups of ${title}`}>
+            {groups.map((g) => (
+              <label key={g.key}>
+                <input type="checkbox" checked={pickedSet.has(g.key)} onChange={() => { setAt(0); toggle(g.key); }} />{g.label}
+              </label>
+            ))}
+          </div>
+        )}
+        <span className="spacer" />
+        <span className="eyebrow">Files</span>
+        <Seg outline label="File status" items={stateItems} value={view.state ?? 'all'}
+          onPick={(st) => { setAt(0); setView({ state: st === 'all' ? undefined : st }); }} />
+      </div>
+      {!rows.length ? (
+        <div style={{ padding: 20, color: 'var(--text-muted)' }}>{!picked.length ? 'Tick a scope group to see its files.' : view.state ? `No ${view.state === 'nys' ? 'NYS' : view.state === 'wip' ? 'WIP' : 'Done'} files.` : 'No cases in the ticked scope groups.'}</div>
+      ) : <>
       <div style={{ overflowX: 'auto' }}>
         <table className="tc-table tc-sum">
           <colgroup>
-            <col />{mode !== 'combined' && <col />}
+            <col /><col />
             {[{ key: 'total' }, ...cols].map((s) => <col key={s.key} className="tc-eq" />)}
             <col />
           </colgroup>
@@ -228,23 +277,18 @@ function GroupTable({ epic, v, group, rows, mode, setMode, per, setPer }: {
             <tr>
               <SortTh k="file" label="File" sort={sort} onSort={setSort} width={fileW}>
                 <ColumnResizer label="Resize the File column" width={fileW} onChange={(px) => setFileWidth(px == null ? '' : String(px))} />
-              </SortTh>{mode !== 'combined' && th('device', mode === 'split' ? 'Device' : 'Device type')}
+              </SortTh>{th('device', mode === 'split' ? 'Device' : mode === 'family' ? 'Device type' : 'Devices', mode === 'combined')}
               {th('total', 'Total', true)}
               {cols.map((s) => th(`s:${s.key}`, s.label, true, countColor(s, 1)))}
               {th('executed', 'Executed', true)}
             </tr>
           </thead>
           <tbody>
-            {list.map((r) => (
-              <Fragment key={`${r.file_id}|${r.device}`}>
-                {row(r, mode)}
-                {mode === 'combined' && open.includes(r.file_id) && rows.filter((x) => x.file_id === r.file_id).map((x) => row(x, 'split', true))}
-              </Fragment>
-            ))}
+            {list.map(row)}
           </tbody>
           <tfoot>
             <tr>
-              <td>Total</td>{mode !== 'combined' && <td />}
+              <td>Total</td><td />
               <td className="num mono">{sum.total}</td>
               {cols.map((s) => <td key={s.key} className="num mono" style={{ color: countColor(s, sum.counts[s.key] ?? 0) }}>{sum.counts[s.key] ?? 0}</td>)}
               <td className="num mono">{pct(executedOf(sum, v.statuses), sum.total)}</td>
@@ -252,18 +296,19 @@ function GroupTable({ epic, v, group, rows, mode, setMode, per, setPer }: {
           </tfoot>
         </table>
       </div>
-      {order.length > 5 && (
+      {all.length > 5 && (
         <div className="tc-pager">
-          <span className="eyebrow">Files {page * size + 1}–{Math.min((page + 1) * size, order.length)} of {order.length}</span>
+          <span className="eyebrow">{unit} {page * size + 1}–{Math.min((page + 1) * size, all.length)} of {all.length}</span>
           {pages > 1 && <>
             <IconButton icon="chevron-left" size="sm" label="Previous page" disabled={page === 0} onClick={() => setAt(page - 1)} />
             <IconButton icon="chevron-right" size="sm" label="Next page" disabled={page === pages - 1} onClick={() => setAt(page + 1)} />
           </>}
           <span className="spacer" />
-          <span className="eyebrow">Files per page</span>
-          <Seg outline label="Files per page" items={PER} value={per} onPick={(p) => { setAt(0); setPer(p); }} />
+          <span className="eyebrow">{unit} per page</span>
+          <Seg outline label={`${unit} per page`} items={PER} value={per} onPick={(p) => { setAt(0); setView({ per: p }); }} />
         </div>
       )}
+      </>}
     </section>
   );
 }

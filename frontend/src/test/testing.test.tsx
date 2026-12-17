@@ -1053,7 +1053,9 @@ describe('Testing › Summary and Detail', () => {
     );
     const { router } = renderApp('/testing?anken=PAY-1100');
     expect(within(await screen.findByRole('group', { name: 'Totals' })).getByText('45')).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'All' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'In scope' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Out scope' })).toBeNull();
+    expect(screen.queryByRole('group', { name: /^Scope groups of/ })).toBeNull();
     await router.navigate({ to: '/testing/detail', search: { anken: 'PAY-1100', scope: ['JP'], status: [] } });
     const chips = await screen.findByRole('group', { name: 'Scope groups' });
     expect(within(chips).getAllByRole('button')).toHaveLength(1);
@@ -1070,26 +1072,29 @@ describe('Testing › Summary and Detail', () => {
     const { router } = renderApp('/testing?anken=PAY-1100');
     const kpis = await screen.findByRole('group', { name: 'Totals' });
     expect(within(kpis).getByText('42')).toBeTruthy(); // the JP group is not in the total
-    const fpt = screen.getByRole('region', { name: 'FPT' });
-    expect(within(screen.getByRole('region', { name: 'JP' })).getByText('Not in total')).toBeTruthy();
+    const fpt = screen.getByRole('region', { name: 'In scope' });
+    expect(within(screen.getByRole('region', { name: 'Out scope' })).getByText('Not in total')).toBeTruthy();
     expect(within(fpt).queryByText(/ITA Execute › Login/)).toBeNull(); // the file name only, no function
     fireEvent.click(within(fpt).getByRole('link', { name: '2 NG in TC_Sample_02.xlsx' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/testing/detail'));
-    expect(router.state.location.search).toMatchObject({ status: ['NG'], file: 7, scope: ['FPT'] });
+    expect(router.state.location.search).toMatchObject({ status: ['NG'], file: 7, scope: ['FPT', 'JM'] });
 
     const counted = ['OK', 'NG', 'NG-OK', 'Pending', 'Cancel', 'NYS'];
     await router.navigate({ to: '/testing', search: { anken: 'PAY-1100' } });
-    const total = within(await screen.findByRole('region', { name: 'FPT' })).getAllByRole('link', { name: /cases in TC_Sample_02\.xlsx/ })[0];
+    const total = within(await screen.findByRole('region', { name: 'In scope' })).getAllByRole('link', { name: /cases in TC_Sample_02\.xlsx/ })[0];
     fireEvent.click(total);
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ status: counted, file: 7, scope: ['FPT'] }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ status: counted, file: 7, scope: ['FPT', 'JM'] }));
     await router.navigate({ to: '/testing', search: { anken: 'PAY-1100' } });
     fireEvent.click(within(await screen.findByRole('group', { name: 'Totals' })).getByRole('link', { name: /^Total/ }));
     await waitFor(() => expect(router.state.location.search).toMatchObject({ status: counted, scope: ['FPT', 'JM'] }));
 
-    await router.navigate({ to: '/testing', search: { anken: 'PAY-1100', rows: 'split' } });
-    const split = await screen.findByRole('region', { name: 'FPT' });
+    await router.navigate({ to: '/testing', search: { anken: 'PAY-1100', inRows: 'split' } });
+    const split = await screen.findByRole('region', { name: 'In scope' });
     fireEvent.click(within(split).getByRole('link', { name: '5 OK in TC_Sample_02.xlsx on iPad Air' }));
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ status: ['OK'], file: 7, scope: ['FPT'], device: 'iPad Air' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ status: ['OK'], file: 7, scope: ['FPT', 'JM'], device: 'iPad Air' }));
+
+    await router.navigate({ to: '/testing', search: { anken: 'PAY-1100', inScopes: ['JM'] } }); // JM Support has no cases here
+    expect(await within(await screen.findByRole('region', { name: 'In scope' })).findByText('No cases in the ticked scope groups.')).toBeTruthy();
   });
 
   it('shows a Summary card: the totals of the shown statuses on the left, the ring of their shares on the right', async () => {
@@ -1116,7 +1121,7 @@ describe('Testing › Summary and Detail', () => {
     expect(router.state.location.search).toMatchObject({ status: ['NG'], phase: 'ITA' });
   });
 
-  it('puts the phase picker in the Summary header and the Rows buttons in each scope table header', async () => {
+  it('puts the phase picker in the Summary header and the Rows buttons of its own in each scope table header', async () => {
     const { router } = renderApp('/testing?anken=PAY-1100');
     const card = await screen.findByRole('region', { name: 'Summary' });
     expect(screen.queryByRole('region', { name: 'Filters' })).toBeNull();
@@ -1125,27 +1130,32 @@ describe('Testing › Summary and Detail', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Which phase a file is in' }));
     expect(within(card).getByText(/A file belongs to the phase/)).toBeTruthy();
     expect(within(card).queryByRole('button', { name: 'Split' })).toBeNull();
-    expect(within(screen.getByRole('region', { name: 'JP' })).getByRole('button', { name: 'Split' })).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('region', { name: 'FPT' })).getByRole('button', { name: 'Split' }));
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ rows: 'split' }));
-    expect(within(screen.getByRole('region', { name: 'JP' })).getByRole('button', { name: 'Split' }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(within(screen.getByRole('region', { name: 'In scope' })).getByRole('button', { name: 'Split' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ inRows: 'split' }));
+    expect(router.state.location.search).not.toHaveProperty('outRows');
+    // the Rows buttons change their own table only
+    const out = within(screen.getByRole('region', { name: 'Out scope' }));
+    expect(out.getByRole('button', { name: 'Split' }).getAttribute('aria-pressed')).toBe('false');
+    expect(out.getByRole('button', { name: 'Combined' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(screen.getByRole('region', { name: 'In scope' })).getAllByRole('columnheader').map((h) => h.textContent)).toContain('Device');
+    expect(out.getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Device');
   });
 
   it('resizes the File column of every scope table and keeps the width', async () => {
     renderApp('/testing?anken=PAY-1100');
-    const fpt = within(await screen.findByRole('region', { name: 'FPT' }));
+    const fpt = within(await screen.findByRole('region', { name: 'In scope' }));
     const handle = fpt.getByRole('separator', { name: 'Resize the File column' });
     fireEvent.keyDown(handle, { key: 'ArrowRight' });
     fireEvent.keyDown(handle, { key: 'ArrowRight' });
     const width = (name: string) => (within(screen.getByRole('region', { name })).getAllByRole('columnheader')[0] as HTMLElement).style.width;
-    expect(width('FPT')).toBe('252px'); // 220 + 2 × 16
-    expect(width('JP')).toBe('252px');
+    expect(width('In scope')).toBe('252px'); // 220 + 2 × 16
+    expect(width('Out scope')).toBe('252px');
     cleanup();
     renderApp('/testing?anken=PAY-1100');
-    await screen.findByRole('region', { name: 'FPT' });
-    expect(width('FPT')).toBe('252px');
-    fireEvent.doubleClick(within(screen.getByRole('region', { name: 'FPT' })).getByRole('separator', { name: 'Resize the File column' }));
-    expect(width('FPT')).toBe('');
+    await screen.findByRole('region', { name: 'In scope' });
+    expect(width('In scope')).toBe('252px');
+    fireEvent.doubleClick(within(screen.getByRole('region', { name: 'In scope' })).getByRole('separator', { name: 'Resize the File column' }));
+    expect(width('In scope')).toBe('');
   });
 
   it('pages each scope table by 5, 10 or every file, 10 by default, and shows no function under the file name', async () => {
@@ -1155,7 +1165,7 @@ describe('Testing › Summary and Detail', () => {
       rows: many.map((f) => ({ scope_group: 'FPT', file_id: f.id, device: 'iPhone 15', family: 'iPhone', counts: { OK: 1 }, total: 1 })),
     })));
     const { router } = renderApp('/testing?anken=PAY-1100');
-    const fpt = within(await screen.findByRole('region', { name: 'FPT' }));
+    const fpt = within(await screen.findByRole('region', { name: 'In scope' }));
     const names = () => fpt.getAllByRole('row').filter((r) => r.parentElement?.tagName === 'TBODY')
       .map((r) => r.textContent?.match(/TC_Many_\d+/)?.[0]);
     expect(fpt.getAllByRole('columnheader')[0].textContent).toBe('File');
@@ -1166,20 +1176,106 @@ describe('Testing › Summary and Detail', () => {
     expect(names()).toEqual(['TC_Many_11', 'TC_Many_12']);
     expect(within(fpt.getByRole('row', { name: /^Total/ })).getAllByText('12').length).toBeGreaterThan(0); // the total is still every file
     fireEvent.click(fpt.getByRole('button', { name: '5' }));
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ per: '5' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ inPer: '5' }));
     expect(names()).toHaveLength(5);
     expect(fpt.getByText('Files 1–5 of 12')).toBeTruthy();
     fireEvent.click(fpt.getByRole('button', { name: 'All' }));
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ per: 'all' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ inPer: 'all' }));
     expect(names()).toHaveLength(12);
     expect(fpt.queryByRole('button', { name: 'Next page' })).toBeNull();
   });
 
+  it('shows an In scope and an Out scope table whose ticked scope groups add up per file', async () => {
+    server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({
+      ...summary, rows: [...summary.rows,
+        { scope_group: 'JM', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: { OK: 4 }, total: 4 },
+        { scope_group: 'Other', file_id: 8, device: 'iPhone 15', family: 'iPhone', counts: { NYS: 2 }, total: 2 }],
+    })));
+    const { router } = renderApp('/testing?anken=PAY-1100');
+    const inScope = within(await screen.findByRole('region', { name: 'In scope' }));
+    const out = within(screen.getByRole('region', { name: 'Out scope' }));
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label')).filter((n) => /scope$/.test(n ?? ''))).toEqual(['In scope', 'Out scope']);
+    const ticks = (t: typeof inScope, name: string) => within(t.getByRole('group', { name })).getAllByRole('checkbox') as HTMLInputElement[];
+    expect(ticks(inScope, 'Scope groups of In scope').map((c) => [c.parentElement?.textContent, c.checked])).toEqual([['FPT', true], ['JM Support', true]]);
+    expect(ticks(out, 'Scope groups of Out scope').map((c) => c.parentElement?.textContent)).toEqual(['JP', 'Other']);
+    expect(inScope.getByRole('link', { name: '34 cases in TC_Sample_02.xlsx' })).toBeTruthy(); // FPT 30 + JM 4
+    expect(out.getByRole('link', { name: '3 cases in TC_Sample_02.xlsx' })).toBeTruthy();
+    expect(out.getByRole('link', { name: '2 cases in TC_Sample_04.xlsx' })).toBeTruthy();
+
+    fireEvent.click(ticks(inScope, 'Scope groups of In scope')[1]);
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ inScopes: ['FPT'] }));
+    expect(inScope.getByRole('link', { name: '30 cases in TC_Sample_02.xlsx' })).toBeTruthy();
+    expect(out.getByRole('link', { name: '3 cases in TC_Sample_02.xlsx' })).toBeTruthy(); // the other table keeps its ticks
+    fireEvent.click(inScope.getByRole('link', { name: '2 NG in TC_Sample_02.xlsx' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ status: ['NG'], file: 7, scope: ['FPT'] }));
+
+    await router.navigate({ to: '/testing', search: { anken: 'PAY-1100', inScopes: [] } });
+    expect(await within(await screen.findByRole('region', { name: 'In scope' })).findByText('Tick a scope group to see its files.')).toBeTruthy();
+  });
+
+  it('counts the files of a scope table by state and shows the files of one state', async () => {
+    const f = (id: number) => ({ id, name: `TC_State_${id}.xlsx`, task: null, function: null, phase: null });
+    const r = (file_id: number, scope_group: string, c: Record<string, number>) => ({
+      scope_group, file_id, device: 'iPhone 15', family: 'iPhone', counts: c, total: Object.values(c).reduce((a, b) => a + b, 0) });
+    server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({
+      ...summary, files: [f(1), f(2), f(3), f(4)],
+      rows: [
+        r(1, 'FPT', { OK: 28, Cancel: 2 }), // Done
+        r(2, 'FPT', { OK: 20, Pending: 1, NYS: 9 }), // WIP
+        r(3, 'FPT', { NYS: 30 }), // NYS
+        r(4, 'FPT', { OK: 5, OOS: 3 }), r(4, 'JM', { NYS: 2 }), // WIP; Done once JM Support is unticked (Out Of Scope does not count)
+      ],
+    })));
+    const { router } = renderApp('/testing?anken=PAY-1100');
+    const table = within(await screen.findByRole('region', { name: 'In scope' }));
+    const states = () => within(table.getByRole('group', { name: 'File status' })).getAllByRole('button').map((b) => b.textContent);
+    expect(states()).toEqual(['Total 4', 'Done 1', 'WIP 2', 'NYS 1']);
+    const files = () => table.getAllByRole('row').filter((x) => x.parentElement?.tagName === 'TBODY').map((x) => x.textContent?.match(/TC_State_\d/)?.[0]);
+
+    fireEvent.click(table.getByRole('button', { name: 'WIP 2' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ inState: 'wip' }));
+    expect(files()).toEqual(['TC_State_2', 'TC_State_4']);
+    expect(within(table.getByRole('row', { name: /^Total/ })).getAllByText('40').length).toBeGreaterThan(0); // the total of the shown files: 30 + 10
+
+    fireEvent.click(within(table.getByRole('group', { name: 'Scope groups of In scope' })).getAllByRole('checkbox')[1]);
+    await waitFor(() => expect(states()).toEqual(['Total 4', 'Done 2', 'WIP 1', 'NYS 1']));
+    expect(files()).toEqual(['TC_State_2']);
+
+    fireEvent.click(table.getByRole('button', { name: 'Total 4' }));
+    await waitFor(() => expect(router.state.location.search).not.toHaveProperty('inState'));
+    expect(files()).toHaveLength(4);
+  });
+
+  it('pages the rows of the Rows mode: files when combined, a device of a file when split', async () => {
+    const many = Array.from({ length: 6 }, (_, i) => ({ id: 100 + i, name: `TC_Many_${i + 1}.xlsx`, task: null, function: null, phase: null }));
+    server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({
+      ...summary, files: many,
+      rows: many.flatMap((f) => ['iPhone 15', 'iPad Air'].map((device) => ({ scope_group: 'FPT', file_id: f.id, device, family: device.startsWith('iPad') ? 'iPad' : 'iPhone', counts: { OK: 1 }, total: 1 }))),
+    })));
+    const { router } = renderApp('/testing?anken=PAY-1100');
+    const table = within(await screen.findByRole('region', { name: 'In scope' }));
+    const body = () => table.getAllByRole('row').filter((r) => r.parentElement?.tagName === 'TBODY');
+    fireEvent.click(table.getByRole('button', { name: '5' }));
+    expect(await table.findByText('Files 1–5 of 6')).toBeTruthy();
+    expect(body()).toHaveLength(5);
+    fireEvent.click(table.getByRole('button', { name: 'Split' }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ inRows: 'split' }));
+    expect(table.getByText('Rows 1–5 of 12')).toBeTruthy();
+    expect(body()).toHaveLength(5);
+    expect(table.getByRole('group', { name: 'Rows per page' })).toBeTruthy();
+    fireEvent.click(table.getByRole('button', { name: 'By device type' }));
+    expect(await table.findByText('Rows 1–5 of 12')).toBeTruthy();
+  });
+
   it('formats each scope table like the source tool: total first, coloured counts, executed, a total row, sorting', async () => {
     renderApp('/testing?anken=PAY-1100');
-    const fpt = await screen.findByRole('region', { name: 'FPT' });
+    const fpt = await screen.findByRole('region', { name: 'In scope' });
     const heads = within(fpt).getAllByRole('columnheader').map((h) => h.textContent);
-    expect(heads).toEqual(['File', 'Total', 'OK', 'NG', 'NG-OK', 'Pending', 'Cancel', 'NYS', 'Executed']); // all-zero excluded columns left out
+    expect(heads).toEqual(['File', 'Devices', 'Total', 'OK', 'NG', 'NG-OK', 'Pending', 'Cancel', 'NYS', 'Executed']); // all-zero excluded columns left out
+    // combined: one row a file with its device count, no rows to unfold
+    const first = within(fpt).getAllByRole('row').filter((r) => r.parentElement?.tagName === 'TBODY')[0];
+    expect(within(first).getAllByRole('cell').slice(0, 2).map((c) => c.textContent)).toEqual(['TC_Sample_02.xlsx', '2']);
+    expect(within(fpt).queryByRole('button', { name: /devices of/ })).toBeNull();
     expect((within(fpt).getByRole('link', { name: '2 NG in TC_Sample_02.xlsx' }) as HTMLElement).style.color).toBe('var(--hl-red-fg)');
     const body = () => within(fpt).getAllByRole('row').filter((r) => r.parentElement?.tagName === 'TBODY').map((r) => r.textContent ?? '');
     expect(body()[0]).toContain('60%'); // 18 executed of 30
@@ -1200,13 +1296,13 @@ describe('Testing › Summary and Detail', () => {
   it('shows one phase: its files only, on Summary and Detail', async () => {
     server.use(http.get(`${API}/PAY-1100/cases`, () => HttpResponse.json([...cases, { ...cases[0], file_id: 8, case_no: '30' }])));
     const { router } = renderApp('/testing?anken=PAY-1100');
-    const fpt = await screen.findByRole('region', { name: 'FPT' });
+    const fpt = await screen.findByRole('region', { name: 'In scope' });
     expect(within(fpt).getByText('TC_Sample_04.xlsx')).toBeTruthy();
     const picker = screen.getByRole('combobox', { name: 'Phase' }) as HTMLSelectElement;
     expect([...picker.options].map((o) => o.text)).toEqual(['Every phase', 'ITA']);
     fireEvent.change(picker, { target: { value: 'ITA' } });
     await waitFor(() => expect(router.state.location.search).toMatchObject({ phase: 'ITA' }));
-    await waitFor(() => expect(within(screen.getByRole('region', { name: 'FPT' })).queryByText('TC_Sample_04.xlsx')).toBeNull());
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'In scope' })).queryByText('TC_Sample_04.xlsx')).toBeNull());
     expect(within(screen.getByRole('group', { name: 'Totals' })).getByText('30')).toBeTruthy(); // file 7's FPT cases only
     fireEvent.click(within(screen.getByRole('group', { name: 'Totals' })).getByRole('link', { name: /^Total/ }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/testing/detail'));

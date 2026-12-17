@@ -23,13 +23,13 @@ export type RowMode = 'split' | 'family' | 'combined';
  * are added up. Sums do not change across modes. A combined row has no device or family; a family row's device is its family.
  */
 export function groupRows(rows: Row[], mode: RowMode): Row[] {
-  if (mode === 'split') return rows;
   const out = new Map<string, Row>();
   for (const r of rows) {
-    const k = `${r.scope_group}\u0000${r.file_id}\u0000${mode === 'family' ? r.family : ''}`;
+    const k = `${r.scope_group}\u0000${r.file_id}\u0000${mode === 'split' ? r.device : mode === 'family' ? r.family : ''}`;
     const have = out.get(k);
     if (!have) {
-      out.set(k, { ...r, device: mode === 'family' ? r.family : '', family: mode === 'family' ? r.family : '', counts: { ...r.counts } });
+      out.set(k, mode === 'split' ? { ...r, counts: { ...r.counts } }
+        : { ...r, device: mode === 'family' ? r.family : '', family: mode === 'family' ? r.family : '', counts: { ...r.counts } });
       continue;
     }
     have.total += r.total;
@@ -54,6 +54,29 @@ export function statusTotals(view: Schemas['SummaryView'], fileId?: number): { t
   return out;
 }
 
+/** Where a file stands in the Summary: every counted case done, some still to do, or none run yet. */
+export type FileState = 'done' | 'wip' | 'nys';
+
+/**
+ * The state of each file from its counted cases (an excluded status, such as Out Of Scope or Other, left out), over the given
+ * rows: NYS when every case is still empty (not yet run), Done when none is left to do (no Pending, no NYS), else WIP.
+ */
+export function fileStates(rows: Row[], statuses: Status[]): Map<number, FileState> {
+  const per = new Map<number, { n: number; left: number; empty: number }>();
+  for (const r of rows) {
+    const f = per.get(r.file_id) ?? { n: 0, left: 0, empty: 0 };
+    for (const s of statuses) {
+      const k = r.counts[s.key] ?? 0;
+      if (!k || s.excluded) continue;
+      f.n += k;
+      if (s.remaining) f.left += k;
+      if (s.empty) f.empty += k;
+    }
+    per.set(r.file_id, f);
+  }
+  return new Map([...per].map(([id, f]) => [id, f.empty === f.n ? 'nys' : f.left === 0 ? 'done' : 'wip']));
+}
+
 /** The cases of a row with an executed status (OK, NG, NG-OK). */
 export const executedOf = (r: { counts: Record<string, number> }, statuses: Status[]) =>
   statuses.filter((s) => s.executed).reduce((a, s) => a + (r.counts[s.key] ?? 0), 0);
@@ -61,13 +84,17 @@ export const executedOf = (r: { counts: Record<string, number> }, statuses: Stat
 /** A Summary column: the file, the device, the total, a status (`s:` and its key) or the executed share. */
 export type SummaryKey = 'file' | 'device' | 'total' | 'executed' | `s:${string}`;
 
-/** The rows sorted by a column (as they come when unsorted); executed sorts by its share of the row's total. */
-export function sortSummary(rows: Row[], sort: SortBy<SummaryKey> | null, nameOf: (fileId: number) => string, statuses: Status[]): Row[] {
+/**
+ * The rows sorted by a column (as they come when unsorted); executed sorts by its share of the row's total. The device column
+ * sorts by `deviceOf` when given (a combined row: its file's device count), else by the device name.
+ */
+export function sortSummary(rows: Row[], sort: SortBy<SummaryKey> | null, nameOf: (fileId: number) => string, statuses: Status[],
+  deviceOf?: (r: Row) => string | number): Row[] {
   if (!sort) return rows;
   const { key } = sort;
   return sortBy(rows, (r) => {
     if (key === 'file') return nameOf(r.file_id);
-    if (key === 'device') return r.device;
+    if (key === 'device') return deviceOf ? deviceOf(r) : r.device;
     if (key === 'total') return r.total;
     if (key === 'executed') return r.total ? executedOf(r, statuses) / r.total : 0;
     return r.counts[key.slice(2)] ?? 0;

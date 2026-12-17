@@ -5,11 +5,17 @@ const words = z.array(z.string()).optional().catch(undefined);
 /** One test phase (spec 2026-12-13, rule 9): only the files linked to its Execute Task; unset, every phase. */
 const phase = z.string().min(1).optional().catch(undefined);
 
-/** Summary: `file` narrows the figures to one test case file (the Function matrix chip links here); `rows` how a file is listed. */
+const rowMode = z.enum(['split', 'family', 'combined']).optional().catch(undefined);
+const perPage = z.enum(['5', '10', 'all']).optional().catch(undefined);
+const fileState = z.enum(['done', 'wip', 'nys']).optional().catch(undefined);
+/**
+ * Summary: `file` narrows the figures to one test case file (the Function matrix chip links here). Each of the In scope and
+ * Out scope tables has its own: how a file is listed (`inRows`, `outRows`; unset, combined), rows per page (`inPer`,
+ * `outPer`; unset, 10), the scope groups it shows (`inScopes`, `outScopes`; unset, every group of the table) and the files
+ * of one state only (`inState`, `outState`: done, wip or nys; unset, every file).
+ */
 export const summarySearch = z.object({
-  phase, file: fileId, rows: z.enum(['split', 'family', 'combined']).optional().catch(undefined),
-  /** Files per page of each scope table; unset, 10. */
-  per: z.enum(['5', '10', 'all']).optional().catch(undefined),
+  phase, file: fileId, inRows: rowMode, outRows: rowMode, inPer: perPage, outPer: perPage, inScopes: words, outScopes: words, inState: fileState, outState: fileState,
 });
 /** Burndown: `file` draws one linked file; without it, every linked file of the anken. */
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined);
