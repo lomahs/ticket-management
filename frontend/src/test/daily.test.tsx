@@ -44,7 +44,7 @@ function content(date: string, note: string, kept = true) {
           { id: 'F07', name: 'Receipt screen', ba_id: 'binh', steps: [
             ...done('PAY-130'), step('PAY-1304', 'jmr', 'N', { assignee_id: 'tanaka', with_jm: true }), step('PAY-1305', 'fixj', 'N')] }] }),
         task('PAY-1160', 'Requirement study', { unmatched: 2, tickets: [ticket('PAY-1161', 'an'), ticket('PAY-1162', 'binh'),
-          ticket('PAY-1163', 'an', 'Glossary', { status: 'R', planned_end: '2026-10-06', late: true, late_days: 1 })] }),
+          ticket('PAY-1163', 'an', 'Glossary', { status: 'W', planned_end: '2026-10-06', late: true, late_days: 1 })] }),
         task('PAY-1150', 'Design review', { state: 'done', pct: 100, closed: 1, total: 1, tickets: [ticket('PAY-1151', 'an', 'Design review')] }),
       ] },
     ],
@@ -93,7 +93,9 @@ describe('Daily Overview', () => {
     const fo = screen.getByRole('region', { name: 'Function overview' });
     const card = (name: RegExp) => within(fo).getByRole('button', { name });
     expect(card(/^Payment flow revision/).getAttribute('aria-expanded')).toBe('true');
-    expect(card(/^Payment flow revision/).textContent).toContain('1 late');
+    expect(card(/^Payment flow revision/).textContent).toContain('1 function late');
+    expect(card(/^Payment flow revision/).textContent).toContain('3 functions in progress');
+    expect(within(fo).getByText('48% · 20/60 sub-tasks done')).toBeTruthy();
     expect(card(/^Requirement study/).getAttribute('aria-expanded')).toBe('true'); // a late ticket
     expect(card(/^Design review/).getAttribute('aria-expanded')).toBe('false'); // done
     expect(within(fo).getByText('Domestic card payment')).toBeTruthy();
@@ -122,7 +124,7 @@ describe('Daily Overview', () => {
     expect(dueNow.querySelector('.do-now')).toBeNull();
     expect(dueNow.querySelector('.do-dot')?.textContent).toBe('');
     expect((dueNow.querySelector('.do-dot') as HTMLElement).style.background).toBe('var(--do-due)');
-    expect(within(fo).getByRole('button', { name: 'Resolved · 1d late' })).toBeTruthy(); // a late single ticket
+    expect(within(fo).getByRole('button', { name: 'WIP · 1d late' })).toBeTruthy(); // a late single ticket
     expect(within(fo).getByText(/do not follow the name rule/).textContent).toContain('2 sub-tasks');
     expect(within(fo).getByRole('link', { name: 'Review in Ticket Check →' }).getAttribute('href')).toBe('/ticket-check?check=rule');
     // functions are sorted by their Create start
@@ -210,6 +212,38 @@ describe('Daily Overview', () => {
     renderApp('/daily?anken=PAY-1100&date=2026-10-06');
     const fo = await screen.findByRole('region', { name: 'Function overview' });
     expect(within(fo).getByText('None of the Daily phases had started on this day.')).toBeTruthy();
+  });
+
+  it('counts done, late and due sub-tasks per step and keeps the holder on a resolved JM Review', async () => {
+    const c = content('2026-10-07', '');
+    const counts = { closed: 8, total: 12, late: 1 };
+    c.groups = [{ name: 'Implement_Coding', state: 'current', pct: 48, ...counts, sub_phases: [
+      task('PAY-1102', 'Payment flow revision', { ...counts, functions: [
+        { id: 'A', name: 'Alpha', ba_id: 'an', steps: [
+          ...done('A'), step('A4', 'jmr', 'R', { assignee_id: 'tanaka', with_jm: true, planned_end: c.date }), step('A5', 'fixj', 'C')] },
+        { id: 'B', name: 'Bravo', ba_id: 'an', steps: [
+          step('B1', 'create', 'C'), step('B2', 'balr', 'W', { planned_end: c.date }),
+          step('B3', 'fixb', 'N', { late: true, late_days: 0 }), step('B4', 'jmr', 'N', { planned_end: null }), null] },
+        { id: 'C', name: 'Charlie', ba_id: 'an', steps: [
+          step('C1', 'create', 'C'), step('C2', 'balr', 'C'), step('C3', 'fixb', 'N', { planned_end: c.date })] }] })] }];
+    server.use(http.get('*/api/v1/daily', () => HttpResponse.json({ ...live([]), content: c })));
+    renderApp('/daily?anken=PAY-1100');
+    const fo = within(await screen.findByRole('region', { name: 'Function overview' }));
+    const fix = within(fo.getByLabelText('Fix Comment BAL: 1 of 3 done, 1 late, 1 due today'));
+    expect(fix.getByText('Done 1/3')).toBeTruthy();
+    expect(fix.getByText('1 late')).toBeTruthy();
+    expect(fix.getByText('1 due today')).toBeTruthy();
+    expect(fo.getByLabelText(/^Create: 3 of 3 done/).textContent).toBe('Done 3/3');
+    expect(fo.getByLabelText(/^JM Review: 1 of 2 done/).textContent).toBe('Done 1/2');
+    expect(fo.getByLabelText(/^Fix Comment JM: 1 of 1 done/).textContent).toBe('Done 1/1');
+    const header = fo.getByRole('button', { name: /^Payment flow revision/ });
+    expect(header.textContent).toContain('8/12 sub-tasks done');
+    expect(header.textContent).toContain('1 function late');
+    expect(header.textContent).toContain('1 function in progress');
+    const alpha = within(fo.getByText('Alpha').closest<HTMLElement>('.do-row')!);
+    expect(alpha.getByText('Done')).toBeTruthy();
+    expect(alpha.getByLabelText(/^With JM, reviewing · Tanaka\./).textContent).toBe('JM');
+    expect(alpha.getByRole('button', { name: 'JM Review · Resolved · due today' })).toBeTruthy();
   });
 
   it('sorts the functions by a step column: its start, then its end; the third click goes back to the normal order', async () => {

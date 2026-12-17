@@ -156,8 +156,8 @@ class ServiceReadsTest {
                 .containsExactly("2026-11-20", "2026-11-25", 3, 6, true);
         assertThat(p.phases()).extracting(x -> x.name()).containsExactly("Prepare", "Implement_Coding", "Function Unit Test");
         assertThat(p.phases().get(1).pct()).isEqualTo(72); // logged / (logged + remaining), JM Review left out
-        assertThat(p.phases().get(1).closed()).isEqualTo(22); // the 12 JM Reviews are left out
-        assertThat(p.phases().get(1).total()).isEqualTo(48);
+        assertThat(p.phases().get(1).closed()).isEqualTo(26); // 22 closed team steps, 1 resolved and 3 closed JM Reviews
+        assertThat(p.phases().get(1).total()).isEqualTo(60);
         assertThat(p.memberIds()).containsExactlyInAnyOrder("an", "binh", "chi", "dung", "minh", "tanaka");
         assertThat(cards.get("CRM-400").hasFunctions()).isFalse();
     }

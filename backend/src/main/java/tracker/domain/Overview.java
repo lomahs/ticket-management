@@ -31,8 +31,8 @@ public final class Overview {
     }
 
     /**
-     * Progress of a phase from its sub-tasks' effort: spent / (spent + remaining), plus its schedule roll-up. JM Review sub-tasks
-     * are client effort: they are left out of the progress, the hours and closed/total, not out of the dates and the schedule.
+     * All sub-tasks, including JM Review, count towards the total, dates and schedule. Resolved and Closed count as done.
+     * Team hours and progress (spent / (spent + remaining)) exclude JM Review because it is client effort.
      */
     public static PhaseRollup phaseRollup(String name, List<Issue> all, Map<String, IssueSchedule> schedules) {
         List<Issue> subtasks = all.stream().filter(i -> !Steps.isJmReview(i)).toList();
@@ -41,8 +41,8 @@ public final class Overview {
         double spent = Numbers.round(subtasks.stream().mapToDouble(Issue::loggedH).sum(), 2);
         double remaining = Numbers.round(subtasks.stream().mapToDouble(Issue::remainingH).sum(), 2);
         int pct = spent + remaining > 0 ? (int) Math.round(spent / (spent + remaining) * 100) : 0;
-        int closed = (int) subtasks.stream().filter(i -> i.status() == Status.CLOSED).count();
-        return new PhaseRollup(name, pct, closed, subtasks.size(), start, end, spent, remaining,
+        int closed = (int) all.stream().filter(i -> i.status() == Status.RESOLVED || i.status() == Status.CLOSED).count();
+        return new PhaseRollup(name, pct, closed, all.size(), start, end, spent, remaining,
                 scheduleRollup(all, schedules));
     }
 

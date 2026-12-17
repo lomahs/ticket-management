@@ -75,14 +75,23 @@ class AnalysisOverviewTest {
     }
 
     @Test
-    void phaseProgressIgnoresJmReview() {
+    void phaseCountsJmReviewButExcludesItsEffort() {
         Issue a = issue().key("A").fid("F1").step(StepKind.CREATE).status(Status.CLOSED).logged(6).remaining(0).build();
         Issue jm = issue().key("B").fid("F1").step(StepKind.JM_REVIEW).status(Status.WIP).logged(1).remaining(3).build();
         Overview.PhaseRollup p = Overview.phaseRollup("Prepare", List.of(a, jm), sched(a, jm));
         assertThat(p.pct()).isEqualTo(100);
-        assertThat(List.of(p.closed(), p.total())).containsExactly(1, 1);
+        assertThat(List.of(p.closed(), p.total())).containsExactly(1, 2);
         assertThat(p.spentH()).isEqualTo(6.0);
         assertThat(p.schedule().state()).isNotEqualTo(Overview.Schedule.DONE); // its dates still count
+    }
+
+    @Test
+    void resolvedStepsIncludingJmReviewCountAsDone() {
+        Issue a = issue().key("A").fid("F1").step(StepKind.CREATE).status(Status.RESOLVED).logged(6).remaining(2).build();
+        Issue jm = issue().key("B").fid("F1").step(StepKind.JM_REVIEW).status(Status.RESOLVED).logged(1).remaining(3).build();
+        Overview.PhaseRollup p = Overview.phaseRollup("Prepare", List.of(a, jm), sched(a, jm));
+        assertThat(List.of(p.closed(), p.total())).containsExactly(2, 2);
+        assertThat(p.pct()).isEqualTo(75);
     }
 
     @Test

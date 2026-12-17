@@ -59,7 +59,7 @@ export function FunctionOverview({ groups, phase, none, today }: { groups: Group
                 {shown.length > 1 && (
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: '10px 2px 0' }}>
                     <b style={{ font: '800 14px/1 var(--font-text)', color: 'var(--text-heading)' }}>{g.name}</b>
-                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{g.state === 'not_started' ? 'not started' : `${g.pct}% · ${g.closed}/${g.total} done`}</span>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{g.state === 'not_started' ? 'not started' : `${g.pct}% · ${g.closed}/${g.total} sub-tasks done`}</span>
                   </div>
                 )}
                 <PhaseBody g={g} today={today} open={open} toggle={(k, v) => setOpen((o) => ({ ...o, [k]: v }))} sort={sort} onSort={setSort} />
@@ -115,11 +115,14 @@ function PhaseBody({ g, today, open, toggle, sort, onSort }: {
   return <>{g.sub_phases.map((t) => <TaskCard key={t.key} t={t} today={today} open={open[t.key]} toggle={(v) => toggle(t.key, v)} sort={sort} onSort={onSort} />)}</>;
 }
 
+const isDone = (s: Step | Ticket) => s.status === 'C' || s.status === 'R';
+const isLate = (s: Step | Ticket) => s.late && !isDone(s);
+
 /** Where a row stands: done, late (the most days late), not started, else on track. */
-function schedOf(items: { status: string; late: boolean; late_days: number }[]): [Sched, number] {
-  if (items.every((s) => s.status === 'C')) return ['done', 0];
-  const late = Math.max(0, ...items.filter((s) => s.status !== 'C' && s.late).map((s) => s.late_days));
-  if (late) return ['late', late];
+function schedOf(items: (Step | Ticket)[]): [Sched, number] {
+  if (items.every(isDone)) return ['done', 0];
+  const late = items.filter(isLate);
+  if (late.length) return ['late', Math.max(...late.map((s) => s.late_days))];
   if (items.every((s) => s.status === 'N')) return ['nys', 0];
   return ['ok', 0];
 }
@@ -133,6 +136,7 @@ function TaskCard({ t, today, open, toggle, sort, onSort }: {
   const rows = t.functions.length ? t.functions.map((f) => schedOf(fnSteps(f))[0]) : t.tickets.map((x) => schedOf([x])[0]);
   const late = rows.filter((s) => s === 'late').length || (rows.length ? 0 : t.late);
   const running = rows.filter((s) => s === 'ok').length || (!rows.length && t.pct > 0 && t.pct < 100 ? 1 : 0);
+  const unit = t.functions.length ? 'function' : 'sub-task';
   const done = t.total > 0 && t.closed >= t.total;
   const expanded = open ?? ((late > 0 || running > 0) && !done);
   return (
@@ -145,10 +149,10 @@ function TaskCard({ t, today, open, toggle, sort, onSort }: {
           <span style={{ display: 'block', height: 6, width: `${t.pct}%`, background: 'var(--text-heading)', borderRadius: 99 }} />
         </span>
         <span style={{ font: '700 13px/1 var(--font-text)', color: 'var(--text-heading)' }}>{t.pct}%</span>
-        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t.closed}/{t.total} done</span>
+        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t.closed}/{t.total} sub-tasks done</span>
         <span className="spacer" />
-        {late > 0 && <CountChip tone="late">{late} late</CountChip>}
-        {running > 0 && <CountChip tone="run">{running} in progress</CountChip>}
+        {late > 0 && <CountChip tone="late">{late} {unit}{late === 1 ? '' : 's'} late</CountChip>}
+        {running > 0 && <CountChip tone="run">{running} {unit}{running === 1 ? '' : 's'} in progress</CountChip>}
         {done && <SchedPill s="done" />}
       </button>
       {expanded && (
@@ -200,6 +204,27 @@ function sortFunctions(fns: Fn[], sort: StepSort) {
   });
 }
 
+function StepSummary({ fns, step, today }: { fns: Fn[]; step: string; today: string }) {
+  const steps = fns.map((f) => stepOf(f, step)).filter((s): s is Step => s != null);
+  const label = stepLabel(step);
+  if (!steps.length) return <span role="group" aria-label={`${label}: no sub-tasks`}>–</span>;
+  const done = steps.filter(isDone).length;
+  const late = steps.filter(isLate).length;
+  const due = steps.filter((s) => !isDone(s) && !s.late && s.planned_end === today).length;
+  const summary = `${label}: ${done} of ${steps.length} done` + (late ? `, ${late} late` : '') + (due ? `, ${due} due today` : '');
+  return (
+    <span role="group" aria-label={summary} style={{ fontSize: 11, fontWeight: 600, lineHeight: 1.35, whiteSpace: 'nowrap' }}>
+      <span>Done {done}/{steps.length}</span>
+      {(late > 0 || due > 0) && (
+        <span style={{ display: 'flex', justifyContent: 'center', gap: 6 }}>
+          {late > 0 && <span style={{ color: C.late }}>{late} late</span>}
+          {due > 0 && <span style={{ color: 'var(--do-res)' }}>{due} due today</span>}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function Functions({ fns, today, sort, onSort }: { fns: Fn[]; today: string; sort: StepSort; onSort: (s: StepSort) => void }) {
   const short = fns.every((f) => f.steps.length < STEPS.length);
   const rows = sortFunctions(fns, sort);
@@ -208,11 +233,11 @@ function Functions({ fns, today, sort, onSort }: { fns: Fn[]; today: string; sor
     <>
       <div className="do-head" style={{ gridTemplateColumns: COLS }}>
         <span>Function <span style={{ fontWeight: 500, color: 'var(--text-muted)' }}>· {by ? `sorted by ${by}` : 'sorted by Create start'}</span></span>
-        <span style={{ display: 'grid', gridTemplateColumns: `repeat(${STEPS.length},1fr)`, textAlign: 'center' }}>
+        <span style={{ display: 'grid', gridTemplateColumns: `repeat(${STEPS.length},minmax(0,1fr))`, textAlign: 'center' }}>
           {STEPS.map((s, i) => {
             if (short && i >= 3) {
               return (
-                <span key={s.k} style={{ color: 'var(--text-disabled)', background: 'var(--do-zone)', margin: '-10px 0 -8px', padding: '10px 0 8px' }}>
+                <span key={s.k} style={{ gridRow: 'span 2', color: 'var(--text-disabled)', background: 'var(--do-zone)', margin: '-10px 0 -8px', padding: '10px 0 8px' }}>
                   {s.short} <span className="do-tag" style={{ marginLeft: 4 }}>N/A</span>
                 </span>
               );
@@ -221,13 +246,16 @@ function Functions({ fns, today, sort, onSort }: { fns: Fn[]; today: string; sor
             // first click: earliest first; then latest first; then back to the normal order
             const next: StepSort = !dir ? { step: s.k, dir: 'asc' } : dir === 'asc' ? { step: s.k, dir: 'desc' } : null;
             return (
-              <button key={s.k} type="button" className="do-sorth" style={JM_STEPS.has(s.k) ? { color: C.jm } : undefined}
-                aria-label={`${s.short} · sort by start, then end${dir ? (dir === 'asc' ? ', ascending' : ', descending') : ''}`}
-                title={dir === 'asc' ? 'Latest first' : dir === 'desc' ? 'Back to Create start order' : 'Earliest start first'}
-                onClick={() => onSort(next)}>
-                {s.short}
-                {dir && <Icon name={dir === 'asc' ? 'arrow-up' : 'arrow-down'} size={12} strokeWidth={2.4} />}
-              </button>
+              <span key={s.k} style={{ display: 'grid', gridRow: 'span 2', gridTemplateRows: 'subgrid', rowGap: 6 }}>
+                <button type="button" className="do-sorth" style={JM_STEPS.has(s.k) ? { color: C.jm } : undefined}
+                  aria-label={`${s.short} · sort by start, then end${dir ? (dir === 'asc' ? ', ascending' : ', descending') : ''}`}
+                  title={dir === 'asc' ? 'Latest first' : dir === 'desc' ? 'Back to Create start order' : 'Earliest start first'}
+                  onClick={() => onSort(next)}>
+                  {s.short}
+                  {dir && <Icon name={dir === 'asc' ? 'arrow-up' : 'arrow-down'} size={12} strokeWidth={2.4} />}
+                </button>
+                <StepSummary fns={fns} step={s.k} today={today} />
+              </span>
             );
           })}
         </span>
