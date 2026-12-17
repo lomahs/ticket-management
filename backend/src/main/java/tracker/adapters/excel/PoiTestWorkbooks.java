@@ -95,7 +95,8 @@ public class PoiTestWorkbooks implements TestWorkbooks {
             String name = sheet.getSheetName();
             if (TOOL_DATA.equalsIgnoreCase(name.strip())) continue;
             sheets.add(name);
-            var layout = LayoutDetection.detect(name, grid(sheet), labels, manageScope);
+            List<List<String>> cells = grid(sheet);
+            var layout = LayoutDetection.detect(name, cells, spread(sheet, cells), labels, manageScope);
             candidate |= layout.candidate();
             if (!layout.candidate() && existing.stream().anyMatch(b -> b.sheet().equalsIgnoreCase(name))) {
                 issues.add(ToolIssue.header(name, labels, manageScope));
@@ -335,6 +336,27 @@ public class PoiTestWorkbooks implements TestWorkbooks {
             rows.add(cells);
         }
         return rows;
+    }
+
+    /** The cells with each merged cell's text copied into every cell it covers. */
+    private static List<List<String>> spread(Sheet sheet, List<List<String>> rows) {
+        if (sheet.getNumMergedRegions() == 0) return rows;
+        List<List<String>> out = new ArrayList<>();
+        for (List<String> row : rows) out.add(new ArrayList<>(row));
+        for (CellRangeAddress m : sheet.getMergedRegions()) {
+            if (m.getFirstRow() >= out.size()) continue;
+            List<String> top = out.get(m.getFirstRow());
+            String v = m.getFirstColumn() < top.size() ? top.get(m.getFirstColumn()) : "";
+            if (v.isEmpty()) continue;
+            for (int r = m.getFirstRow(); r <= m.getLastRow() && r < out.size(); r++) {
+                List<String> row = out.get(r);
+                while (row.size() <= m.getLastColumn()) row.add("");
+                for (int c = m.getFirstColumn(); c <= m.getLastColumn(); c++) {
+                    if (row.get(c).isEmpty()) row.set(c, v);
+                }
+            }
+        }
+        return out;
     }
 
     private interface WorkbookFn<T> {

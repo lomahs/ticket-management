@@ -101,6 +101,7 @@ class PoiTestWorkbooksTest {
             block.set(5, mapping);
             var sheet = twoDeviceSheet(List.of(row(1, "JP", "OK"), row(2), row(3), row(4)));
             sheet.getFirst().set(7, null);
+            sheet.set(1, row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考"));
             var file = workbook().sheet("Login", sheet).sheet("TOOL_DATA", List.of(header, block)).write(dir, "ignored.xlsx");
             byte[] before = Files.readAllBytes(file);
             var read = workbooks.read(file, false);
@@ -208,6 +209,36 @@ class PoiTestWorkbooksTest {
         assertThat(created.issues()).isEmpty();
         assertThat(created.blocks()).extracting(SheetConfig::device).containsExactly("iPhone", "iPad");
         assertThat(created.blocks()).extracting(SheetConfig::startRow).containsOnly(11);
+    }
+
+    @Test
+    void deviceNamesAreReadOnlyOverTheResultColumnsSoASideAreaWithMoreDeviceWordsIsNotABlock() {
+        List<List<Object>> rows = List.of(
+                row("Login", null, null, null, null, null, null, null, "iPhone", "iPad", "iPhone", "iPad"),
+                row(null, null, "iPhone", null, null, null, null, null, "x", "x", "x", "x"),
+                row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考"),
+                row(1, "FPT", "OK"));
+        Path file = workbook().sheet("Logout", rows).write(dir, "TC_S.xlsx");
+
+        TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
+
+        assertThat(created.issues()).isEmpty();
+        assertThat(created.blocks()).containsExactly(new SheetConfig("Logout", "iPhone", 4, 4, "A", "B", "C", "D", "E", "F", "G"));
+    }
+
+    @Test
+    void aDeviceNameMergedFromLeftOfItsResultColumnsStillNamesThem() {
+        List<List<Object>> rows = List.of(
+                row(null, null, "iPhone", null, null, null, null, null, "iPad"),
+                row("No.", "担当者", "Content", "結果", "確認日", "確認者", "チケット", "備考", "結果", "確認日", "確認者", "チケット", "備考"),
+                row(1, "FPT", "text", "OK"));
+        Path file = workbook().sheet("Login", rows).merge("Login", "C1:H1").merge("Login", "I1:M1").write(dir, "TC_M.xlsx");
+
+        TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
+
+        assertThat(created.issues()).isEmpty();
+        assertThat(created.blocks()).extracting(SheetConfig::device, SheetConfig::resultCol)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("iPhone", "D"), org.assertj.core.groups.Tuple.tuple("iPad", "I"));
     }
 
     @Test
@@ -385,6 +416,7 @@ class PoiTestWorkbooksTest {
         var gone = row("Gone", "iPhone", 3, 6, "A", "B", "C", "D", "E", "F", "G");
         var rows = twoDeviceSheet(List.of(row(1, "FPT")));
         rows.getFirst().set(7, null);
+        rows.set(1, row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考"));
         var book = workbook().sheet("Login", rows).toolData(List.of(IPHONE_BLOCK, IPAD_BLOCK, gone));
         Path file = book.write(dir, "changed.xlsx");
         byte[] before = Files.readAllBytes(file);
@@ -429,7 +461,7 @@ class PoiTestWorkbooksTest {
         var book = workbook().sheet("Login", rows);
         var file = book.write(dir, "columns.xlsx");
         var invalid = workbooks.toolData(file, config.labels(), Operation.CREATE);
-        assertThat(invalid.issues()).extracting(ToolIssue::device).containsExactly("iPhone", "iPad");
+        assertThat(invalid.issues()).extracting(ToolIssue::device).containsExactly("iPhone");
         assertThat(invalid.issues()).allSatisfy(issue -> {
             assertThat(issue.headerRow()).isEqualTo(2);
             assertThat(issue.labels()).isEqualTo(config.labels().resultColumns());

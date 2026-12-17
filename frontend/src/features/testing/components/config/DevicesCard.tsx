@@ -8,7 +8,7 @@ interface DeviceGroupsJson { families: FamilyJson[]; [other: string]: unknown }
 export function DevicesCard({ json, editable }: { json: string; editable: boolean }) {
   return (
     <ConfigCard<DeviceGroupsJson> name="device_groups" title="Device families" json={json} editable={editable}
-      sub="Devices whose name contains a word are counted together, the first family first. The words also find device names above the header. One family may have no words: it takes every other device, found as a name above a full set of result columns. Without it, a device no word matches is not found.">
+      sub="Devices whose name contains a word are counted together, the first family first. The words also find device names above each device's result columns. One family may have no words: it takes every other device, found as a name above a full set of result columns. Without it, a device no word matches is not found.">
       {(d, edit) => (
         <div style={{ overflowX: 'auto' }}>
           <table className="tc-table tc-form">
