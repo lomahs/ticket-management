@@ -66,9 +66,11 @@ class PoiTestWorkbooksTest {
     @Test
     void unmanagedCandidatesStillReportMissingDevicesAndColumnsForConfiguredLabels() {
         var labels = SheetLabels.parse(config.labels().json().replace("Note", "Remarks"));
-        var missingDevice = LayoutDetection.detect("Login", List.of(List.of("No", "Remarks (optional)")), labels, false);
+        var missingDevice = LayoutDetection.detect("Login", List.of(List.of("No", "結果", "Remarks (optional)")), labels, false);
         assertThat(missingDevice.issues()).extracting(ToolIssue::code).containsExactly(Code.DEVICE_MISSING);
-        var incomplete = LayoutDetection.detect("Login", List.of(List.of("", "iPhone"), List.of("No."), List.of("", "Remarks")), labels, false);
+        var oneLabel = LayoutDetection.detect("Login", List.of(List.of("", "iPhone"), List.of("No.", "Remarks")), labels, false);
+        assertThat(oneLabel.candidate()).isFalse();
+        var incomplete = LayoutDetection.detect("Login", List.of(List.of("", "iPhone"), List.of("No."), List.of("", "結果", "Remarks")), labels, false);
         assertThat(incomplete.issues()).extracting(ToolIssue::code).containsExactly(Code.RESULT_COLUMNS_MISSING);
         assertThat(LayoutDetection.detect("History", List.of(List.of("No.", "Note")), labels, false).candidate()).isFalse();
     }
@@ -145,9 +147,8 @@ class PoiTestWorkbooksTest {
     }
 
     @Test
-    void aDeviceNoWordMatchesIsTakenFromTheCellAboveAFullSetOfResultColumns() {
+    void aTextNoFamilyWordMatchesOnTheDeviceRowIsAnInvalidDeviceName() {
         List<List<Object>> rows = List.of(
-                row(null, null, null, null, null, null, null, null, null, null, "Note above"),
                 row("Login test", null, "iPhone", null, null, null, null, "Android"),
                 row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考", "結果", "確認日", "確認者", "チケット", "備考"),
                 row(1, "FPT", "OK", null, null, null, null, "NG"));
@@ -155,44 +156,86 @@ class PoiTestWorkbooksTest {
 
         TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
 
-        assertThat(created.issues()).isEmpty();
-        assertThat(created.blocks()).extracting(SheetConfig::device).containsExactly("iPhone", "Android");
-        assertThat(config.devices().familyOf("Android")).isEqualTo("Other");
+        assertThat(created.issues()).extracting(ToolIssue::code).containsExactly(Code.DEVICE_INVALID);
+        assertThat(created.issues().getFirst().cells()).containsExactly(new ToolIssue.SheetCell("H1", "Android"));
+        assertThat(created.issues().getFirst().keywords()).containsExactly("iPhone", "iPad");
     }
 
     @Test
-    void withoutAFamilyForOtherDevicesAnUnmatchedDeviceIsMissing() {
-        TestingConfig onlyApple = TestingConfig.of(java.util.Map.of(TestingConfig.DEVICE_GROUPS,
-                "{\"families\":[{\"key\":\"iPhone\",\"match\":[\"iPhone\"]},{\"key\":\"iPad\",\"match\":[\"iPad\"]}]}"));
+    void aBlockWithNothingOnTheDeviceRowHasNoDeviceToTest() {
+        List<List<Object>> rows = List.of(
+                row(null, null, "iPhone"),
+                row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考", "結果", "確認日", "確認者", "チケット", "備考"),
+                row(1, "FPT", "OK"));
+        Path file = workbook().sheet("Login", rows).write(dir, "TC_E.xlsx");
+
+        TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
+
+        assertThat(created.issues()).isEmpty();
+        assertThat(created.blocks()).extracting(SheetConfig::device).containsExactly("iPhone");
+    }
+
+    @Test
+    void twoDeviceNamesOverOneBlockAreAnError() {
+        List<List<Object>> rows = List.of(
+                row(null, null, "iPhone", null, "iPad"),
+                row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考"),
+                row(1, "FPT", "OK"));
+        Path file = workbook().sheet("Login", rows).write(dir, "TC_2.xlsx");
+
+        TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
+
+        assertThat(created.blocks()).isEmpty();
+        assertThat(created.issues()).extracting(ToolIssue::code).containsExactly(Code.DEVICE_MANY);
+        assertThat(created.issues().getFirst().cells())
+                .containsExactly(new ToolIssue.SheetCell("C1", "iPhone"), new ToolIssue.SheetCell("E1", "iPad"));
+    }
+
+    @Test
+    void withoutAFamilyWordAboveTheResultColumnsTheDeviceIsMissingAndTheNearestCellsAreNamed() {
         List<List<Object>> rows = List.of(
                 row(null, null, "Android"),
                 row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考"),
                 row(1, "FPT", "OK"));
         Path file = workbook().sheet("Login", rows).write(dir, "TC_A.xlsx");
 
-        TestWorkbooks.Detection created = workbooks.toolData(file, onlyApple.labels(), Operation.CREATE);
+        TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
 
         assertThat(created.blocks()).isEmpty();
         assertThat(created.issues()).extracting(ToolIssue::code).containsExactly(Code.DEVICE_MISSING);
-        ToolIssue missing = created.issues().getFirst();
-        assertThat(missing.cells()).containsExactly(new ToolIssue.SheetCell("C1", "Android"));
-        assertThat(missing.otherFamily()).isFalse();
-        assertThat(missing.keywords()).containsExactly("iPhone", "iPad");
+        assertThat(created.issues().getFirst().cells()).containsExactly(new ToolIssue.SheetCell("C1", "Android"));
     }
 
     @Test
-    void aMissingDeviceWithNothingAboveTheResultColumnsNamesNoCell() {
+    void theRowSetInSheetLabelsIsTheDeviceRowWhenAFamilyWordIsOnIt() {
+        SheetLabels three = SheetLabels.parse(TestingConfig.defaultJson(TestingConfig.SHEET_LABELS)
+                .replaceFirst("\"device_row_window\": 1", "\"device_row_window\": 3"));
         List<List<Object>> rows = List.of(
-                row("Login test"),
+                row(null, null, "iPad"),
+                row(null, null, "Note"),
+                row(null, null, "iPhone 15 on the left"),
                 row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考"),
                 row(1, "FPT", "OK"));
-        Path file = workbook().sheet("Login", rows).write(dir, "TC_N.xlsx");
+        assertThat(workbooks.toolData(workbook().sheet("Login", rows).write(dir, "TC_W3.xlsx"), three, Operation.CREATE).blocks())
+                .extracting(SheetConfig::device).containsExactly("iPad");
+        assertThat(workbooks.toolData(workbook().sheet("Login", rows).write(dir, "TC_W1.xlsx"), config.labels(), Operation.CREATE).blocks())
+                .extracting(SheetConfig::device)
+                .containsExactly("iPhone 15 on the left");
+    }
 
-        ToolIssue missing = workbooks.toolData(file, config.labels(), Operation.CREATE).issues().getFirst();
+    @Test
+    void theResultRowIsTheNearestRowWithTwoResultLabels() {
+        List<List<Object>> rows = List.of(
+                row(null, null, null, "iPhone"),
+                row("No.", "担当者", "備考 for the whole test"),
+                row(null, null, null, "結果", "確認日", "確認者", "チケット", "備考"),
+                row(1, "FPT", "x", "OK"));
+        Path file = workbook().sheet("Login", rows).write(dir, "TC_R.xlsx");
 
-        assertThat(missing.code()).isEqualTo(Code.DEVICE_MISSING);
-        assertThat(missing.cells()).isEmpty();
-        assertThat(missing.otherFamily()).isTrue();
+        TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
+
+        assertThat(created.issues()).isEmpty();
+        assertThat(created.blocks()).containsExactly(new SheetConfig("Login", "iPhone", 4, 4, "A", "B", "D", "E", "F", "G", "H"));
     }
 
     @Test
@@ -430,7 +473,7 @@ class PoiTestWorkbooksTest {
         book.sheet("Broken", List.of(row("No.", "担当者"))).write(dir, "changed.xlsx");
         before = Files.readAllBytes(file);
         var invalid = workbooks.toolData(file, config.labels(), Operation.UPDATE);
-        assertThat(invalid.issues()).containsExactly(ToolIssue.deviceMissing("Broken", 1, config.labels(), List.of()));
+        assertThat(invalid.issues()).containsExactly(ToolIssue.columns("Broken", null, 1, config.labels().resultColumns()));
         assertThat(Files.readAllBytes(file)).isEqualTo(before);
 
         book.sheet("Broken", List.of(row("History"))).write(dir, "changed.xlsx");
@@ -461,7 +504,8 @@ class PoiTestWorkbooksTest {
         var book = workbook().sheet("Login", rows);
         var file = book.write(dir, "columns.xlsx");
         var invalid = workbooks.toolData(file, config.labels(), Operation.CREATE);
-        assertThat(invalid.issues()).extracting(ToolIssue::device).containsExactly("iPhone");
+        assertThat(invalid.issues()).extracting(ToolIssue::code, ToolIssue::device)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(Code.RESULT_COLUMNS_MISSING, null));
         assertThat(invalid.issues()).allSatisfy(issue -> {
             assertThat(issue.headerRow()).isEqualTo(2);
             assertThat(issue.labels()).isEqualTo(config.labels().resultColumns());

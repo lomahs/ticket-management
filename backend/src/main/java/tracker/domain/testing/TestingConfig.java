@@ -52,7 +52,7 @@ public record TestingConfig(ResultStatuses statuses, ScopeGroups scopes, DeviceF
         switch (name) {
             case RESULT_STATUS -> ResultStatuses.parse(json);
             case SCOPE_GROUPS -> ScopeGroups.parse(json);
-            case DEVICE_GROUPS -> DeviceFamilies.parse(json);
+            case DEVICE_GROUPS -> DeviceFamilies.parse(json).requireWords();
             case SHEET_LABELS -> SheetLabels.parse(json);
             default -> throw new IllegalArgumentException("Unknown testing config " + name);
         }

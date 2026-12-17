@@ -103,11 +103,6 @@ public final class SheetLabels {
         return devices.isDevice(text);
     }
 
-    /** A device family takes every other device: a name above a full set of result columns is a device too. */
-    public boolean acceptsOtherDevices() {
-        return devices.takesOtherDevices();
-    }
-
     public int maxHeaderScanRows() {
         return maxHeaderScanRows;
     }

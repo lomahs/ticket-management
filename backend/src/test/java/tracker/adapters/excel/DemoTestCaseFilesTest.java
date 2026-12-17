@@ -42,21 +42,10 @@ class DemoTestCaseFilesTest {
     }
 
     @Test
-    void anAndroidColumnIsADeviceOfTheFamilyOther() throws IOException {
-        var created = workbooks.toolData(copy("TC_Variant_Android.xlsx"), config.labels(), Operation.CREATE);
-        assertThat(created.issues()).isEmpty();
-        assertThat(created.blocks()).extracting(SheetConfig::device).containsExactly("iPhone", "Android");
-        assertThat(config.devices().familyOf("Android")).isEqualTo("Other");
-    }
-
-    @Test
-    void theOtherDevicesExampleHasTOOL_DATAAndTwoOfItsDevicesAreOfTheFamilyOther() throws IOException {
-        Path file = copy("TC_Other_Devices.xlsx");
-        assertThat(workbooks.toolData(file, config.labels(), Operation.CHECK).issues()).isEmpty();
-        var read = workbooks.read(file, true);
-        assertThat(read.blocks()).extracting(SheetConfig::device).containsExactly("iPhone", "Android", "Pixel 8");
-        assertThat(read.blocks()).extracting(b -> config.devices().familyOf(b.device())).containsExactly("iPhone", "Other", "Other");
-        assertThat(read.cases()).isNotEmpty();
+    void anAndroidColumnIsAnInvalidDeviceName() throws IOException {
+        var created = workbooks.toolData(copy("TC_Fail_InvalidDevice.xlsx"), config.labels(), Operation.CREATE);
+        assertThat(created.issues()).extracting(ToolIssue::code).containsExactly(Code.DEVICE_INVALID);
+        assertThat(created.issues().getFirst().cells()).extracting(ToolIssue.SheetCell::text).containsExactly("Android");
     }
 
     @Test

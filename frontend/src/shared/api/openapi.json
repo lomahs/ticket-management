@@ -11995,7 +11995,7 @@
           },
           "code" : {
             "type" : "string",
-            "enum" : [ "NO_TEST_SHEET", "HEADER_NOT_FOUND", "DEVICE_MISSING", "RESULT_COLUMNS_MISSING", "DUPLICATE_BLOCK", "INVALID_DETECTED_RANGE", "BLOCK_ADDED", "SHEET_REMOVED", "BLOCK_REMOVED", "FIELD_CHANGED", "TOOL_DATA_INVALID", "FILE_ERROR", "REREAD_FAILED", "TOOL_DATA_EXISTS", "TOOL_DATA_MISSING" ]
+            "enum" : [ "NO_TEST_SHEET", "HEADER_NOT_FOUND", "DEVICE_MISSING", "DEVICE_INVALID", "DEVICE_MANY", "RESULT_COLUMNS_MISSING", "DUPLICATE_BLOCK", "INVALID_DETECTED_RANGE", "BLOCK_ADDED", "SHEET_REMOVED", "BLOCK_REMOVED", "FIELD_CHANGED", "TOOL_DATA_INVALID", "FILE_ERROR", "REREAD_FAILED", "TOOL_DATA_EXISTS", "TOOL_DATA_MISSING" ]
           },
           "device" : {
             "type" : [ "string", "null" ]
@@ -12025,9 +12025,6 @@
           "message" : {
             "type" : [ "string", "null" ]
           },
-          "other_family" : {
-            "type" : [ "boolean", "null" ]
-          },
           "scan_limit" : {
             "type" : [ "integer", "null" ],
             "format" : "int32"
@@ -12042,7 +12039,7 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "cells", "code", "device", "field", "header_row", "keywords", "labels", "message", "other_family", "scan_limit", "sheet", "sheet_value", "tool_value" ]
+        "required" : [ "cells", "code", "device", "field", "header_row", "keywords", "labels", "message", "scan_limit", "sheet", "sheet_value", "tool_value" ]
       },
       "TrackingIn" : {
         "type" : "object",

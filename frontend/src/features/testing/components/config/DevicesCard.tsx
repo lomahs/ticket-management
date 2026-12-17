@@ -1,4 +1,4 @@
-import { Button } from '../../../../shared/ds';
+import { Button, Icon } from '../../../../shared/ds';
 import { ConfigCard } from './ConfigCard';
 import { moveItem, RowMoves, TextCell, WordsField } from './fields';
 
@@ -8,7 +8,7 @@ interface DeviceGroupsJson { families: FamilyJson[]; [other: string]: unknown }
 export function DevicesCard({ json, editable }: { json: string; editable: boolean }) {
   return (
     <ConfigCard<DeviceGroupsJson> name="device_groups" title="Device families" json={json} editable={editable}
-      sub="Devices whose name contains a word are counted together, the first family first. The words also find device names above each device's result columns. One family may have no words: it takes every other device, found as a name above a full set of result columns. Without it, a device no word matches is not found.">
+      sub="Devices whose name contains a word are counted together, the first family first. The words also find the device names above the result columns: a name no word matches is an invalid device name. Every family needs at least one word.">
       {(d, edit) => (
         <div style={{ overflowX: 'auto' }}>
           <table className="tc-table tc-form">
@@ -18,7 +18,14 @@ export function DevicesCard({ json, editable }: { json: string; editable: boolea
                 <tr key={i}>
                   <td><TextCell label={`Key of ${f.key}`} mono value={f.key} onChange={(v) => edit((x) => { x.families[i].key = v; })} /></td>
                   <td><TextCell label={`Label of ${f.key}`} value={f.label} onChange={(v) => edit((x) => { x.families[i].label = v; })} /></td>
-                  <td><WordsField label={`Words of ${f.key}`} wide placeholder="Any other device" words={f.match ?? []} onChange={(w) => edit((x) => { x.families[i].match = w; })} /></td>
+                  <td>
+                    <WordsField label={`Words of ${f.key}`} wide placeholder="word, word" words={f.match ?? []} onChange={(w) => edit((x) => { x.families[i].match = w; })} />
+                    {!(f.match ?? []).length && (
+                      <div className="tc-error" style={{ marginTop: 4 }}>
+                        <Icon name="triangle-alert" size={14} />Add at least one word: this family finds no device.
+                      </div>
+                    )}
+                  </td>
                   <td><RowMoves name={f.key || 'family'} i={i} count={d.families.length} move={(a, b) => edit((x) => moveItem(x.families, a, b))} remove={() => edit((x) => { x.families.splice(i, 1); })} /></td>
                 </tr>
               ))}

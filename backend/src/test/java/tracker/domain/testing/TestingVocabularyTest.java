@@ -45,21 +45,21 @@ class TestingVocabularyTest {
     void deviceFamiliesMatchBySubstringFirstWins() {
         DeviceFamilies d = TestingConfig.defaults().devices();
         assertThat(d.familyOf("iPhone Max size")).isEqualTo("iPhone");
-        assertThat(d.familyOf("Pixel 8")).isEqualTo("Other");
+        assertThat(d.familyOf("Pixel 8")).isEqualTo("Pixel 8");
+        assertThat(d.families()).extracting(DeviceFamilies.Family::key).containsExactly("iPhone", "iPad");
     }
 
     @Test
-    void aFamilyWithoutWordsTakesEveryOtherDeviceAndAtMostOneMayHaveNone() {
-        DeviceFamilies d = DeviceFamilies.parse(
-                "{\"families\":[{\"key\":\"X\",\"match\":[]},{\"key\":\"P\",\"match\":[\"Pad\"]}]}");
+    void aStoredFamilyWithoutWordsLoadsFindsNoDeviceAndCannotBeSaved() {
+        String json = "{\"families\":[{\"key\":\"X\",\"match\":[]},{\"key\":\"P\",\"match\":[\"Pad\"]},{\"key\":\"Y\"}]}";
+        DeviceFamilies d = DeviceFamilies.parse(json);
+        assertThat(d.withoutWords()).containsExactly("X", "Y");
         assertThat(d.familyOf("iPad Air")).isEqualTo("P");
-        assertThat(d.familyOf("Pixel 8")).isEqualTo("X");
+        assertThat(d.familyOf("Pixel 8")).isEqualTo("Pixel 8");
         assertThat(d.isDevice("Pixel 8")).isFalse();
-        assertThat(d.isDevice("iPad Air")).isTrue();
-        assertThat(DeviceFamilies.parse("{\"families\":[{\"key\":\"P\",\"match\":[\"Pad\"]}]}").familyOf("Pixel 8"))
-                .isEqualTo("Pixel 8");
-        assertThatThrownBy(() -> DeviceFamilies.parse(
-                "{\"families\":[{\"key\":\"X\",\"match\":[]},{\"key\":\"Y\"}]}")).isInstanceOf(RuleError.class);
+        assertThatThrownBy(() -> TestingConfig.validate(TestingConfig.DEVICE_GROUPS, json))
+                .isInstanceOf(RuleError.class).hasMessageContaining("'X', 'Y'");
+        TestingConfig.validate(TestingConfig.DEVICE_GROUPS, "{\"families\":[{\"key\":\"P\",\"match\":[\"Pad\"]}]}");
     }
 
     @Test
@@ -67,7 +67,6 @@ class TestingVocabularyTest {
         SheetLabels l = TestingConfig.defaults().labels();
         assertThat(l.isDevice("iPhone 15")).isTrue();
         assertThat(l.isDevice("Android")).isFalse();
-        assertThat(l.acceptsOtherDevices()).isTrue();
         String old = TestingConfig.defaultJson(TestingConfig.SHEET_LABELS).replaceFirst("\\{", "{\"device_keywords\":[\"pad\"],");
         assertThat(SheetLabels.parse(old).maxHeaderScanRows()).isEqualTo(100);
     }

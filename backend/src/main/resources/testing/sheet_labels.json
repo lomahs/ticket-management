@@ -1,6 +1,6 @@
 {
   "max_header_scan_rows": 100,
-  "device_row_window": 6,
+  "device_row_window": 1,
   "header": {
     "test_no_col": ["No", "No."],
     "scope_col": ["担当者"]

@@ -91,10 +91,9 @@ public class DemoConfig {
 
     /**
      * The demo test case files Testing loads for PAY-1100: shipped name → path in the folder. The samples of
-     * {@code test-management} are each the file of an ITA Execute function; the example, with TOOL_DATA, has two devices of the
-     * family Other (Android, Pixel 8) to show how they are counted once uploaded; the variants, without TOOL_DATA, show how Create
-     * TOOL_DATA reads an unusual sheet: a device no family word matches (Other) and a device row far above the header;
-     * on those under {@code Create fails/} Create TOOL_DATA fails, each for its own reason.
+     * {@code test-management} are each the file of an ITA Execute function; the variant, without TOOL_DATA, shows how Create
+     * TOOL_DATA reads a device row far above the header; on those under {@code Create fails/} Create TOOL_DATA fails, each for its
+     * own reason (Android, which no device family word matches, is an invalid device name).
      */
     static final Map<String, String> DEMO_TEST_FILES = new java.util.LinkedHashMap<>();
     /** The ITA Execute functions the samples test, in the order of {@link #DEMO_TEST_FILES}. */
@@ -103,10 +102,9 @@ public class DemoConfig {
         DEMO_TEST_FILES.put("TC_Sample_01.xlsx", "ITA/ITA-Execute_Payment gateway timeout handling.xlsx");
         DEMO_TEST_FILES.put("TC_Sample_02.xlsx", "ITA/ITA-Execute_Payment result notification.xlsx");
         DEMO_TEST_FILES.put("TC_Sample_04.xlsx", "ITA/ITA-Execute_Partial refund.xlsx");
-        DEMO_TEST_FILES.put("TC_Other_Devices.xlsx", "Examples/Login on iPhone, Android and Pixel 8.xlsx");
-        DEMO_TEST_FILES.put("TC_Variant_Android.xlsx", "Variants/Login on Android.xlsx");
         DEMO_TEST_FILES.put("TC_Variant_FarDevice.xlsx", "Variants/Device row far above the header.xlsx");
         DEMO_TEST_FILES.put("TC_Variant_NoDevice.xlsx", "Create fails/No device name.xlsx");
+        DEMO_TEST_FILES.put("TC_Fail_InvalidDevice.xlsx", "Create fails/Device name is invalid.xlsx");
         DEMO_TEST_FILES.put("TC_Fail_OldLabels.xlsx", "Create fails/Header labels not in Config.xlsx");
         DEMO_TEST_FILES.put("TC_Fail_MissingColumn.xlsx", "Create fails/Missing result column.xlsx");
         DEMO_TEST_FILES.put("TC_Fail_SameDeviceTwice.xlsx", "Create fails/Same device twice.xlsx");

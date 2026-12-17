@@ -4496,7 +4496,7 @@ export interface components {
         ToolIssue: {
             cells: components["schemas"]["SheetCell"][] | null;
             /** @enum {string} */
-            code: "NO_TEST_SHEET" | "HEADER_NOT_FOUND" | "DEVICE_MISSING" | "RESULT_COLUMNS_MISSING" | "DUPLICATE_BLOCK" | "INVALID_DETECTED_RANGE" | "BLOCK_ADDED" | "SHEET_REMOVED" | "BLOCK_REMOVED" | "FIELD_CHANGED" | "TOOL_DATA_INVALID" | "FILE_ERROR" | "REREAD_FAILED" | "TOOL_DATA_EXISTS" | "TOOL_DATA_MISSING";
+            code: "NO_TEST_SHEET" | "HEADER_NOT_FOUND" | "DEVICE_MISSING" | "DEVICE_INVALID" | "DEVICE_MANY" | "RESULT_COLUMNS_MISSING" | "DUPLICATE_BLOCK" | "INVALID_DETECTED_RANGE" | "BLOCK_ADDED" | "SHEET_REMOVED" | "BLOCK_REMOVED" | "FIELD_CHANGED" | "TOOL_DATA_INVALID" | "FILE_ERROR" | "REREAD_FAILED" | "TOOL_DATA_EXISTS" | "TOOL_DATA_MISSING";
             device: string | null;
             field: string | null;
             /** Format: int32 */
@@ -4506,7 +4506,6 @@ export interface components {
                 [key: string]: string[];
             } | null;
             message: string | null;
-            other_family: boolean | null;
             /** Format: int32 */
             scan_limit: number | null;
             sheet: string | null;

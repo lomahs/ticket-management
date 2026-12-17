@@ -121,7 +121,7 @@ class ApiTestingTest extends ApiTestSupport {
             assertThat(current.status()).isEqualTo(200);
             assertThat(current.json().get("run_id").asText()).isEqualTo(id);
             assertThat(current.json().get("running").asBoolean()).isFalse();
-            assertThat(current.json().get("completed").asInt()).isEqualTo(11);
+            assertThat(current.json().get("completed").asInt()).isEqualTo(10);
         });
         var file = java.util.stream.StreamSupport.stream(call(get(path + "/current").with(as(PIM))).json().path("files").spliterator(), false)
                 .map(f -> f.path("file").asText()).filter(f -> f.startsWith("ITA/")).findFirst().orElseThrow();
@@ -158,12 +158,12 @@ class ApiTestingTest extends ApiTestSupport {
         Res loaded = call(post(BASE + "/PAY-1100/load").with(as(PIM)));
         assertThat(loaded.status()).as(loaded.text()).isEqualTo(200);
         JsonNode files = loaded.json().get("files");
-        assertThat(files).hasSize(11);
+        assertThat(files).hasSize(10);
         files.forEach(f -> {
             assertThat(f.get("state").asText()).as(f.toString()).isEqualTo("new");
-            // the samples and the example have TOOL_DATA and cases; the variants have none until Create TOOL_DATA
+            // the samples have TOOL_DATA and cases; the others have none until Create TOOL_DATA
             String name = f.get("name").asText();
-            boolean sample = name.startsWith("ITA/") || name.startsWith("Examples/");
+            boolean sample = name.startsWith("ITA/");
             assertThat(f.get("has_tool_data").asBoolean()).as(f.toString()).isEqualTo(sample);
             assertThat(f.get("cases").asInt() > 0).as(f.toString()).isEqualTo(sample);
         });

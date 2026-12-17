@@ -30,7 +30,7 @@ function progress(file: string, state: Schemas['FileProgress']['state'] = 'done'
 }
 function issue(code: Schemas['ToolIssue']['code'], details: Partial<Schemas['ToolIssue']>): Schemas['ToolIssue'] {
   return { code, sheet: null, device: null, header_row: null, labels: null, scan_limit: null,
-    field: null, sheet_value: null, tool_value: null, keywords: null, message: null, cells: null, other_family: null, ...details };
+    field: null, sheet_value: null, tool_value: null, keywords: null, message: null, cells: null, ...details };
 }
 function accepted(kind: Schemas['RunView']['kind'], files: Schemas['FileProgress'][] = []) {
   current = { run_id: crypto.randomUUID(), kind, running: false, files, total: files.length, completed: files.length,
@@ -569,20 +569,24 @@ describe('Testing › Tool', () => {
 
   it('names only the required labels for header issues', () => {
     const labels = { test_no_col: ['No.'] };
-    expect(toolIssue(issue('NO_TEST_SHEET', { labels, scan_limit: 10 }))).toContain('Expected “No.” within the first 10 rows and at least one result column label at most 2 rows above or below it');
+    expect(toolIssue(issue('NO_TEST_SHEET', { labels, scan_limit: 10 }))).toContain('Expected “No.” within the first 10 rows and at least two result column labels on one row at most 2 rows above or below it');
     expect(toolIssue(issue('HEADER_NOT_FOUND', { sheet: 'A', labels: { ...labels, scope_col: ['Owner'] } })))
       .toContain('Expected “No.” with “Owner” to its right, at most 2 rows above or below it');
   });
 
-  it('names the cells above the header and a fix when no device is found', () => {
+  it('names the device cells and a fix for each device issue', () => {
     const base = { sheet: 'Login', header_row: 3, keywords: ['iPhone', 'iPad'] };
-    expect(toolIssue(issue('DEVICE_MISSING', { ...base, cells: [{ ref: 'H2', text: 'Android' }], other_family: false })))
-      .toBe('Sheet Login · Header row 3 · No device found: H2 “Android” matches no word of Device families (“iPhone” or “iPad”). '
-        + 'Add a word of it to a family in Config › Device families, or add a family with no words to count every other device.');
-    expect(toolIssue(issue('DEVICE_MISSING', { ...base, cells: [{ ref: 'H2', text: 'Android' }], other_family: true })))
-      .toContain('H2 “Android” matches no word of Device families and is not over a full set of result columns. Put each device name right above its own');
-    expect(toolIssue(issue('DEVICE_MISSING', { ...base, cells: [], other_family: true })))
-      .toBe('Sheet Login · Header row 3 · No device name above the result columns. Write the device name, e.g. “iPhone”, in a row above the result columns, over its own result columns.');
+    expect(toolIssue(issue('DEVICE_MISSING', { ...base, cells: [{ ref: 'H2', text: 'Round 1' }] })))
+      .toBe('Sheet Login · Header row 3 · No device name matching Device families (“iPhone” or “iPad”) above the result columns. '
+        + 'Nearest cells above the result columns: H2 “Round 1”. Write each device name over its own result columns, or add a word of it to a family in Config › Device families.');
+    expect(toolIssue(issue('DEVICE_MISSING', { ...base, cells: [] }))).not.toContain('Nearest cells');
+    expect(toolIssue(issue('DEVICE_INVALID', { ...base, cells: [{ ref: 'H2', text: 'Android' }] })))
+      .toBe('Sheet Login · Header row 3 · Device name is invalid: H2 “Android” matches no word of Device families (“iPhone” or “iPad”). '
+        + 'Fix the name, or add a word of it to a family in Config › Device families.');
+    expect(toolIssue(issue('DEVICE_MANY', { ...base, cells: [{ ref: 'C2', text: 'iPhone' }, { ref: 'E2', text: 'iPad' }] })))
+      .toBe('Sheet Login · Header row 3 · Many device names in the same result block: C2 “iPhone”, E2 “iPad”. Keep one device name over each set of result columns.');
+    expect(toolIssue(issue('RESULT_COLUMNS_MISSING', { sheet: 'Login', header_row: 3, device: null, labels: { result_col: ['結果'] } })))
+      .toBe('Sheet Login · Missing column on rows 3–4 · Result (“結果”).');
   });
 
   it('loads the folder and uploads the selected files', async () => {
@@ -1098,6 +1102,9 @@ describe('Testing › Config', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Device families' }));
     const devices = await screen.findByRole('region', { name: 'Device families' });
     expect((within(devices).getByRole('textbox', { name: 'Label of iPad' }) as HTMLInputElement).value).toBe('iPad');
+    expect(within(devices).queryByText('Add at least one word: this family finds no device.')).toBeNull();
+    fireEvent.change(within(devices).getByRole('textbox', { name: 'Words of iPad' }), { target: { value: '' } });
+    expect(within(devices).getByText('Add at least one word: this family finds no device.')).toBeTruthy();
   });
 
   it('is read-only for non-admins', async () => {
