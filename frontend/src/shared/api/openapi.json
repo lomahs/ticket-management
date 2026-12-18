@@ -4529,6 +4529,42 @@
         "tags" : [ "testing-api" ]
       }
     },
+    "/api/v1/testing/{epic}/auto-link" : {
+      "post" : {
+        "operationId" : "autoLink",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AutoLinkIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AutoLinkView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
     "/api/v1/testing/{epic}/burndown" : {
       "get" : {
         "operationId" : "burndown",
@@ -4665,6 +4701,42 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/TestDailyView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/files/task" : {
+      "put" : {
+        "operationId" : "setTask",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/TaskIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceView"
                 }
               }
             },
@@ -5011,6 +5083,35 @@
               "application/json" : {
                 "schema" : {
                   "$ref" : "#/components/schemas/SummaryView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/tasks" : {
+      "get" : {
+        "operationId" : "tasks_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ExecuteTask"
+                  }
                 }
               }
             },
@@ -5945,6 +6046,52 @@
           }
         },
         "required" : [ "phase", "start" ]
+      },
+      "AutoLink" : {
+        "type" : "object",
+        "properties" : {
+          "file" : {
+            "type" : "string"
+          },
+          "file_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "function" : {
+            "type" : [ "string", "null" ]
+          },
+          "outcome" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "file", "file_id", "function", "outcome" ]
+      },
+      "AutoLinkIn" : {
+        "type" : "object",
+        "properties" : {
+          "files" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "integer",
+              "format" : "int64"
+            }
+          }
+        }
+      },
+      "AutoLinkView" : {
+        "type" : "object",
+        "properties" : {
+          "results" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/AutoLink"
+            }
+          },
+          "source" : {
+            "$ref" : "#/components/schemas/SourceView"
+          }
+        },
+        "required" : [ "results", "source" ]
       },
       "BacklogGroup" : {
         "type" : "object",
@@ -7986,6 +8133,43 @@
         },
         "required" : [ "phases", "rows", "tasks" ]
       },
+      "ExecuteFunction" : {
+        "type" : "object",
+        "properties" : {
+          "file_id" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int64"
+          },
+          "function" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "file_id", "function" ]
+      },
+      "ExecuteTask" : {
+        "type" : "object",
+        "properties" : {
+          "functions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ExecuteFunction"
+            }
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "phase" : {
+            "type" : [ "string", "null" ]
+          },
+          "summary" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "functions", "key", "name", "phase", "summary" ]
+      },
       "ExpectedUpdateIn" : {
         "type" : "object",
         "properties" : {
@@ -8239,6 +8423,9 @@
           "task" : {
             "type" : [ "string", "null" ]
           },
+          "task_key" : {
+            "type" : [ "string", "null" ]
+          },
           "uploaded_at" : {
             "type" : [ "string", "null" ]
           },
@@ -8246,7 +8433,7 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "blocks", "cases", "changed", "error", "function", "has_tool_data", "id", "name", "phase", "state", "suggestion", "task", "uploaded_at", "uploaded_by" ]
+        "required" : [ "blocks", "cases", "changed", "error", "function", "has_tool_data", "id", "name", "phase", "state", "suggestion", "task", "task_key", "uploaded_at", "uploaded_by" ]
       },
       "FilesIn" : {
         "type" : "object",
@@ -8368,7 +8555,7 @@
             "type" : "string"
           },
           "phase" : {
-            "type" : "string"
+            "type" : [ "string", "null" ]
           },
           "task" : {
             "type" : "string"
@@ -9049,9 +9236,6 @@
         "type" : "object",
         "properties" : {
           "function" : {
-            "type" : [ "string", "null" ]
-          },
-          "task" : {
             "type" : [ "string", "null" ]
           }
         }
@@ -11105,9 +11289,12 @@
           },
           "task" : {
             "type" : "string"
+          },
+          "task_key" : {
+            "type" : "string"
           }
         },
-        "required" : [ "function", "task" ]
+        "required" : [ "function", "task", "task_key" ]
       },
       "SummaryRow" : {
         "type" : "object",
@@ -11308,6 +11495,23 @@
           }
         },
         "required" : [ "actual_end", "actual_start", "assignee_id", "epic_key", "estimate_h", "function_id", "function_name", "held_days", "is_current", "jira_status", "key", "late", "late_days", "logged_h", "over", "phase", "plan_owner_id", "planned_end", "planned_start", "project", "remaining_h", "rounds", "schedule", "soon", "status", "step", "summary", "tone", "worker_id" ]
+      },
+      "TaskIn" : {
+        "type" : "object",
+        "properties" : {
+          "files" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int64"
+            },
+            "minItems" : 1
+          },
+          "task" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "files" ]
       },
       "TaskOption" : {
         "type" : "object",

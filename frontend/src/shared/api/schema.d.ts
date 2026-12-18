@@ -1876,6 +1876,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/testing/{epic}/auto-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["autoLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/testing/{epic}/burndown": {
         parameters: {
             query?: never;
@@ -1933,6 +1949,22 @@ export interface paths {
         };
         get: operations["daily"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/files/task": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setTask"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2092,6 +2124,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tasks_1"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2466,6 +2514,20 @@ export interface components {
         AutoAllocateIn: {
             phase: string;
             start: string;
+        };
+        AutoLink: {
+            file: string;
+            /** Format: int64 */
+            file_id: number;
+            function: string | null;
+            outcome: string;
+        };
+        AutoLinkIn: {
+            files?: number[] | null;
+        };
+        AutoLinkView: {
+            results: components["schemas"]["AutoLink"][];
+            source: components["schemas"]["SourceView"];
         };
         BacklogGroup: {
             current: boolean;
@@ -3146,6 +3208,18 @@ export interface components {
             rows: components["schemas"]["EstimationRow"][];
             tasks: components["schemas"]["TaskOption"][];
         };
+        ExecuteFunction: {
+            /** Format: int64 */
+            file_id: number | null;
+            function: string;
+        };
+        ExecuteTask: {
+            functions: components["schemas"]["ExecuteFunction"][];
+            key: string;
+            name: string;
+            phase: string | null;
+            summary: string;
+        };
         ExpectedUpdateIn: {
             changes: components["schemas"]["ChangeIn"][];
             key: string;
@@ -3230,6 +3304,7 @@ export interface components {
             state: string;
             suggestion: components["schemas"]["Suggestion"] | null;
             task: string | null;
+            task_key: string | null;
             uploaded_at: string | null;
             uploaded_by: string | null;
         };
@@ -3267,7 +3342,7 @@ export interface components {
             /** Format: int64 */
             file_id: number | null;
             function: string;
-            phase: string;
+            phase: string | null;
             task: string;
         };
         FunctionPreview: {
@@ -3499,7 +3574,6 @@ export interface components {
         };
         LinkIn: {
             function?: string | null;
-            task?: string | null;
         };
         LoginIn: {
             password: string;
@@ -4191,6 +4265,7 @@ export interface components {
         Suggestion: {
             function: string;
             task: string;
+            task_key: string;
         };
         SummaryRow: {
             counts: {
@@ -4261,6 +4336,10 @@ export interface components {
             summary: string;
             tone: string;
             worker_id: string | null;
+        };
+        TaskIn: {
+            files: number[];
+            task?: string | null;
         };
         TaskOption: {
             key: string;
@@ -8049,6 +8128,32 @@ export interface operations {
             };
         };
     };
+    autoLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoLinkIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoLinkView"];
+                };
+            };
+        };
+    };
     burndown: {
         parameters: {
             query?: {
@@ -8142,6 +8247,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TestDailyView"];
+                };
+            };
+        };
+    };
+    setTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceView"];
                 };
             };
         };
@@ -8409,6 +8540,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SummaryView"];
+                };
+            };
+        };
+    };
+    tasks_1: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExecuteTask"][];
                 };
             };
         };

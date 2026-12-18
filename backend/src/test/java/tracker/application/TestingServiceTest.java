@@ -2,7 +2,7 @@ package tracker.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.within;
+import static org.assertj.core.api.Assertions.tuple;
 import static tracker.TestWorkbookFiles.row;
 import static tracker.TestWorkbookFiles.twoDeviceSheet;
 import static tracker.TestWorkbookFiles.workbook;
@@ -21,24 +21,27 @@ import org.springframework.test.annotation.DirtiesContext;
 
 import tracker.DemoTest;
 import tracker.application.AppError.Invalid;
-import tracker.application.ports.EstimationRepository;
-import tracker.application.service.EstimationService;
-import tracker.application.service.TicketService;
-import tracker.application.service.TicketService.NewTicket;
 import tracker.application.settings.SettingsStore;
 import tracker.application.ports.TestWorkbooks;
 import tracker.application.ports.TestWorkbooks.Operation;
 import tracker.domain.testing.ToolIssue;
 import tracker.domain.testing.ToolIssue.Code;
 import tracker.application.ports.TestingRepository;
-import tracker.application.service.DetailPlanService;
-import tracker.application.service.DetailPlanService.DayHours;
-import tracker.application.service.DetailPlanService.MatrixLine;
 import tracker.application.service.TestingRuns.State;
 import tracker.application.service.TestingService;
 import tracker.application.service.TestingWorkspace;
 import tracker.application.service.TestingService.FileRow;
+import tracker.application.service.TestingService.AutoLink;
 import tracker.application.service.TestingService.FunctionOption;
+import tracker.application.service.TestingService.PlanCell;
+import tracker.application.service.TestingService.ExecuteFunction;
+import tracker.application.service.TestingService.ExecuteTask;
+import tracker.application.service.TestingService.Suggestion;
+import tracker.application.ports.IssueRepository;
+import tracker.domain.Issue;
+import tracker.domain.IssueKind;
+import tracker.domain.Status;
+import tracker.domain.StepKind;
 import tracker.domain.AccessStatus;
 import tracker.domain.AnkenScope;
 import tracker.domain.Permissions;
@@ -55,13 +58,10 @@ class TestingServiceTest {
 
     @Autowired TestingService testing;
     @Autowired TestingWorkspace workspace;
-    @Autowired DetailPlanService details;
     @Autowired TestWorkbooks workbooks;
     @Autowired TestingRepository repo;
-    @Autowired TicketService tickets;
-    @Autowired EstimationService estimation;
-    @Autowired EstimationRepository estimationRows;
     @Autowired SettingsStore store;
+    @Autowired IssueRepository issues;
 
     @TempDir
     Path dir;
@@ -100,6 +100,31 @@ class TestingServiceTest {
         assertThat(a.uploadedBy()).isEqualTo("Pia");
         assertThat(rowOf("TC_B.xlsx").state()).isEqualTo("new");
         assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::name).containsExactly("TC_A.xlsx");
+    }
+
+    /** Test cases uploaded to an anken appear only in that anken: another anken's screens and writes never reach them. */
+    @Test
+    void anUploadIsSeenOnlyInItsAnken() {
+        String other = "PAY-1300";
+        AnkenScope both = new AnkenScope(Set.of(EPIC, other));
+        file("TC_A.xlsx", 3, 1);
+        testing.setFolder(both, EPIC, dir.toString());
+        testing.load(both, EPIC);
+        testing.upload(both, EPIC, List.of(), PIM);
+        long id = rowOf("TC_A.xlsx").id();
+        assertThat(testing.summary(both, EPIC).rows()).isNotEmpty();
+
+        assertThat(testing.source(both, other).files()).isEmpty();
+        assertThat(testing.summary(both, other).files()).isEmpty();
+        assertThat(testing.summary(both, other).rows()).isEmpty();
+        assertThat(testing.daily(both, other).rows()).isEmpty();
+        assertThat(testing.cases(both, other, List.of())).isEmpty();
+        assertThat(testing.burndown(both, other, id, null).chart().total()).isZero();
+        assertThat(testing.functions(both, other)).isEmpty();
+        assertThatThrownBy(() -> testing.setTask(both, other, List.of(id), null)).isInstanceOf(tracker.application.AppError.NotFound.class);
+        assertThatThrownBy(() -> testing.remove(both, other, id)).isInstanceOf(tracker.application.AppError.NotFound.class);
+        assertThatThrownBy(() -> testing.link(both, other, id, null)).isInstanceOf(tracker.application.AppError.NotFound.class);
+        assertThat(rowOf("TC_A.xlsx").state()).isEqualTo("same");
     }
 
     @Test
@@ -146,24 +171,25 @@ class TestingServiceTest {
 
     @Test
     void untrackingDeletesResultsAndLinkAndKeepsTheWorkbookOutOfBulkOperations() throws IOException {
-        testPhases();
+        jiraPhases();
         String name = "ITA-Execute_Login.xlsx";
         long id = uploaded(name, 2, 1);
         long other = uploaded("ITB-Execute_Login.xlsx", 3, 1);
-        testing.link(SCOPE, EPIC, id, "ITA Execute", "Login");
-        testing.link(SCOPE, EPIC, other, "ITB Execute", "Login");
+        testing.setTask(SCOPE, EPIC, List.of(id), ITA);
+        testing.link(SCOPE, EPIC, id, "Login");
+        testing.setTask(SCOPE, EPIC, List.of(other), ITB);
+        testing.link(SCOPE, EPIC, other, "Login");
         Path path = dir.resolve(name);
         byte[] before = Files.readAllBytes(path);
         testing.untrack(SCOPE, EPIC, name, PIM);
-        assertThat(rowOf(name)).isEqualTo(new FileRow(null, name, "untracked", false, 0, 0, 0, null, null, null, null, null, null, null));
+        assertThat(rowOf(name)).isEqualTo(new FileRow(null, name, "untracked", false, 0, 0, 0, null, null, null, null, null, null, null, null));
         workspace.drop(EPIC);
         testing.load(SCOPE, EPIC);
         testing.upload(SCOPE, EPIC, List.of(), PIM);
         assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::id).containsExactly(other);
         assertThat(testing.cases(SCOPE, EPIC, List.of())).extracting(TestingService.CaseRow::fileId).containsOnly(other);
         assertThat(testing.burndown(SCOPE, EPIC, null, null).linked()).extracting(FunctionOption::fileId).containsExactly(other);
-        assertThat(testing.functions(SCOPE, EPIC)).filteredOn(f -> "ITA Execute".equals(f.task()) && "Login".equals(f.function()))
-                .singleElement().satisfies(f -> assertThat(f.fileId()).isNull());
+        assertThat(testing.functions(SCOPE, EPIC)).extracting(FunctionOption::fileId).containsExactly(other);
         for (boolean apply : List.of(false, true)) {
             assertThat(testing.clear(SCOPE, EPIC, List.of(), List.of(), apply))
                     .extracting(TestingService.ClearResult::file).containsExactly("ITB-Execute_Login.xlsx");
@@ -330,103 +356,172 @@ class TestingServiceTest {
         assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::name).containsExactly("TC_A.xlsx");
     }
 
+    static final String ITA = "PAY-9101";
+    static final String ITA_CREATE = "PAY-9102";
+    static final String ITB = "PAY-9103";
+    static final String UAT = "PAY-9104";
+
     /**
-     * Phases ITA and ITB on the anken, as a test plan has them: Login under ITA Create test case, Login and Pay under ITA
-     * Execute, Login under ITB Execute, each with Create hours planned on 2026-10-12 and 13.
+     * Tasks in Jira as a test plan has them: ITA Execute (Login, Pay, Card-Pay), ITA Create test case (Login) and ITB Execute
+     * (Login), whose phases ITA and ITB are declared in Phase & Task, and UAT Execute (Refund), whose phase is not. Each
+     * function's Create sub-task is planned on 2026-10-12 and 13.
      */
-    void testPhases() {
-        if (!estimationRows.findByEpic(EPIC).isEmpty()) return;
+    void jiraPhases() {
+        if (issues.findByKey(ITA).isPresent()) return;
         DetailPlanningTest.declareItaAndItb(store, EPIC);
-        String create = task("ITA Create test case");
-        String ita = task("ITA Execute");
-        String itb = task("ITB Execute");
-        estimation.save(DetailPlanningTest.ALL, EPIC, List.of(DetailPlanningTest.row(0, 0, "Login", 3, 24).withTask(create),
-                DetailPlanningTest.row(0, 1, "Login", 3, 24).withTask(ita), DetailPlanningTest.row(0, 2, "Pay", 3, 16).withTask(ita),
-                DetailPlanningTest.row(0, 3, "Login", 3, 24).withTask(itb)));
-        List<DetailPlanService.CellIn> cells = new ArrayList<>();
-        estimationRows.findByEpic(EPIC).forEach(r -> {
-            cells.add(new DetailPlanService.CellIn(r.id() + ":create", "2026-10-12", 8));
-            cells.add(new DetailPlanService.CellIn(r.id() + ":create", "2026-10-13", 8));
-        });
-        details.saveCells(DetailPlanningTest.ALL, EPIC, cells);
+        jiraTask(ITA, "[PAY] ITA Execute");
+        jiraTask(ITA_CREATE, "[PAY] ITA Create test case");
+        jiraTask(ITB, "[PAY] ITB Execute");
+        jiraTask(UAT, "[PAY] UAT Execute");
+        subtask("PAY-9111", ITA, "Login", StepKind.CREATE, 16);
+        subtask("PAY-9112", ITA, "Login", StepKind.BAL_REVIEW, 2);
+        subtask("PAY-9113", ITA, "Pay", StepKind.CREATE, 8);
+        subtask("PAY-9114", ITA, "Card-Pay", StepKind.CREATE, 8);
+        subtask("PAY-9121", ITA_CREATE, "Login", StepKind.CREATE, 8);
+        subtask("PAY-9131", ITB, "Login", StepKind.CREATE, 8);
+        subtask("PAY-9141", UAT, "Refund", StepKind.CREATE, 16);
     }
 
-    String task(String name) {
-        return tickets.applyBatch(DetailPlanningTest.ADMIN, DetailPlanningTest.ALL, EPIC, List.of(),
-                List.of(new NewTicket("t", false, null, null, "[PAY] " + name, "an", null, null, null, null, List.of()))).created().get("t");
+    void jiraTask(String key, String summary) {
+        issues.save(new Issue(key, "PAY", EPIC, null, IssueKind.PARENT, summary, "", Status.NYS, "an", null, null, 0, 0,
+                "2026-10-01", "To Do", null, null, null, List.of(), List.of()));
+    }
+
+    void subtask(String key, String task, String function, StepKind step, double hours) {
+        issues.save(new Issue(key, "PAY", EPIC, task, IssueKind.SUBTASK, "[PAY][LocalTask][X]_" + function + "_" + step, "",
+                Status.NYS, "an", "2026-10-12", "2026-10-13", hours, hours, "2026-10-01", "To Do", task + ":" + function, function,
+                step, List.of(), List.of()));
     }
 
     @Test
-    void onlyTheFunctionsOfAnExecuteTaskCanBeLinked() {
-        testPhases();
-        assertThat(testing.functions(SCOPE, EPIC)).extracting(FunctionOption::task, FunctionOption::function, FunctionOption::phase)
-                .containsExactlyInAnyOrder(org.assertj.core.groups.Tuple.tuple("ITA Execute", "Login", "ITA"),
-                        org.assertj.core.groups.Tuple.tuple("ITA Execute", "Pay", "ITA"),
-                        org.assertj.core.groups.Tuple.tuple("ITB Execute", "Login", "ITB"));
-        long a = uploaded("TC_A.xlsx", 2, 0);
-        assertThatThrownBy(() -> testing.link(SCOPE, EPIC, a, "ITA Create test case", "Login")).isInstanceOf(Invalid.class)
+    void theExecuteTasksInJiraAreOfferedWithTheirFunctionsAndPhase() {
+        jiraPhases();
+        assertThat(testing.tasks(SCOPE, EPIC)).extracting(ExecuteTask::key, ExecuteTask::name, ExecuteTask::phase,
+                        t -> t.functions().stream().map(ExecuteFunction::function).toList())
+                .containsExactly(tuple(ITA, "ITA Execute", "ITA", List.of("Card-Pay", "Login", "Pay")),
+                        tuple(ITB, "ITB Execute", "ITB", List.of("Login")),
+                        tuple(UAT, "UAT Execute", null, List.of("Refund")));
+    }
+
+    @Test
+    void theFilesUploadedTogetherGetOneTaskThenEachItsFunction() {
+        jiraPhases();
+        long a = uploaded("A.xlsx", 2, 0);
+        long b = uploaded("B.xlsx", 2, 0);
+        assertThatThrownBy(() -> testing.link(SCOPE, EPIC, a, "Login")).isInstanceOf(Invalid.class).hasMessageContaining("Task");
+        testing.setTask(SCOPE, EPIC, List.of(a, b), ITA);
+        assertThat(List.of(rowOf("A.xlsx"), rowOf("B.xlsx"))).extracting(FileRow::taskKey, FileRow::task, FileRow::function, FileRow::phase)
+                .containsOnly(tuple(ITA, "ITA Execute", null, "ITA"));
+        testing.link(SCOPE, EPIC, a, "Login");
+        assertThatThrownBy(() -> testing.link(SCOPE, EPIC, b, "Login")).isInstanceOf(Invalid.class).hasMessageContaining("A.xlsx");
+        assertThatThrownBy(() -> testing.link(SCOPE, EPIC, b, "Refund")).isInstanceOf(Invalid.class);
+        assertThatThrownBy(() -> testing.setTask(SCOPE, EPIC, List.of(b), ITA_CREATE)).isInstanceOf(Invalid.class)
                 .hasMessageContaining("Execute");
+        assertThatThrownBy(() -> testing.setTask(SCOPE, EPIC, List.of(b), "PAY-1301")).isInstanceOf(Invalid.class);
+
+        testing.setTask(SCOPE, EPIC, List.of(a), ITA); // the same Task: its function stays
+        assertThat(rowOf("A.xlsx").function()).isEqualTo("Login");
+        testing.setTask(SCOPE, EPIC, List.of(a), UAT); // another Task: the function goes with the old one
+        assertThat(rowOf("A.xlsx")).extracting(FileRow::task, FileRow::function, FileRow::phase).containsExactly("UAT Execute", null, null);
+        testing.link(SCOPE, EPIC, b, "Login");
+        assertThat(rowOf("B.xlsx").function()).isEqualTo("Login");
+        testing.link(SCOPE, EPIC, b, null);
+        assertThat(rowOf("B.xlsx")).extracting(FileRow::taskKey, FileRow::function).containsExactly(ITA, null);
+        testing.setTask(SCOPE, EPIC, List.of(b), null);
+        assertThat(rowOf("B.xlsx")).extracting(FileRow::taskKey, FileRow::task, FileRow::phase).containsExactly(null, null, null);
     }
 
     @Test
-    void aLinkMadeBeforeOnlyExecuteFunctionsCouldBeLinkedStaysListed() {
-        testPhases();
-        long a = uploaded("TC_A.xlsx", 2, 0);
-        repo.link(a, "ITA Create test case", "Login");
-        assertThat(testing.functions(SCOPE, EPIC)).filteredOn(o -> o.task().equals("ITA Create test case"))
-                .singleElement().satisfies(o -> assertThat(o.fileId()).isEqualTo(a));
-        assertThat(rowOf("TC_A.xlsx").phase()).isEqualTo("ITA");
+    void aFileIsSuggestedOnlyAFunctionOfItsOwnTask() {
+        jiraPhases();
+        long login = uploaded("ITA-Execute_Login.xlsx", 2, 0);
+        long refund = uploaded("UAT-Execute_Refund.xlsx", 2, 0);
+        long create = uploaded("ITA-Create_Login.xlsx", 2, 0);
+        long pay = uploaded("ITA-Execute_Pay.xlsx", 2, 0);
+        long again = uploaded("Copy of ITA-Execute_Login.xlsx", 2, 0);
+
+        // no Task: no suggestion ("bắt buộc phải gắn Task trước rồi mới gắn function trong task đó")
+        assertThat(rowOf("ITA-Execute_Login.xlsx").suggestion()).isNull();
+        assertThat(rowOf("UAT-Execute_Refund.xlsx").suggestion()).isNull();
+
+        testing.setTask(SCOPE, EPIC, List.of(login, create, again), ITA);
+        testing.setTask(SCOPE, EPIC, List.of(refund), UAT);
+        testing.setTask(SCOPE, EPIC, List.of(pay), ITB);
+        assertThat(rowOf("ITA-Execute_Login.xlsx").suggestion()).isEqualTo(new Suggestion(ITA, "ITA Execute", "Login"));
+        assertThat(rowOf("UAT-Execute_Refund.xlsx").suggestion()).isEqualTo(new Suggestion(UAT, "UAT Execute", "Refund"));
+        assertThat(rowOf("ITA-Create_Login.xlsx").suggestion()).isNull();
+        // Pay is a function of ITA Execute, not of the file's Task ITB Execute
+        assertThat(rowOf("ITA-Execute_Pay.xlsx").suggestion()).isNull();
+
+        testing.link(SCOPE, EPIC, login, "Login");
+        assertThat(rowOf("ITA-Execute_Login.xlsx")).extracting(FileRow::function, FileRow::suggestion).containsExactly("Login", null);
+        // the function is linked to another file
+        assertThat(rowOf("Copy of ITA-Execute_Login.xlsx").suggestion()).isNull();
+    }
+
+
+    @Test
+    void autoDetectLinksTheOneFunctionThatEndsTheFileName() {
+        jiraPhases();
+        long login = uploaded("ITA-Execute_Login.xlsx", 2, 0);
+        long pay = uploaded("ITA-Execute_Pay.xlsx", 2, 0);
+        long card = uploaded("ITA-Execute_Card-Pay.xlsx", 2, 0);
+        long other = uploaded("TC_Other.xlsx", 2, 0);
+        long alone = uploaded("Alone.xlsx", 2, 0);
+        testing.setTask(SCOPE, EPIC, List.of(login, pay, card, other), ITA);
+
+        assertThat(testing.autoLink(SCOPE, EPIC, List.of()).results()).extracting(AutoLink::fileId, AutoLink::function, AutoLink::outcome)
+                .containsExactly(tuple(card, null, "several"), tuple(login, "Login", "linked"), tuple(pay, "Pay", "linked"),
+                        tuple(other, null, "none"));
+        assertThat(rowOf("ITA-Execute_Login.xlsx").function()).isEqualTo("Login");
+        assertThat(rowOf("ITA-Execute_Card-Pay.xlsx").function()).isNull();
+        // one file; a file without a Task has nothing to compare with
+        assertThat(testing.autoLink(SCOPE, EPIC, List.of(alone)).results()).extracting(AutoLink::outcome).containsExactly("no_task");
+        // the one function that matches is linked to another file
+        testing.link(SCOPE, EPIC, pay, null);
+        testing.link(SCOPE, EPIC, card, "Pay");
+        assertThat(testing.autoLink(SCOPE, EPIC, List.of(pay)).results()).extracting(AutoLink::function, AutoLink::outcome)
+                .containsExactly(tuple("Pay", "taken"));
+        assertThat(rowOf("ITA-Execute_Pay.xlsx").function()).isNull();
     }
 
     @Test
-    void aFileHasThePhaseOfItsLinkAndANameSuggestion() {
-        testPhases();
-        long ita = uploaded("ITA-Execute_Login.xlsx", 2, 0);
-        long itb = uploaded("ITB-Execute_Login.xlsx", 2, 0);
-        uploaded("TC_Other.xlsx", 2, 0);
-        assertThat(rowOf("ITA-Execute_Login.xlsx")).extracting(FileRow::phase, FileRow::suggestion)
-                .containsExactly(null, new TestingService.Suggestion("ITA Execute", "Login"));
-        assertThat(rowOf("TC_Other.xlsx").suggestion()).isNull();
-        assertThat(testing.summary(SCOPE, EPIC).phases()).isEmpty();
-
-        testing.link(SCOPE, EPIC, ita, "ITA Execute", "Login");
-        assertThat(rowOf("ITA-Execute_Login.xlsx")).extracting(FileRow::phase, FileRow::suggestion).containsExactly("ITA", null);
-        assertThat(rowOf("ITB-Execute_Login.xlsx").suggestion()).isEqualTo(new TestingService.Suggestion("ITB Execute", "Login"));
-        assertThat(testing.summary(SCOPE, EPIC).phases()).containsExactly("ITA");
-        testing.link(SCOPE, EPIC, itb, "ITB Execute", "Login");
-        assertThat(testing.summary(SCOPE, EPIC).phases()).containsExactly("ITA", "ITB");
-        assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::name, TestingService.FileInfo::phase)
-                .contains(org.assertj.core.groups.Tuple.tuple("ITB-Execute_Login.xlsx", "ITB"),
-                        org.assertj.core.groups.Tuple.tuple("TC_Other.xlsx", null));
-    }
-
-    @Test
-    void theBurndownOfOnePhaseCountsOnlyItsFiles() {
-        testPhases();
+    void theBurndownTakesTheDetailPlanOrElseTheJiraCreateSubTask() {
+        jiraPhases();
         long ita = uploaded("ITA-Execute_Login.xlsx", 10, 0);
-        long itb = uploaded("ITB-Execute_Login.xlsx", 6, 0);
-        testing.link(SCOPE, EPIC, ita, "ITA Execute", "Login");
-        testing.link(SCOPE, EPIC, itb, "ITB Execute", "Login");
+        long uat = uploaded("UAT-Execute_Refund.xlsx", 6, 0);
+        testing.setTask(SCOPE, EPIC, List.of(ita), ITA);
+        testing.link(SCOPE, EPIC, ita, "Login");
+        testing.setTask(SCOPE, EPIC, List.of(uat), UAT);
+        testing.link(SCOPE, EPIC, uat, "Refund");
+
+        assertThat(testing.functions(SCOPE, EPIC)).extracting(FunctionOption::task, FunctionOption::function, FunctionOption::phase,
+                        FunctionOption::createPlanEstimateH, FunctionOption::fileId)
+                .containsExactlyInAnyOrder(tuple("ITA Execute", "Login", "ITA", 16.0, ita), tuple("UAT Execute", "Refund", null, 16.0, uat));
         assertThat(testing.burndown(SCOPE, EPIC, null, null).chart().total()).isEqualTo(16);
         var one = testing.burndown(SCOPE, EPIC, null, "ITA");
         assertThat(one.chart().total()).isEqualTo(10);
         assertThat(one.linked()).extracting(FunctionOption::fileId).containsExactly(ita);
+        // each plans its cases over its Create sub-task's two planned days
+        assertThat(testing.daily(SCOPE, EPIC).plan()).extracting(PlanCell::fileId, PlanCell::date, PlanCell::cases)
+                .containsExactlyInAnyOrder(tuple(ita, "2026-10-12", 5.0), tuple(ita, "2026-10-13", 5.0),
+                        tuple(uat, "2026-10-12", 3.0), tuple(uat, "2026-10-13", 3.0));
+        assertThat(testing.summary(SCOPE, EPIC).phases()).containsExactly("ITA");
+        assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::id, TestingService.FileInfo::phase)
+                .containsExactlyInAnyOrder(tuple(ita, "ITA"), tuple(uat, null));
     }
 
-    FunctionOption plannedFunction() {
-        testPhases();
-        return testing.functions(SCOPE, EPIC).stream().filter(f -> f.createPlanEstimateH() > 0 && createHours(f) > 0).findFirst()
-                .orElseThrow();
-    }
-
-    double createHours(FunctionOption f) {
-        return createLines(f).stream().flatMap(l -> l.cells().stream()).mapToDouble(DayHours::hours).sum();
-    }
-
-    List<MatrixLine> createLines(FunctionOption f) {
-        return details.view(SCOPE, EPIC).lines().stream()
-                .filter(l -> !l.removed() && "create".equals(l.step()) && l.subphase().equals(f.task()) && l.function().equals(f.function()))
-                .toList();
+    @Test
+    void unlinkedFilesAreNotOnTheBurndown() {
+        jiraPhases();
+        long a = uploaded("TC_A.xlsx", 10, 3);
+        testing.setTask(SCOPE, EPIC, List.of(a), ITA); // a Task without a function is not enough
+        var view = testing.burndown(SCOPE, EPIC, null, null);
+        assertThat(view.chart().total()).isZero();
+        assertThat(view.chart().days()).isEmpty();
+        assertThat(testing.summary(SCOPE, EPIC).rows()).isNotEmpty();
+        assertThat(testing.daily(SCOPE, EPIC).rows()).isNotEmpty();
+        assertThat(testing.daily(SCOPE, EPIC).plan()).isEmpty();
     }
 
     long uploaded(String name, int inScope, int done) {
@@ -440,8 +535,9 @@ class TestingServiceTest {
     @Test
     void togglingReclassifiesTheUploadAndDropsOnlyThePreview() {
         long id = uploaded("A.xlsx", 2, 1);
-        var fn = plannedFunction();
-        testing.link(SCOPE, EPIC, id, fn.task(), fn.function());
+        jiraPhases();
+        testing.setTask(SCOPE, EPIC, List.of(id), ITA);
+        testing.link(SCOPE, EPIC, id, "Login");
         var stored = repo.cases(EPIC);
         var managed = testing.summary(SCOPE, EPIC);
         assertThat(managed.manageScope()).isTrue();
@@ -512,52 +608,6 @@ class TestingServiceTest {
         assertThat(rowOf(name).error()).isNull();
         assertThat(rowOf(name).cases()).isEqualTo(2);
         assertThat(testing.toolData(SCOPE, EPIC, names, Operation.CHECK).getFirst().state()).isEqualTo(State.DONE);
-    }
-
-    @Test
-    void aFunctionIsLinkedToOneFile() {
-        long a = uploaded("TC_A.xlsx", 2, 0);
-        long b = uploaded("TC_B.xlsx", 2, 0);
-        FunctionOption f = plannedFunction();
-        testing.link(SCOPE, EPIC, a, f.task(), f.function());
-        assertThatThrownBy(() -> testing.link(SCOPE, EPIC, b, f.task(), f.function())).isInstanceOf(Invalid.class);
-        assertThatThrownBy(() -> testing.link(SCOPE, EPIC, b, f.task(), "No such function")).isInstanceOf(Invalid.class);
-        assertThat(testing.functions(SCOPE, EPIC)).filteredOn(o -> o.function().equals(f.function()) && o.task().equals(f.task()))
-                .singleElement().satisfies(o -> {
-                    assertThat(o.fileId()).isEqualTo(a);
-                    assertThat(o.counts().total()).isEqualTo(2);
-                });
-        testing.link(SCOPE, EPIC, a, null, null);
-        testing.link(SCOPE, EPIC, b, f.task(), f.function());
-        assertThat(rowOf("TC_B.xlsx").function()).isEqualTo(f.function());
-    }
-
-    @Test
-    void burndownUsesTheCreateStepOfTheLinkedFunction() {
-        long a = uploaded("TC_A.xlsx", 10, 0);
-        FunctionOption f = plannedFunction();
-        testing.link(SCOPE, EPIC, a, f.task(), f.function());
-
-        var view = testing.burndown(SCOPE, EPIC, null, null);
-        assertThat(view.chart().total()).isEqualTo(10);
-        double expected = Math.max(0, 10 - 10 / f.createPlanEstimateH() * createHours(f));
-        var days = view.chart().days();
-        assertThat(days.get(days.size() - 1).planRemaining()).isCloseTo(expected, within(0.05));
-        assertThat(days.get(0).planRemaining()).isEqualTo(10.0);
-        assertThat(view.linked()).extracting(FunctionOption::fileId).containsExactly(a);
-
-        assertThat(testing.daily(SCOPE, EPIC).plan()).isNotEmpty().allSatisfy(p -> assertThat(p.fileId()).isEqualTo(a));
-    }
-
-    @Test
-    void unlinkedFilesAreNotOnTheBurndown() {
-        uploaded("TC_A.xlsx", 10, 3);
-        var view = testing.burndown(SCOPE, EPIC, null, null);
-        assertThat(view.chart().total()).isZero();
-        assertThat(view.chart().days()).isEmpty();
-        assertThat(testing.summary(SCOPE, EPIC).rows()).isNotEmpty();
-        assertThat(testing.daily(SCOPE, EPIC).rows()).isNotEmpty();
-        assertThat(testing.daily(SCOPE, EPIC).plan()).isEmpty();
     }
 
     @Test

@@ -4,7 +4,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { toolIssue } from '../features/testing/model/toolIssue';
 import type { Schemas } from '../shared/api/types';
 import meBa from './fixtures/me-ba.json';
-import { burndownView, cases, dailyView, day, functions, source, summary, testingConfig } from './fixtures/testing';
+import { burndownView, cases, dailyView, day, functions, source, summary, tasks, testingConfig } from './fixtures/testing';
+import { pickAnken } from './ankenSwitcher';
 import { renderApp, server } from './renderApp';
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -15,6 +16,12 @@ const API = '*/api/v1/testing';
 const reader = { ...meBa, permissions: { ...meBa.permissions, testing: 'read' } };
 /** The requests the screen sent, as "METHOD path" plus the JSON body. */
 let sent: { call: string; body: unknown }[] = [];
+
+/** Notes a request the screen sent. */
+async function log(request: Request) {
+  const body = request.method === 'GET' || request.method === 'DELETE' ? undefined : await request.clone().json().catch(() => undefined);
+  sent.push({ call: `${request.method} ${new URL(request.url).pathname.replace('/api/v1/testing', '')}`, body });
+}
 
 let current: Schemas['RunView'] | null;
 let sourceReads: number;
@@ -42,10 +49,6 @@ beforeEach(() => {
   current = null;
   sourceReads = 0;
   sent = [];
-  const log = async (request: Request) => {
-    const body = request.method === 'GET' || request.method === 'DELETE' ? undefined : await request.clone().json().catch(() => undefined);
-    sent.push({ call: `${request.method} ${new URL(request.url).pathname.replace('/api/v1/testing', '')}`, body });
-  };
   server.use(
     http.get(`${API}/config`, () => HttpResponse.json(testingConfig)),
     http.get(`${API}/PAY-1100/source`, () => { sourceReads++; return HttpResponse.json(source); }),
@@ -53,6 +56,9 @@ beforeEach(() => {
     http.post(`${API}/PAY-1100/runs/load`, async ({ request }) => { await log(request); return accepted('load'); }),
     http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json(summary)),
     http.get(`${API}/PAY-1100/functions`, () => HttpResponse.json(functions)),
+    http.get(`${API}/PAY-1100/tasks`, () => HttpResponse.json(tasks)),
+    http.put(`${API}/PAY-1100/files/task`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
+    http.post(`${API}/PAY-1100/auto-link`, async ({ request }) => { await log(request); return HttpResponse.json({ results: [], source }); }),
     http.get(`${API}/PAY-1100/burndown`, () => HttpResponse.json(burndownView)),
     http.put(`${API}/PAY-1100/source`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
     http.post(`${API}/PAY-1100/load`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
@@ -91,7 +97,7 @@ describe('Testing › Tool', () => {
     expect(files.getAllByRole('columnheader')).toHaveLength(3);
     expect(old.getAllByRole('cell')).toHaveLength(3);
     expect(old.getByRole('button', { name: 'Actions for Old.xlsx' })).toBeTruthy();
-    expect(old.getByRole('button', { name: 'Edit the function of Old.xlsx' })).toBeTruthy();
+    expect(old.getByRole('button', { name: 'Edit the link of Old.xlsx' })).toBeTruthy();
     expect(old.queryByText(/^Uploaded by/)).toBeNull();
     expect(files.getByText(/^Last upload by Minh/)).toBeTruthy();
   });
@@ -390,48 +396,70 @@ describe('Testing › Tool', () => {
     await waitFor(() => expect(sent.at(-1)?.body).toEqual({ files: [] }));
   });
 
-  it('creates and uploads one workbook, then links it inline and moves it into its phase', async () => {
+  it('creates and uploads one workbook, links it to the Execute Task asked for, then auto-detects its function', async () => {
     const file = source.files[2];
     const created = { ...file, has_tool_data: true, blocks: 1, cases: 30 };
-    const uploaded = { ...created, id: 12, state: 'same' };
-    const linked = { ...uploaded, task: functions[1].task, function: 'Checkout', phase: 'ITA' };
-    let files: unknown[] = [file, source.files[0]];
+    const uploaded = { ...created, id: 12, state: 'same', name: 'ITA-Execute_Checkout.xlsx' };
+    const tasked = { ...uploaded, task_key: 'BARO-14', task: 'ITA Execute', phase: 'ITA' };
+    const linked = { ...tasked, function: 'Checkout' };
+    let files: unknown[] = [{ ...file, name: uploaded.name }, source.files[0]];
     const view = () => HttpResponse.json({ ...source, files });
     server.use(
       http.get(`${API}/PAY-1100/source`, view),
-      http.post(`${API}/PAY-1100/runs/tool-data`, async ({ request }) => {
-        expect(await request.json()).toEqual({ operation: 'create', files: [file.name] });
-        files = [created, source.files[0]];
-        return accepted('create', [progress(file.name)]);
+      http.post(`${API}/PAY-1100/runs/tool-data`, async () => {
+        files = [{ ...created, name: uploaded.name }, source.files[0]];
+        return accepted('create', [progress(uploaded.name)]);
       }),
       http.post(`${API}/PAY-1100/upload`, async ({ request }) => {
-        expect(await request.json()).toEqual({ files: [file.name] });
+        expect(await request.json()).toEqual({ files: [uploaded.name] });
         files = [uploaded, source.files[0]];
         return view();
       }),
-      http.put(`${API}/PAY-1100/files/12/function`, async ({ request }) => {
-        expect(await request.json()).toEqual({ task: linked.task, function: linked.function });
-        files = [linked, source.files[0]];
+      http.put(`${API}/PAY-1100/files/task`, async ({ request }) => {
+        await log(request);
+        files = [tasked, source.files[0]];
         return view();
+      }),
+      http.post(`${API}/PAY-1100/auto-link`, async ({ request }) => {
+        await log(request);
+        files = [linked, source.files[0]];
+        return HttpResponse.json({ results: [{ file_id: 12, file: uploaded.name, function: 'Checkout', outcome: 'linked' }], source: { ...source, files } });
       }),
     );
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    const target = within(await row(file.name));
+    const target = within(await row(uploaded.name));
     fireEvent.click(target.getByRole('button', { name: 'Create' }));
     await target.findByText('Ready to upload');
     fireEvent.click(target.getByRole('button', { name: 'Upload' }));
-    fireEvent.click(await target.findByRole('button', { name: 'Link function' }));
-    expect(button('Needs attention · 1')).toBeTruthy();
-    const picker = target.getByRole('combobox') as HTMLSelectElement;
-    expect(document.activeElement).toBe(picker);
-    fireEvent.change(picker, { target: { value: [...picker.options].find((o) => o.text.endsWith('Checkout'))?.value } });
-    await screen.findByRole('row', { name: /^ITA/ });
-    expect(button('Needs attention · 0')).toBeTruthy();
-    fireEvent.click(button('Edit the function of ' + file.name));
-    const edit = within(await row(file.name)).getByRole('combobox');
+    // the files just uploaded are linked to one Execute Task
+    const ask = await screen.findByRole('region', { name: 'Link the files just uploaded' });
+    const task = within(ask).getByRole('combobox', { name: 'Execute Task of the files just uploaded' }) as HTMLSelectElement;
+    expect([...task.options].map((o) => o.text)).toEqual(['Pick a Task', 'ITA Execute', 'ITB Execute']);
+    fireEvent.change(task, { target: { value: 'BARO-14' } });
+    fireEvent.click(within(ask).getByRole('button', { name: 'Link' }));
+    await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'PUT /PAY-1100/files/task', body: { files: [12], task: 'BARO-14' } }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Link the files just uploaded' })).toBeNull());
+    fireEvent.click(await within(await row(uploaded.name)).findByRole('button', { name: 'Auto-detect' }));
+    await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'POST /PAY-1100/auto-link', body: { files: [12] } }));
+    expect(await screen.findByText('Linked 1 file to its function')).toBeTruthy();
+    expect(await within(await row(uploaded.name)).findByText('ITA Execute › Checkout')).toBeTruthy();
+    fireEvent.click(button('Edit the link of ' + uploaded.name));
+    const edit = within(await row(uploaded.name)).getByRole('combobox', { name: 'Function of ' + uploaded.name });
     fireEvent.keyDown(edit, { key: 'Escape' });
-    expect(document.activeElement).toBe(button('Edit the function of ' + file.name));
+    expect(document.activeElement).toBe(button('Edit the link of ' + uploaded.name));
+  });
+
+  it('closes the Task question without a link', async () => {
+    server.use(http.post(`${API}/PAY-1100/upload`, () => HttpResponse.json({ ...source,
+      files: source.files.map((f) => f.name === 'TC_Sample_01.xlsx' ? { ...f, id: 20, state: 'same' } : f) })));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    fireEvent.click(within(await row('TC_Sample_01.xlsx')).getByRole('button', { name: 'Upload' }));
+    const ask = await screen.findByRole('region', { name: 'Link the files just uploaded' });
+    fireEvent.click(within(ask).getByRole('button', { name: 'Not now' }));
+    expect(screen.queryByRole('region', { name: 'Link the files just uploaded' })).toBeNull();
+    expect(sent.some((r) => r.call === 'PUT /PAY-1100/files/task')).toBe(false);
   });
 
   it('keeps hidden selections for Upload while Check includes all checkable files', async () => {
@@ -469,7 +497,7 @@ describe('Testing › Tool', () => {
     expect(screen.queryByText('TC_Sample_01.xlsx')).toBeNull();
     expect(screen.queryByText('TC_Sample_02.xlsx')).toBeNull();
     expect(within(await row('TC_Sample_03.xlsx')).getByText('Needs TOOL_DATA')).toBeTruthy();
-    expect(within(await row('TC_Sample_04.xlsx')).getByText('Function not linked')).toBeTruthy();
+    expect(within(await row('TC_Sample_04.xlsx')).getByText('ITA Execute · Function not linked')).toBeTruthy();
     fireEvent.click(button('Not in folder 1'));
     await row('Old.xlsx');
     expect(router.state.location.search.view).toBe('missing');
@@ -825,30 +853,71 @@ describe('Testing › Tool', () => {
     await waitFor(() => expect(sourceReads).toBe(2));
   });
 
-  it('links a file to a function and disables it for the others', async () => {
+  it('links a file to a function of its Task, and to another Task, from its pickers', async () => {
     renderApp('/testing/tool?anken=PAY-1100');
-    fireEvent.click(within(await row('TC_Sample_04.xlsx')).getByRole('button', { name: 'Link function' }));
-    const picker = within(await row('TC_Sample_04.xlsx')).getByRole('combobox', { name: 'Function of TC_Sample_04.xlsx' }) as HTMLSelectElement;
-    const login = [...picker.options].find((o) => o.text.endsWith('Login'));
-    expect(login?.disabled).toBe(true);
-    const checkout = [...picker.options].find((o) => o.text.endsWith('Checkout'));
-    fireEvent.change(picker, { target: { value: checkout?.value } });
-    await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'PUT /PAY-1100/files/8/function', body: { task: '[BookUI][LocalTask] ITA Execute', function: 'Checkout' } }));
+    const file = within(await row('TC_Sample_04.xlsx'));
+    expect(file.getByText('ITA Execute · Function not linked')).toBeTruthy();
+    fireEvent.click(file.getByRole('button', { name: 'Edit the link of TC_Sample_04.xlsx' }));
+    const fn = within(await row('TC_Sample_04.xlsx')).getByRole('combobox', { name: 'Function of TC_Sample_04.xlsx' }) as HTMLSelectElement;
+    expect([...fn.options].map((o) => [o.text, o.disabled])).toEqual([['Not linked', false], ['Checkout', false], ['Login', true]]);
+    fireEvent.change(fn, { target: { value: 'Checkout' } });
+    await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'PUT /PAY-1100/files/8/function', body: { function: 'Checkout' } }));
+    fireEvent.click(within(await row('TC_Sample_04.xlsx')).getByRole('button', { name: 'Edit the link of TC_Sample_04.xlsx' }));
+    const task = within(await row('TC_Sample_04.xlsx')).getByRole('combobox', { name: 'Task of TC_Sample_04.xlsx' }) as HTMLSelectElement;
+    expect([...task.options].map((o) => o.text)).toEqual(['Not linked', 'ITA Execute', 'ITB Execute']);
+    fireEvent.change(task, { target: { value: 'BARO-19' } });
+    await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'PUT /PAY-1100/files/task', body: { files: [8], task: 'BARO-19' } }));
     // a file that is not on the server yet cannot be linked
     expect(within(await row('TC_Sample_01.xlsx')).queryByRole('combobox')).toBeNull();
   });
 
-  it('groups the files by phase and links the function a file name suggests', async () => {
+  it('auto-detects the function of every file with a Task and no function, and says what it could not link', async () => {
+    server.use(http.post(`${API}/PAY-1100/auto-link`, async ({ request }) => {
+      await log(request);
+      return HttpResponse.json({ source, results: [
+        { file_id: 8, file: 'TC_Sample_04.xlsx', function: 'Checkout', outcome: 'linked' },
+        { file_id: 10, file: 'A.xlsx', function: null, outcome: 'none' },
+        { file_id: 11, file: 'B.xlsx', function: null, outcome: 'several' },
+        { file_id: 13, file: 'C.xlsx', function: 'Login', outcome: 'taken' },
+      ] });
+    }));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    fireEvent.click(button('Auto-detect functions'));
+    await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'POST /PAY-1100/auto-link', body: { files: [] } }));
+    expect(await screen.findByText('Linked 1 of 4 files · A.xlsx: no function matches · B.xlsx: several functions match · '
+      + 'C.xlsx: Login is linked to another file')).toBeTruthy();
+  });
+
+  it('groups the files by the phase of their Task', async () => {
     renderApp('/testing/tool?anken=PAY-1100');
     const files = await screen.findByRole('region', { name: 'Test case files' });
     const groups = await within(files).findAllByRole('row', { name: /^(ITA|No phase)\b/ });
     expect(groups.map((r) => r.textContent)).toEqual([expect.stringMatching(/^ITA/), expect.stringMatching(/^No phase/)]);
     const rows = within(files).getAllByRole('row').map((r) => r.textContent ?? '');
-    expect(rows.findIndex((t) => t.includes('TC_Sample_02.xlsx'))).toBeLessThan(rows.findIndex((t) => t.startsWith('No phase')));
+    expect(rows.findIndex((t) => t.includes('TC_Sample_04.xlsx'))).toBeLessThan(rows.findIndex((t) => t.startsWith('No phase')));
+  });
+
+  it('links the function of its Task that a file name suggests, and suggests none to a file with no Task', async () => {
+    server.use(http.get(`${API}/PAY-1100/source`, () => HttpResponse.json({ ...source, files: source.files.map((f) => f.id === 8
+      ? { ...f, suggestion: { task_key: 'BARO-14', task: 'ITA Execute', function: 'Checkout' } }
+      : f.id === 9 ? { ...f, suggestion: { task_key: 'BARO-14', task: 'ITA Execute', function: 'Login' } } : f) })));
+    const { router } = renderApp('/testing/tool?anken=PAY-1100');
     const unlinked = await row('TC_Sample_04.xlsx');
     expect(within(unlinked).getByText(/Suggested: ITA Execute › Checkout/)).toBeTruthy();
     fireEvent.click(within(unlinked).getByRole('button', { name: 'Link TC_Sample_04.xlsx to ITA Execute › Checkout' }));
-    await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'PUT /PAY-1100/files/8/function', body: { task: '[BookUI][LocalTask] ITA Execute', function: 'Checkout' } }));
+    await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'PUT /PAY-1100/files/8/function', body: { function: 'Checkout' } }));
+    // "bắt buộc phải gắn Task trước rồi mới gắn function trong task đó"
+    await router.navigate({ to: '/testing/tool', search: { anken: 'PAY-1100', view: 'missing' } });
+    expect(within(await row('Old.xlsx')).queryByText(/Suggested/)).toBeNull();
+  });
+
+  it('asks for the Task before the function of a file with no Task', async () => {
+    renderApp('/testing/tool?anken=PAY-1100&view=missing');
+    fireEvent.click(within(await row('Old.xlsx')).getByRole('button', { name: 'Edit the link of Old.xlsx' }));
+    const fn = within(await row('Old.xlsx')).getByRole('combobox', { name: 'Function of Old.xlsx' }) as HTMLSelectElement;
+    expect(fn.disabled).toBe(true);
+    expect([...fn.options].map((o) => o.text)).toEqual(['Pick the Task first']);
   });
 
   it('lists the phases in their declared order, not the Detail plan\'s', async () => {
@@ -856,7 +925,7 @@ describe('Testing › Tool', () => {
     server.use(
       http.get(`${API}/PAY-1100/functions`, () => HttpResponse.json([{ ...functions[1], task: ITB, phase: 'ITB' }, ...functions])),
       http.get(`${API}/PAY-1100/source`, () => HttpResponse.json({ ...source, files: [...source.files,
-        { ...source.files[3], id: 11, name: 'ITB-Execute_Checkout.xlsx', task: ITB, function: 'Checkout', phase: 'ITB', suggestion: null }] })),
+        { ...source.files[3], id: 11, name: 'ITB-Execute_Checkout.xlsx', task_key: 'BARO-19', task: ITB, function: 'Checkout', phase: 'ITB' }] })),
       http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({ ...summary, phases: ['ITA', 'ITB'] })),
     );
     renderApp('/testing/tool?anken=PAY-1100');
@@ -1465,5 +1534,30 @@ describe('Testing › Function matrix', () => {
     fireEvent.click(chip);
     await waitFor(() => expect(router.state.location.pathname).toBe('/testing'));
     expect(router.state.location.search).toMatchObject({ file: 7, anken: 'PAY-1100' });
+  });
+});
+
+describe('Testing › another anken', () => {
+  // A test case file, its phase and its tester belong to the anken it was uploaded to: picking another anken drops them,
+  // or that anken's Summary, Daily and Detail would be narrowed to a file of the first one.
+  it.each([
+    ['/testing', 'file=7&phase=ITA'],
+    ['/testing/daily', 'file=7&phase=ITA&pic=Lan'],
+    ['/testing/detail', 'file=7&phase=ITA'],
+  ])('%s drops the file, phase and tester of the anken left', async (path, query) => {
+    const asked: string[] = [];
+    server.use(
+      http.get(`${API}/:epic/summary`, ({ params }) => { asked.push(`${params.epic}`); return HttpResponse.json(params.epic === 'PAY-1100' ? summary : { ...summary, files: [], rows: [], phases: [] }); }),
+      http.get(`${API}/:epic/daily`, ({ params }) => HttpResponse.json(params.epic === 'PAY-1100' ? dailyView : { ...dailyView, rows: [], plan: [] })),
+      http.get(`${API}/:epic/cases`, ({ params }) => HttpResponse.json(params.epic === 'PAY-1100' ? cases : [])),
+      http.get(`${API}/:epic/burndown`, () => HttpResponse.json(burndownView)),
+    );
+    const { router } = renderApp(`${path}?anken=PAY-1100&${query}`);
+    await waitFor(() => expect(asked).toContain('PAY-1100'));
+    await pickAnken('PAY-1300');
+    await waitFor(() => expect(asked).toContain('PAY-1300'));
+    expect(router.state.location.search).toMatchObject({ anken: 'PAY-1300' });
+    const search = router.state.location.search as Record<string, unknown>;
+    expect([search.file, search.phase, search.pic]).toEqual([undefined, undefined, undefined]);
   });
 });

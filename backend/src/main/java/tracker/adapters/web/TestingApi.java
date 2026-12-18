@@ -30,6 +30,8 @@ import tracker.adapters.web.auth.Requires;
 import tracker.application.service.ScopeService;
 import tracker.application.service.TestingService;
 import tracker.application.service.TestingRuns.RunView;
+import tracker.application.service.TestingService.AutoLinkView;
+import tracker.application.service.TestingService.ExecuteTask;
 import tracker.application.service.TestingService.TestBurndownView;
 import tracker.application.service.TestingService.CaseRow;
 import tracker.application.service.TestingService.ClearResult;
@@ -79,8 +81,16 @@ public class TestingApi {
     public record ClearIn(@Nullable List<String> files, @Nullable List<String> keep, boolean apply) {
     }
 
-    /** Both null to unlink. */
-    public record LinkIn(@Nullable String task, @Nullable String function) {
+    /** @param function a function of the file's Task; null to unlink the function */
+    public record LinkIn(@Nullable String function) {
+    }
+
+    /** @param task the Jira Task key; null to unlink the files */
+    public record TaskIn(@NotEmpty List<@NotNull Long> files, @Nullable String task) {
+    }
+
+    /** @param files the files to detect; none: every file with a Task and no function */
+    public record AutoLinkIn(@Nullable List<Long> files) {
     }
 
     private AnkenScope scope(Viewer v, String epic) {
@@ -193,10 +203,31 @@ public class TestingApi {
         return testing.remove(scope(viewer, epic), epic, id);
     }
 
+    /** Links the files uploaded together to one Execute Task (spec 2026-12-18, rule 1). */
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PutMapping("/{epic}/files/task")
+    public SourceView setTask(@PathVariable String epic, @Valid @RequestBody TaskIn body, Viewer viewer) {
+        return testing.setTask(scope(viewer, epic), epic, body.files(), body.task());
+    }
+
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
     @PutMapping("/{epic}/files/{id}/function")
     public SourceView link(@PathVariable String epic, @PathVariable long id, @RequestBody LinkIn body, Viewer viewer) {
-        return testing.link(scope(viewer, epic), epic, id, body.task(), body.function());
+        return testing.link(scope(viewer, epic), epic, id, body.function());
+    }
+
+    /** Links each file to the one function of its Task that ends its name (spec 2026-12-18, rules 5–7). */
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PostMapping("/{epic}/auto-link")
+    public AutoLinkView autoLink(@PathVariable String epic, @RequestBody AutoLinkIn body, Viewer viewer) {
+        return testing.autoLink(scope(viewer, epic), epic, body.files() == null ? List.of() : body.files());
+    }
+
+    /** The Execute Tasks of the anken in Jira with the functions of their sub-tasks (spec 2026-12-18, rules 2, 3). */
+    @Requires(feature = Feature.TESTING, level = Level.READ)
+    @GetMapping("/{epic}/tasks")
+    public List<ExecuteTask> tasks(@PathVariable String epic, Viewer viewer) {
+        return testing.tasks(scope(viewer, epic), epic);
     }
 
     @Requires(feature = Feature.TESTING, level = Level.READ)

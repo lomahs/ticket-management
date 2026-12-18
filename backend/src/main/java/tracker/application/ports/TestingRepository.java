@@ -10,9 +10,13 @@ import tracker.domain.testing.TestCase;
 
 /** The uploaded test case files of each anken, their cases and function link, the folders and the testing config. */
 public interface TestingRepository {
-    /** @param taskName with {@code functionName}, the function the file is linked to; both null when not linked */
-    record TestFile(long id, String epic, String name, @Nullable String taskName, @Nullable String functionName, int blocks,
-                    String uploadedAt, String uploadedBy) {
+    /**
+     * @param taskKey      the Jira Task the file is linked to; null when not linked
+     * @param taskName     that Task's name as the Detail plan names it (without its leading {@code [...]} groups)
+     * @param functionName the function of the Task's sub-tasks the file is linked to; null until it is picked
+     */
+    record TestFile(long id, String epic, String name, @Nullable String taskKey, @Nullable String taskName, @Nullable String functionName,
+                    int blocks, String uploadedAt, String uploadedBy) {
     }
 
     boolean manageScope(String epic);
@@ -39,8 +43,11 @@ public interface TestingRepository {
 
     void remove(long fileId);
 
-    /** Links the file to a function, or unlinks it with nulls; a function linked to another file is refused by the store. */
-    void link(long fileId, @Nullable String taskName, @Nullable String functionName);
+    /** Links the file to a Task, or unlinks it with nulls; its function is cleared. */
+    void setTask(long fileId, @Nullable String taskKey, @Nullable String taskName);
+
+    /** Links the file to a function of its Task, or unlinks it with null; a function linked to another file is refused by the store. */
+    void link(long fileId, @Nullable String functionName);
 
     /** The cases of every file of the anken, by file id, in sheet order. */
     Map<Long, List<TestCase>> cases(String epic);

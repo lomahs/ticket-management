@@ -23,6 +23,12 @@ export const functionsQuery = (epic: string) => ({
   queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/functions', path(epic))),
 });
 
+/** The Execute Tasks of the anken in Jira and the functions of their sub-tasks: what a file can be linked to. */
+export const tasksQuery = (epic: string) => ({
+  queryKey: key(epic, 'tasks'),
+  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/tasks', path(epic))),
+});
+
 export const summaryQuery = (epic: string) => ({
   queryKey: key(epic, 'summary'),
   queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/summary', path(epic))),
@@ -109,10 +115,27 @@ export const useTrackFile = (epic: string) =>
 export const useRemoveFile = (epic: string) =>
   useTestingWrite(epic, (id: number) => unwrap(http.DELETE('/api/v1/testing/{epic}/files/{id}', { params: { path: { epic, id } } })));
 
-/** Links a file to a function of the Detail plan; nulls unlink it. */
+/** Links files to an Execute Task, or unlinks them with null; a file that changes Task loses its function. */
+export const useSetTask = (epic: string) =>
+  useTestingWrite(epic, ({ files, task }: { files: number[]; task: string | null }) =>
+    unwrap(http.PUT('/api/v1/testing/{epic}/files/task', { ...path(epic), body: { files, task } })));
+
+/** Links a file to a function of its Task; null unlinks it. */
 export const useLinkFunction = (epic: string) =>
-  useTestingWrite(epic, ({ id, task, fn }: { id: number; task: string | null; fn: string | null }) =>
-    unwrap(http.PUT('/api/v1/testing/{epic}/files/{id}/function', { params: { path: { epic, id } }, body: { task, function: fn } })));
+  useTestingWrite(epic, ({ id, fn }: { id: number; fn: string | null }) =>
+    unwrap(http.PUT('/api/v1/testing/{epic}/files/{id}/function', { params: { path: { epic, id } }, body: { function: fn } })));
+
+/** Links each file to the one function of its Task that ends its name; no files: every file with a Task and no function. */
+export function useAutoLink(epic: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (files: number[]) => unwrap(http.POST('/api/v1/testing/{epic}/auto-link', { ...path(epic), body: { files } })),
+    onSuccess: (view) => {
+      qc.setQueryData(key(epic, 'source'), view.source);
+      return qc.invalidateQueries({ queryKey: key(epic) });
+    },
+  });
+}
 
 export function useSaveConfig() {
   const qc = useQueryClient();

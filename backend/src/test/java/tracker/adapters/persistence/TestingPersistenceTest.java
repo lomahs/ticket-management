@@ -43,12 +43,13 @@ class TestingPersistenceTest {
     @Test
     void uploadReplacesTheCasesAndKeepsTheLink() {
         long id = repo.upload(EPIC, "TC_A.xlsx", 1, List.of(tc(3, "OK"), tc(4, "NG"), tc(5, "")), "Minh", AT);
-        repo.link(id, "ITA Execute", "Login");
+        repo.setTask(id, "PAY-9101", "ITA Execute");
+        repo.link(id, "Login");
         long again = repo.upload(EPIC, "TC_A.xlsx", 2, List.of(tc(3, "OK"), tc(4, "OK")), "Lan", "2026-10-08T09:00:00Z");
 
         assertThat(again).isEqualTo(id);
         assertThat(repo.files(EPIC)).containsExactly(
-                new TestFile(id, EPIC, "TC_A.xlsx", "ITA Execute", "Login", 2, "2026-10-08T09:00:00Z", "Lan"));
+                new TestFile(id, EPIC, "TC_A.xlsx", "PAY-9101", "ITA Execute", "Login", 2, "2026-10-08T09:00:00Z", "Lan"));
         assertThat(repo.cases(EPIC)).containsExactly(Map.entry(id, List.of(tc(3, "OK"), tc(4, "OK"))));
     }
 
@@ -56,10 +57,17 @@ class TestingPersistenceTest {
     void aFunctionIsLinkedToOneFileOnly() {
         long a = repo.upload(EPIC, "TC_A.xlsx", 1, List.of(tc(3, "OK")), "Minh", AT);
         long b = repo.upload(EPIC, "TC_B.xlsx", 1, List.of(tc(3, "OK")), "Minh", AT);
-        repo.link(a, "ITA Execute", "Login");
-        assertThatThrownBy(() -> repo.link(b, "ITA Execute", "Login")).isInstanceOf(DataAccessException.class);
-        repo.link(a, null, null);
-        repo.link(b, "ITA Execute", "Login");
+        repo.setTask(a, "PAY-9101", "ITA Execute");
+        repo.setTask(b, "PAY-9101", "ITA Execute");
+        repo.link(a, "Login");
+        assertThatThrownBy(() -> repo.link(b, "Login")).isInstanceOf(DataAccessException.class);
+        repo.link(a, null);
+        repo.link(b, "Login");
+        repo.setTask(b, "PAY-9104", "UAT Execute");
+        assertThat(repo.files(EPIC)).extracting(TestFile::taskKey, TestFile::functionName)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("PAY-9101", null), org.assertj.core.groups.Tuple.tuple("PAY-9104", null));
+        repo.setTask(b, "PAY-9101", "ITA Execute");
+        repo.link(b, "Login");
         assertThat(repo.files(EPIC)).extracting(TestFile::functionName).containsExactly(null, "Login");
     }
 
@@ -77,7 +85,8 @@ class TestingPersistenceTest {
     void untrackIsAtomicAndScopedToTheExactRelativeNameAndAnken() {
         String name = "ITA/A.xlsx";
         long id = repo.upload(EPIC, name, 1, List.of(tc(3, "OK")), "Minh", AT);
-        repo.link(id, "ITA Execute", "Login");
+        repo.setTask(id, "PAY-9101", "ITA Execute");
+        repo.link(id, "Login");
         repo.upload(EPIC, "ITB/A.xlsx", 1, List.of(), "Minh", AT);
         repo.upload("PAY-2000", name, 1, List.of(), "Minh", AT);
         assertThatThrownBy(() -> repo.untrack(EPIC, name, null, AT)).isInstanceOf(DataAccessException.class);

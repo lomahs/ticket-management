@@ -76,10 +76,10 @@ class JdbcTestingRepository implements TestingRepository {
     @Override
     public List<TestFile> files(String epic) {
         return jdbc.sql("""
-                SELECT id, epic_key, name, task_name, function_name, blocks, uploaded_at, uploaded_by
+                SELECT id, epic_key, name, task_key, task_name, function_name, blocks, uploaded_at, uploaded_by
                 FROM test_file WHERE epic_key = :epic ORDER BY name
                 """).param("epic", epic)
-                .query((r, n) -> new TestFile(r.getLong("id"), r.getString("epic_key"), r.getString("name"), r.getString("task_name"),
+                .query((r, n) -> new TestFile(r.getLong("id"), r.getString("epic_key"), r.getString("name"), r.getString("task_key"), r.getString("task_name"),
                         r.getString("function_name"), r.getInt("blocks"), r.getString("uploaded_at"), r.getString("uploaded_by")))
                 .list();
     }
@@ -113,9 +113,14 @@ class JdbcTestingRepository implements TestingRepository {
     }
 
     @Override
-    public void link(long fileId, @Nullable String taskName, @Nullable String functionName) {
-        jdbc.sql("UPDATE test_file SET task_name = :task, function_name = :fn WHERE id = :id").param("task", taskName)
-                .param("fn", functionName).param("id", fileId).update();
+    public void setTask(long fileId, @Nullable String taskKey, @Nullable String taskName) {
+        jdbc.sql("UPDATE test_file SET task_key = :key, task_name = :task, function_name = NULL WHERE id = :id").param("key", taskKey)
+                .param("task", taskName).param("id", fileId).update();
+    }
+
+    @Override
+    public void link(long fileId, @Nullable String functionName) {
+        jdbc.sql("UPDATE test_file SET function_name = :fn WHERE id = :id").param("fn", functionName).param("id", fileId).update();
     }
 
     @Override

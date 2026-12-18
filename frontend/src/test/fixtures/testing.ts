@@ -15,7 +15,7 @@ export const testingConfig = {
 
 const file = (over: Record<string, unknown>) => ({
   id: null, name: '', state: 'new', has_tool_data: true, blocks: 1, cases: 0, changed: 0, error: null,
-  task: null, function: null, uploaded_at: null, uploaded_by: null, phase: null, suggestion: null, ...over,
+  task_key: null, task: null, function: null, uploaded_at: null, uploaded_by: null, phase: null, suggestion: null, ...over,
 });
 
 export const source = {
@@ -24,12 +24,18 @@ export const source = {
   loaded_at: '2026-10-07T09:00:00Z',
   files: [
     file({ name: 'TC_Sample_01.xlsx', blocks: 2, cases: 40 }),
-    file({ id: 7, name: 'TC_Sample_02.xlsx', state: 'changed', cases: 20, changed: 3, task: TASK, function: 'Login', uploaded_at: '2026-10-06T10:00:00Z', uploaded_by: 'Minh', phase: 'ITA' }),
+    file({ id: 7, name: 'TC_Sample_02.xlsx', state: 'changed', cases: 20, changed: 3, task_key: 'BARO-14', task: 'ITA Execute', function: 'Login', uploaded_at: '2026-10-06T10:00:00Z', uploaded_by: 'Minh', phase: 'ITA' }),
     file({ name: 'TC_Sample_03.xlsx', has_tool_data: false, blocks: 0 }),
-    file({ id: 8, name: 'TC_Sample_04.xlsx', state: 'same', cases: 12, uploaded_at: '2026-10-06T10:00:00Z', uploaded_by: 'Minh', suggestion: { task: TASK, function: 'Checkout' } }),
+    file({ id: 8, name: 'TC_Sample_04.xlsx', state: 'same', cases: 12, uploaded_at: '2026-10-06T10:00:00Z', uploaded_by: 'Minh', task_key: 'BARO-14', task: 'ITA Execute', phase: 'ITA' }),
     file({ id: 9, name: 'Old.xlsx', state: 'missing', cases: 5, uploaded_at: '2026-10-01T10:00:00Z', uploaded_by: 'Minh' }),
   ],
 };
+
+/** The Execute Tasks of the anken in Jira and the functions of their sub-tasks. */
+export const tasks = [
+  { key: 'BARO-14', name: 'ITA Execute', summary: TASK, phase: 'ITA', functions: [{ function: 'Checkout', file_id: null }, { function: 'Login', file_id: 7 }] },
+  { key: 'BARO-19', name: 'ITB Execute', summary: '[BookUI][LocalTask] ITB Execute', phase: 'ITB', functions: [{ function: 'Checkout', file_id: null }] },
+];
 
 export const functions = [
   { task: TASK, function: 'Login', phase: 'ITA', create_plan_estimate_h: 24, file_id: 7, counts: { total: 20, worked: 8, issues: 1 } },

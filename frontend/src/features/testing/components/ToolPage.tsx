@@ -13,12 +13,12 @@ import { Menu, MenuItem } from '../../../shared/ui/Menu';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { useEscape } from '../../../shared/ui/useEscape';
 import {
-  functionsQuery, sourceQuery, summaryQuery, testingConfigQuery, useBrowse, useClear, useLinkFunction, useRemoveFile, useSetFolder,
-  useSetManageScope, useTestingRun, useTrackFile, useUntrackFile, useUpload,
+  sourceQuery, summaryQuery, tasksQuery, testingConfigQuery, useAutoLink, useBrowse, useClear, useLinkFunction, useRemoveFile,
+  useSetFolder, useSetManageScope, useSetTask, useTestingRun, useTrackFile, useUntrackFile, useUpload,
 } from '../api';
 import { functionLabel, statusesOf, type StatusDef } from '../model/tone';
 import { FileIssues, FileProgress } from './FileProgress';
-import { FunctionPicker } from './FunctionPicker';
+import { LinkPicker, TaskQuestion } from './LinkPicker';
 import { TestingHead, WithAnken } from './TestingTabs';
 
 type FileRow = Schemas['FileRow'];
@@ -51,7 +51,7 @@ type Result = Schemas['FileProgress'];
 type View = 'folder' | 'missing' | 'untracked';
 const route = getRouteApi('/app/testing/tool');
 const needsTool = (f: FileRow) => eligible(f) && !f.has_tool_data;
-const needsLink = (f: FileRow) => f.id != null && !f.task;
+const needsLink = (f: FileRow) => f.id != null && !f.function;
 const fileCount = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
 
 function nextSteps(files: FileRow[], results: Map<string, Result>, updates: string[]) {
@@ -81,17 +81,32 @@ export function ToolPage() {
 function Tool({ epic }: { epic: string }) {
   const write = useCan('testing', 'write');
   const src = useQuery(sourceQuery(epic));
-  const fns = useQuery(functionsQuery(epic));
+  const tasks = useQuery(tasksQuery(epic));
   const cfg = useQuery(testingConfigQuery);
   const summary = useQuery(summaryQuery(epic));
   if (src.isPending) return <Loading />;
   if (src.isError) return <QueryError error={src.error} />;
-  return <ToolView epic={epic} view={src.data} functions={fns.data ?? []} phases={summary.data?.phases ?? []}
+  return <ToolView epic={epic} view={src.data} tasks={tasks.data ?? []} phases={summary.data?.phases ?? []}
     statuses={statusesOf(cfg.data?.result_status)} write={write} />;
 }
 
-function ToolView({ epic, view, functions, phases, statuses, write }: {
-  epic: string; view: Schemas['SourceView']; functions: Schemas['FunctionOption'][]; phases: string[]; statuses: StatusDef[]; write: boolean;
+/** What Auto-detect did, in one line: how many files it linked, and why each other one was left. */
+function autoLinkMessage(results: Schemas['AutoLink'][]) {
+  const linked = results.filter((r) => r.outcome === 'linked').length;
+  if (linked === results.length) return `Linked ${fileCount(linked)} to ${linked === 1 ? 'its function' : 'their functions'}`;
+  const why: Record<string, (r: Schemas['AutoLink']) => string> = {
+    none: () => 'no function matches',
+    several: () => 'several functions match',
+    taken: (r) => `${r.function} is linked to another file`,
+    no_task: () => 'no Task linked',
+    already: () => 'a function is linked already',
+  };
+  return [`Linked ${linked} of ${fileCount(results.length)}`,
+    ...results.filter((r) => r.outcome !== 'linked').map((r) => `${r.file}: ${why[r.outcome]?.(r) ?? r.outcome}`)].join(' · ');
+}
+
+function ToolView({ epic, view, tasks, phases, statuses, write }: {
+  epic: string; view: Schemas['SourceView']; tasks: Schemas['ExecuteTask'][]; phases: string[]; statuses: StatusDef[]; write: boolean;
 }) {
   const toast = useToast();
   const qc = useQueryClient();
@@ -100,6 +115,10 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
   const setManageScope = useSetManageScope(epic);
   const upload = useUpload(epic);
   const link = useLinkFunction(epic);
+  const setTask = useSetTask(epic);
+  const autoLink = useAutoLink(epic);
+  /** The files just uploaded that have no Task yet: asked for one (spec 2026-12-18, rule 1). */
+  const [asking, setAsking] = useState<number[] | null>(null);
   const remove = useRemoveFile(epic);
   const untrack = useUntrackFile(epic);
   const track = useTrackFile(epic);
@@ -217,10 +236,21 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
     if (run.kind !== 'check') void qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey });
   }, [run, current.isFetching, current.isError, epic, resultKey, qc, toast]);
 
-  const send = (target: string | string[]) => void upload.mutateAsync(typeof target === 'string' ? [target] : target).then(() => {
-    if (Array.isArray(target)) setPicked([]);
-    toast('Results uploaded', 'success');
+  const send = (target: string | string[]) => {
+    const names = typeof target === 'string' ? [target] : target.length ? target : files.filter(usable).map((f) => f.name);
+    void upload.mutateAsync(typeof target === 'string' ? [target] : target).then((next) => {
+      if (Array.isArray(target)) setPicked([]);
+      toast('Results uploaded', 'success');
+      const ids = next.files.filter((f) => names.includes(f.name) && f.id != null && !f.task_key).map((f) => f.id as number);
+      setAsking(ids.length ? ids : null);
+    }, fail);
+  };
+  const linking = link.isPending || setTask.isPending || autoLink.isPending;
+  const detect = (ids: number[]) => void autoLink.mutateAsync(ids).then((v) => {
+    const all = v.results.length > 0 && v.results.every((r) => r.outcome === 'linked');
+    toast(v.results.length ? autoLinkMessage(v.results) : 'No file has a Task without a function', all ? 'success' : false);
   }, fail);
+  const detectable = files.filter((f) => f.id != null && f.task_key && !f.function);
   const startClear = (file?: string) => { setClearing({ file }); setPreview(null); };
   const clearFiles = clearing?.file == null ? chosen : files.filter((f) => f.name === clearing.file && usable(f)).map((f) => f.name);
   const showWorkbookControls = write && tab !== 'missing';
@@ -273,6 +303,12 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
                   </Button>
                 </div>
                 <div className="tc-tool-group">
+                  <Button appearance="secondary" size="sm" iconBefore="wand-sparkles" disabled={linking || !detectable.length}
+                    title="Link each file with a Task to the one function of the Task that ends its name" onClick={() => detect([])}>
+                    Auto-detect functions
+                  </Button>
+                </div>
+                <div className="tc-tool-group">
                   <Button appearance={!missing.length && chosen.length ? 'primary' : 'secondary'} size="sm" iconBefore="upload-cloud"
                     disabled={busy || !chosen.length} onClick={() => send(selected.length ? chosen : [])}>
                     {selected.length ? `Upload ${fileCount(chosen.length)}` : loaded ? 'Upload all results' : 'Upload results'}
@@ -296,6 +332,13 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
         {clearing && clearFiles.length > 0 && !busy && (
           <ClearPanel visible={tab === 'folder'} epic={epic} statuses={statuses} files={clearFiles} close={() => setClearing(null)}
             onPreview={(p) => { setClearing(null); setPreview(p); }} />
+        )}
+        {asking && write && (
+          <TaskQuestion count={asking.length} tasks={tasks} busy={setTask.isPending} close={() => setAsking(null)}
+            link={(task) => void setTask.mutateAsync({ files: asking, task }).then(() => {
+              setAsking(null);
+              toast(`Linked ${fileCount(asking.length)} to ${tasks.find((t) => t.key === task)?.name ?? task}`, 'success');
+            }, fail)} />
         )}
         {panel}
         <div className="tc-tool-scroll">
@@ -328,15 +371,18 @@ function ToolView({ epic, view, functions, phases, statuses, write }: {
                   <tr className="tc-phase">
                     <td colSpan={columns}>
                       <b>{g.phase ?? 'No phase'}</b> · {fileCount(g.files.length)}
-                      {g.phase == null && ' · not linked to the function of an Execute Task'}
+                      {g.phase == null && ' · not linked to an Execute Task of a phase'}
                     </td>
                   </tr>
                   {g.files.map((f) => (
-                    <Workbook key={f.name} file={f} functions={functions} write={write} showWorkbookControls={showWorkbookControls}
-                      busy={busy} linking={link.isPending}
+                    <Workbook key={f.name} file={f} tasks={tasks} write={write} showWorkbookControls={showWorkbookControls}
+                      busy={busy} linking={linking}
                       run={feedback} result={results.get(f.name)} canUpdate={updates.includes(f.name)}
                       selected={selected.includes(f.name)} select={(on) => setPicked((p) => on ? [...p, f.name] : p.filter((n) => n !== f.name))}
-                      onLink={(task, fn) => { if (f.id != null) void link.mutateAsync({ id: f.id, task, fn }).catch(fail); }}
+                      onTask={(task) => { if (f.id != null) void setTask.mutateAsync({ files: [f.id], task }).catch(fail); }}
+                      onFunction={(fn) => { if (f.id != null) void link.mutateAsync({ id: f.id, fn }).catch(fail); }}
+                      onSuggestion={(s) => { if (f.id != null) void link.mutateAsync({ id: f.id, fn: s.function }).catch(fail); }}
+                      detect={() => { if (f.id != null) detect([f.id]); }}
                       process={(operation) => tool(operation, [f.name])} upload={() => send(f.name)}
                       clear={() => startClear(f.name)} remove={() => setRemoving(f)}
                       track={() => void track.mutateAsync(f.name).then(() => toast(`Tracking ${f.name} again`, 'success'), fail)} />
@@ -435,17 +481,20 @@ function fileStatus(f: FileRow, run: Run | null, result: Result | undefined, can
   return chip('Up to date', 'ok', 'circle-check', '');
 }
 
-function Workbook({ file: f, functions, write, showWorkbookControls, busy, linking, run, result, canUpdate, selected, select, onLink, process, upload, clear, track, remove }: {
-  file: FileRow; functions: Schemas['FunctionOption'][]; write: boolean; showWorkbookControls: boolean; busy: boolean; linking: boolean;
+function Workbook({ file: f, tasks, write, showWorkbookControls, busy, linking, run, result, canUpdate, selected, select, onTask, onFunction, onSuggestion, detect, process, upload, clear, track, remove }: {
+  file: FileRow; tasks: Schemas['ExecuteTask'][]; write: boolean; showWorkbookControls: boolean; busy: boolean; linking: boolean;
   run: Run | null; result?: Result; canUpdate: boolean; selected: boolean; select: (on: boolean) => void;
-  onLink: (task: string | null, fn: string | null) => void; process: (operation: Schemas['ToolDataIn']['operation']) => void;
+  onTask: (task: string | null) => void; onFunction: (fn: string | null) => void; detect: () => void;
+  onSuggestion: (s: Schemas['Suggestion']) => void;
+  process: (operation: Schemas['ToolDataIn']['operation']) => void;
   upload: () => void; clear: () => void; track: () => void; remove: () => void;
 }) {
   const [picker, setPicker] = useState<'idle' | 'editing' | 'closed'>('idle');
   const editing = picker === 'editing';
   const status = fileStatus(f, run, result, canUpdate);
   const readable = f.state !== 'missing' && f.state !== 'untracked' && f.state !== 'error' && !f.error;
-  const linked = f.task && f.function ? functionLabel(f.task, f.function) : null;
+  const linked = f.task && f.function ? functionLabel(f.task, f.function) : f.task ? `${f.task} · Function not linked` : null;
+  const canDetect = !!f.task_key && !f.function;
   const tool = () => process(f.has_tool_data ? 'check' : 'create');
   const retry = run?.kind === 'create' && result?.state === 'failed';
   const action = (label: string, click: () => void) =>
@@ -458,7 +507,8 @@ function Workbook({ file: f, functions, write, showWorkbookControls, busy, linki
     if (needsTool(f)) return action(retry ? 'Retry' : 'Create', tool);
     if (checkable(f) && (result?.state === 'failed' || f.state === 'error')) return action('Check', tool);
     if (usable(f) && f.state !== 'same') return action('Upload', upload);
-    if (linkNext) return editing ? null : <Button autoFocus={picker === 'closed'} appearance="secondary" size="sm" iconBefore="link" disabled={linking} onClick={edit}>Link function</Button>;
+    if (linkNext && canDetect) return <Button appearance="secondary" size="sm" iconBefore="wand-sparkles" disabled={linking} onClick={detect}>Auto-detect</Button>;
+    if (linkNext) return editing ? null : <Button autoFocus={picker === 'closed'} appearance="secondary" size="sm" iconBefore="link" disabled={linking} onClick={edit}>Link Task</Button>;
     return checkable(f) ? action('Check', tool) : null;
   };
   return (
@@ -470,14 +520,15 @@ function Workbook({ file: f, functions, write, showWorkbookControls, busy, linki
       <td className="tc-file">
         <div className={f.state === 'untracked' ? 'muted' : 'heading'}>{f.name}</div>
         {f.id != null && f.state !== 'untracked' && (
-          editing && write ? <FunctionPicker file={f} functions={functions} busy={linking} onPick={onLink} close={() => setPicker('closed')} />
+          editing && write ? <LinkPicker file={f} tasks={tasks} busy={linking} onTask={onTask} onFunction={onFunction} close={() => setPicker('closed')} />
             : <div className="tc-tool-line">
-              {linked ?? <span className={f.state === 'missing' ? 'tc-unlinked tc-unlinked-missing' : 'tc-unlinked'}><Icon name="link" size={14} /> Function not linked</span>}
-              {write && !linkNext && <IconButton autoFocus={picker === 'closed'} size="sm" icon="pencil" label={`Edit the function of ${f.name}`} disabled={linking} onClick={edit} />}
-              {write && !f.task && f.suggestion && <Suggestion file={f} suggestion={f.suggestion} busy={linking}
-                onLink={(s) => onLink(s.task, s.function)} />}
+              {f.function ? linked : <span className={f.state === 'missing' ? 'tc-unlinked tc-unlinked-missing' : 'tc-unlinked'}><Icon name="link" size={14} /> {linked ?? 'Not linked'}</span>}
+              {write && (!linkNext || canDetect) && <IconButton autoFocus={picker === 'closed'} size="sm" icon="pencil" label={`Edit the link of ${f.name}`} disabled={linking} onClick={edit} />}
+              {write && canDetect && !linkNext && <Button appearance="subtle" size="sm" iconBefore="wand-sparkles" disabled={linking} onClick={detect}>Auto-detect</Button>}
             </div>
         )}
+        {write && f.task_key && !f.function && f.suggestion && f.state !== 'untracked' && !editing
+          && <Suggestion file={f} suggestion={f.suggestion} busy={linking} onLink={onSuggestion} />}
         <FileIssues key={run?.run_id} result={result} error={f.error} />
       </td>
       <td>
@@ -649,7 +700,10 @@ function RemoveDialog({ f, busy, close, confirm }: { f: FileRow; busy: boolean; 
   );
 }
 
-/** The Execute function the file name suggests (spec 2026-12-13, rule 6): the PIM confirms it with Link, or picks another. */
+/**
+ * The function of its Task that the file name suggests (spec 2026-12-13, rule 6; kept by spec 2026-12-18, rules 12 and 15):
+ * Link links the file to it, or the user picks another.
+ */
 function Suggestion({ file, suggestion, busy, onLink }: {
   file: FileRow; suggestion: Schemas['Suggestion']; busy: boolean; onLink: (s: Schemas['Suggestion']) => void;
 }) {

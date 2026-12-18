@@ -44,7 +44,7 @@ class TestingRunsTest {
     private final TestWorkbooks books = mock(TestWorkbooks.class);
     private final TestingWorkspace workspace = spy(new TestingWorkspace());
     private final TestingRuns runs = new TestingRuns(2);
-    private final TestingService service = new TestingService(repo, books, workspace, null, null, null, Clock.systemUTC(), runs);
+    private final TestingService service = new TestingService(repo, books, workspace, null, null, null, Clock.systemUTC(), runs, null, null);
     private final Read empty = new Read(false, List.of(), List.of());
 
     @TempDir Path dir;

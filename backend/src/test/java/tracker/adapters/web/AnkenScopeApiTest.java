@@ -267,6 +267,7 @@ class AnkenScopeApiTest extends ApiTestSupport {
                 Arguments.of("/api/v1/testing/{epic}/daily", List.of("/api/v1/testing/PAY-1300/daily"), "/api/v1/testing/PAY-1100/daily"),
                 Arguments.of("/api/v1/testing/{epic}/burndown", List.of("/api/v1/testing/PAY-1300/burndown"), "/api/v1/testing/PAY-1100/burndown"),
                 Arguments.of("/api/v1/testing/{epic}/cases", List.of("/api/v1/testing/PAY-1300/cases"), "/api/v1/testing/PAY-1100/cases"),
+                Arguments.of("/api/v1/testing/{epic}/tasks", List.of("/api/v1/testing/PAY-1300/tasks"), "/api/v1/testing/PAY-1100/tasks"),
                 Arguments.of("/api/v1/testing/config", List.of("/api/v1/testing/config"), "/api/v1/testing/config"),
                 Arguments.of("/api/v1/anken/{epic}/matrix", List.of("/api/v1/anken/PAY-1300/matrix"), "/api/v1/anken/PAY-1100/matrix"),
                 Arguments.of("/api/v1/daily", List.of("/api/v1/daily?" + other), "/api/v1/daily?anken=PAY-1100"),

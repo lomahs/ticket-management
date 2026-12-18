@@ -40,7 +40,17 @@ import tracker.application.ports.TestWorkbooks;
 import tracker.application.ports.TestWorkbooks.ClearBlock;
 import tracker.application.ports.TestWorkbooks.Operation;
 import tracker.application.ports.TestWorkbooks.Read;
+import tracker.application.ports.IssueRepository;
 import tracker.application.ports.TestingRepository;
+import tracker.application.settings.SettingsStore;
+import tracker.domain.Issue;
+import tracker.domain.IssueKind;
+import tracker.domain.PhaseGroups;
+import tracker.domain.PlanDays;
+import tracker.domain.StepKind;
+import tracker.domain.Text;
+import tracker.domain.WorkCalendar;
+import tracker.domain.WorkStructure;
 import tracker.application.ports.TestingRepository.TestFile;
 import tracker.application.service.DetailPlanService.DayHours;
 import tracker.application.service.DetailPlanService.MatrixLine;
@@ -81,9 +91,14 @@ public class TestingService {
     private final TrackerContextLoader context;
     private final Clock clock;
     private final TestingRuns runs;
+    private final IssueRepository issues;
+    private final SettingsStore settings;
 
     public TestingService(TestingRepository repo, TestWorkbooks workbooks, TestingWorkspace workspace, FolderDialog dialog,
-                          DetailPlanService details, TrackerContextLoader context, Clock clock, TestingRuns runs) {
+                          DetailPlanService details, TrackerContextLoader context, Clock clock, TestingRuns runs, IssueRepository issues,
+                          SettingsStore settings) {
+        this.issues = issues;
+        this.settings = settings;
         this.repo = repo;
         this.workbooks = workbooks;
         this.workspace = workspace;
@@ -102,14 +117,47 @@ public class TestingService {
      *                more: R5), error (cannot be read), uploaded (on the server before Load), untracked (excluded from operations)
      * @param cases   In Scope cases (R16), of the loaded file or else of the upload
      * @param changed cases whose result, test date or PIC differ from the upload, rows added or gone included
+     * @param taskKey the Jira Task the file is linked to, {@code task} its name; @param function the function of its sub-tasks
+     * @param phase   the phase of that Task; null when not linked or its Task is in no phase (spec 2026-12-18, rule 9)
      */
     public record FileRow(@Nullable Long id, String name, String state, boolean hasToolData, int blocks, int cases, int changed,
-                          @Nullable String error, @Nullable String task, @Nullable String function, @Nullable String uploadedAt,
-                          @Nullable String uploadedBy, @Nullable String phase, @Nullable Suggestion suggestion) {
+                          @Nullable String error, @Nullable String taskKey, @Nullable String task, @Nullable String function,
+                          @Nullable String uploadedAt, @Nullable String uploadedBy, @Nullable String phase,
+                          @Nullable Suggestion suggestion) {
     }
 
-    /** The Execute function a file's name suggests for a file not linked yet (spec 2026-12-13, rule 6). */
-    public record Suggestion(String task, String function) {
+    /**
+     * The function of its Task that a file's name suggests, for a file with a Task and no function (spec 2026-12-13, rule 6;
+     * kept by spec 2026-12-18, rules 12 and 15): a file with no Task is suggested nothing.
+     */
+    public record Suggestion(String taskKey, String task, String function) {
+    }
+
+    /**
+     * An Execute Task in Jira a file can be linked to (spec 2026-12-18, rules 1–3).
+     *
+     * @param name      as the Detail plan names it (the Summary without its leading {@code [...]} groups)
+     * @param phase     the phase of the Phase & Task template it matches; null when none does
+     * @param functions the functions of its sub-tasks, by name
+     */
+    public record ExecuteTask(String key, String name, String summary, @Nullable String phase, List<ExecuteFunction> functions) {
+    }
+
+    /** @param fileId the file linked to the function; null when none is */
+    public record ExecuteFunction(String function, @Nullable Long fileId) {
+    }
+
+    /**
+     * What Auto-detect did with a file (spec 2026-12-18, rules 5–7).
+     *
+     * @param function the function linked, or the one that matched but is linked to another file
+     * @param outcome  linked; none (no function matches); several (more than one does); taken (the one that matches is
+     *                 linked to another file); no_task (the file has no Task); already (it has a function)
+     */
+    public record AutoLink(long fileId, String file, @Nullable String function, String outcome) {
+    }
+
+    public record AutoLinkView(List<AutoLink> results, SourceView source) {
     }
 
     /** @param loadedAt when the folder was last loaded; null when it was not since the app started */
@@ -120,14 +168,16 @@ public class TestingService {
     }
 
     /**
-     * A function of the anken's Detail plan that a file can be linked to: one under an Execute Task (spec 2026-12-13, rule 5).
+     * A function a file is linked to (spec 2026-12-18, rule 3).
      *
-     * @param task                the Task (sub-phase) it goes under, by name
-     * @param createPlanEstimateH the Plan Estimation of its Create step (R15); 0 without one
+     * @param task                the Task it goes under, by name
+     * @param phase               the Task's phase; null when it is in none
+     * @param createPlanEstimateH the Plan Estimation of its Create step: the Detail plan's, else its Create sub-task's Original
+     *                            Estimate (rule 10); 0 without one
      * @param fileId              the file linked to it
      * @param counts              that file's In Scope counts
      */
-    public record FunctionOption(String task, String function, String phase, double createPlanEstimateH, @Nullable Long fileId,
+    public record FunctionOption(String task, String function, @Nullable String phase, double createPlanEstimateH, @Nullable Long fileId,
                                  @Nullable FileCounts counts) {
     }
 
@@ -167,11 +217,15 @@ public class TestingService {
         repo.files(epic).forEach(f -> stored.put(f.name(), f));
         Map<Long, List<TestCase>> storedCases = repo.cases(epic);
         Set<String> untracked = repo.untracked(epic);
-        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
-        Set<List<String>> taken = new HashSet<>();
-        stored.values().stream().filter(f -> f.taskName() != null).forEach(f -> taken.add(List.of(f.taskName(), f.functionName())));
-        List<TestLinks.Candidate> free = lines.entrySet().stream().filter(e -> TestLinks.isExecute(e.getKey().get(0)) && !taken.contains(e.getKey()))
-                .map(e -> new TestLinks.Candidate(e.getKey().get(0), e.getKey().get(1), e.getValue().get(0).phase())).toList();
+        Jira j = jira(epic);
+        Map<String, String> phases = j.phases();
+        Set<List<String>> held = new HashSet<>();
+        stored.values().forEach(f -> {
+            if (f.taskKey() != null && f.functionName() != null) held.add(List.of(f.taskKey(), f.functionName()));
+        });
+        List<TestLinks.Candidate> free = new ArrayList<>();
+        j.tasks().forEach(t -> j.functionsOf(t.key()).stream().filter(fn -> !held.contains(List.of(t.key(), fn)))
+                .forEach(fn -> free.add(new TestLinks.Candidate(t.key(), PhaseGroups.taskName(t.summary()), fn, phases.get(t.key())))));
         Set<String> names = new java.util.TreeSet<>(TestingWorkspace.NAME_ORDER);
         names.addAll(stored.keySet());
         if (p != null) names.addAll(p.files().keySet());
@@ -180,7 +234,7 @@ public class TestingService {
             TestFile f = stored.get(name);
             Loaded l = p == null ? null : p.files().get(name);
             if (untracked.contains(name)) {
-                if (l != null) rows.add(new FileRow(null, name, "untracked", false, 0, 0, 0, null, null, null, null, null, null, null));
+                if (l != null) rows.add(new FileRow(null, name, "untracked", false, 0, 0, 0, null, null, null, null, null, null, null, null));
                 continue;
             }
             List<TestCase> up = f == null ? List.of() : storedCases.getOrDefault(f.id(), List.of());
@@ -207,14 +261,19 @@ public class TestingService {
                 tool = r.hasToolData();
                 blocks = r.blocks().size();
             }
-            boolean linked = f != null && f.taskName() != null;
-            TestLinks.Candidate hint = linked ? null : TestLinks.suggest(name, free);
             rows.add(new FileRow(f == null ? null : f.id(), name, state, tool, blocks, cases, changed, l == null ? null : l.error(),
-                    f == null ? null : f.taskName(), f == null ? null : f.functionName(), f == null ? null : f.uploadedAt(),
-                    f == null ? null : f.uploadedBy(), linked ? phaseOf(lines, f) : null,
-                    hint == null ? null : new Suggestion(hint.task(), hint.function())));
+                    f == null ? null : f.taskKey(), f == null ? null : f.taskName(), f == null ? null : f.functionName(),
+                    f == null ? null : f.uploadedAt(), f == null ? null : f.uploadedBy(), f == null ? null : phaseOf(phases, f),
+                    suggestion(name, f, free)));
         }
         return new SourceView(c.manageScope(), path, p == null ? null : p.loadedAt(), rows);
+    }
+
+    private static @Nullable Suggestion suggestion(String name, @Nullable TestFile f, List<TestLinks.Candidate> free) {
+        if (f == null || f.taskKey() == null || f.functionName() != null) return null;
+        List<TestLinks.Candidate> mine = free.stream().filter(c -> c.taskKey().equals(f.taskKey())).toList();
+        TestLinks.Candidate c = TestLinks.suggest(name, mine);
+        return c == null ? null : new Suggestion(c.taskKey(), c.task(), c.function());
     }
 
     public SourceView setManageScope(AnkenScope scope, String epic, boolean manage) {
@@ -338,30 +397,136 @@ public class TestingService {
         return source(scope, epic);
     }
 
-    /** Links a file to a function of the anken (R13, R18); nulls unlink it. */
-    public SourceView link(AnkenScope scope, String epic, long fileId, @Nullable String task, @Nullable String function) {
+    /** The Execute Tasks of the anken in Jira with the functions of their sub-tasks (spec 2026-12-18, rules 1–3). */
+    public List<ExecuteTask> tasks(AnkenScope scope, String epic) {
+        Jira j = jira(epic);
+        Map<List<String>, Long> linked = new HashMap<>();
+        repo.files(epic).stream().filter(f -> f.taskKey() != null && f.functionName() != null)
+                .forEach(f -> linked.put(List.of(f.taskKey(), f.functionName()), f.id()));
+        return j.tasks().stream().map(t -> new ExecuteTask(t.key(), PhaseGroups.taskName(t.summary()), t.summary(), j.phases().get(t.key()),
+                j.functionsOf(t.key()).stream().map(fn -> new ExecuteFunction(fn, linked.get(List.of(t.key(), fn)))).toList())).toList();
+    }
+
+    /**
+     * Links the files to an Execute Task of the anken in Jira, or unlinks them with null (spec 2026-12-18, rules 1, 2): the files
+     * uploaded together get one Task. A file that changes Task loses its function.
+     */
+    public SourceView setTask(AnkenScope scope, String epic, List<Long> fileIds, @Nullable String taskKey) {
+        if (fileIds == null || fileIds.isEmpty()) throw new Invalid("Choose at least one file", "files");
+        List<TestFile> files = fileIds.stream().map(id -> fileOf(epic, id)).toList();
+        String name = null;
+        if (!blank(taskKey)) {
+            name = PhaseGroups.taskName(executeTask(epic, taskKey).summary());
+        }
+        for (TestFile f : files) {
+            if (!Objects.equals(f.taskKey(), blank(taskKey) ? null : taskKey)) repo.setTask(f.id(), blank(taskKey) ? null : taskKey, name);
+        }
+        return source(scope, epic);
+    }
+
+    /** Links a file to a function of its Task (spec 2026-12-18, rules 3, 4); null unlinks it. */
+    public SourceView link(AnkenScope scope, String epic, long fileId, @Nullable String function) {
         TestFile file = fileOf(epic, fileId);
-        if (blank(task) && blank(function)) {
-            repo.link(fileId, null, null);
+        if (blank(function)) {
+            repo.link(fileId, null);
             return source(scope, epic);
         }
-        if (blank(task) || blank(function)) {
-            throw new Invalid("Pick a function", "function");
+        if (file.taskKey() == null) throw new Invalid("Link the file to a Task first", "function");
+        if (!jira(epic).functionsOf(file.taskKey()).contains(function)) {
+            throw new Invalid(function + " is not a function of " + file.taskName(), "function");
         }
-        boolean known = functionLines(scope, epic).keySet().stream().anyMatch(k -> k.get(0).equals(task) && k.get(1).equals(function));
-        if (!known) {
-            throw new Invalid(task + " › " + function + " is not a function of the anken", "function");
-        }
-        if (!TestLinks.isExecute(task)) {
-            throw new Invalid(task + " is not an Execute Task: link the file to the function of the phase's Execute Task", "function");
-        }
-        for (TestFile other : repo.files(epic)) {
-            if (other.id() != file.id() && task.equals(other.taskName()) && function.equals(other.functionName())) {
-                throw new Invalid(task + " › " + function + " is already linked to " + other.name(), "function");
-            }
-        }
-        repo.link(fileId, task, function);
+        TestFile other = holder(epic, file, function);
+        if (other != null) throw new Invalid(file.taskName() + " › " + function + " is already linked to " + other.name(), "function");
+        repo.link(fileId, function);
         return source(scope, epic);
+    }
+
+    /**
+     * Links each file to the one function of its Task that ends its name (spec 2026-12-18, rules 5–7): the files named, or
+     * every file with a Task and no function. Several matches or none: the file is left for the user.
+     */
+    public AutoLinkView autoLink(AnkenScope scope, String epic, List<Long> fileIds) {
+        List<TestFile> targets = fileIds == null || fileIds.isEmpty()
+                ? repo.files(epic).stream().filter(f -> f.taskKey() != null && f.functionName() == null).toList()
+                : fileIds.stream().map(id -> fileOf(epic, id)).toList();
+        Jira j = jira(epic);
+        List<AutoLink> out = new ArrayList<>();
+        for (TestFile f : targets.stream().sorted(java.util.Comparator.comparing(TestFile::name, TestingWorkspace.NAME_ORDER)).toList()) {
+            if (f.taskKey() == null) {
+                out.add(new AutoLink(f.id(), f.name(), null, "no_task"));
+                continue;
+            }
+            if (f.functionName() != null) {
+                out.add(new AutoLink(f.id(), f.name(), f.functionName(), "already"));
+                continue;
+            }
+            List<String> found = TestLinks.detect(f.name(), j.functionsOf(f.taskKey()));
+            if (found.size() != 1) {
+                out.add(new AutoLink(f.id(), f.name(), null, found.isEmpty() ? "none" : "several"));
+                continue;
+            }
+            String fn = found.get(0);
+            if (holder(epic, f, fn) != null) {
+                out.add(new AutoLink(f.id(), f.name(), fn, "taken"));
+                continue;
+            }
+            repo.link(f.id(), fn);
+            out.add(new AutoLink(f.id(), f.name(), fn, "linked"));
+        }
+        return new AutoLinkView(out, source(scope, epic));
+    }
+
+    /** The Execute Task of the anken in Jira with this key; Invalid when there is none. */
+    private Issue executeTask(String epic, String taskKey) {
+        Issue task = jira(epic).parents().get(taskKey);
+        if (task == null) throw new Invalid(taskKey + " is not a Task of the anken in Jira", "task");
+        if (!TestLinks.isExecute(task.summary())) {
+            throw new Invalid(task.summary() + " is not an Execute Task: link the file to the Execute Task of its phase", "task");
+        }
+        return task;
+    }
+
+    /** The other file linked to the function of {@code file}'s Task; null when none is. */
+    private @Nullable TestFile holder(String epic, TestFile file, String function) {
+        return repo.files(epic).stream().filter(o -> o.id() != file.id() && Objects.equals(o.taskName(), file.taskName())
+                && function.equals(o.functionName())).findFirst().orElse(null);
+    }
+
+    /**
+     * The anken's Tasks in Jira ({@code parents}), its Execute Tasks by name ({@code tasks}), their functions and Create
+     * sub-tasks, and each Execute Task's phase (spec 2026-12-18): read from every synced issue, declared in Phase & Task or not.
+     */
+    private record Jira(Map<String, Issue> parents, List<Issue> tasks, Map<String, List<String>> functions,
+                        Map<List<String>, Issue> creates, Map<String, String> phases) {
+        List<String> functionsOf(String taskKey) {
+            return functions.getOrDefault(taskKey, List.of());
+        }
+    }
+
+    private Jira jira(String epic) {
+        List<Issue> all = issues.findByEpics(List.of(epic));
+        Map<String, Issue> parents = new LinkedHashMap<>();
+        all.stream().filter(i -> i.kind() == IssueKind.PARENT).forEach(i -> parents.put(i.key(), i));
+        List<Issue> tasks = parents.values().stream().filter(t -> TestLinks.isExecute(t.summary()))
+                .sorted(java.util.Comparator.comparing((Issue t) -> PhaseGroups.taskName(t.summary()), TestingWorkspace.NAME_ORDER)).toList();
+        Set<String> keys = new HashSet<>();
+        tasks.forEach(t -> keys.add(t.key()));
+        Map<String, Set<String>> fns = new HashMap<>();
+        Map<List<String>, Issue> creates = new HashMap<>();
+        for (Issue i : all) {
+            if (i.kind() != IssueKind.SUBTASK || !keys.contains(i.parentKey()) || blank(i.functionName())) continue;
+            fns.computeIfAbsent(i.parentKey(), k -> new java.util.TreeSet<>(TestingWorkspace.NAME_ORDER)).add(i.functionName());
+            if (i.step() == StepKind.CREATE) creates.putIfAbsent(List.of(i.parentKey(), i.functionName()), i);
+        }
+        Map<String, List<String>> functions = new HashMap<>();
+        fns.forEach((k, v) -> functions.put(k, List.copyOf(v)));
+        WorkStructure st = settings.load().structureOf(epic);
+        Map<String, String> phases = new HashMap<>();
+        tasks.forEach(t -> {
+            String phase = st.trackedPhase(t.summary());
+            if (phase != null) phases.put(t.key(), phase);
+        });
+        return new Jira(parents, tasks, functions, creates, phases);
     }
 
     // ---- Tool: TOOL_DATA and Clear results ----
@@ -453,24 +618,46 @@ public class TestingService {
 
     // ---- Figures ----
 
-    /** Every function of the anken's Detail plan (Jira or not), with its Create Plan Estimation and linked file (R18). */
+    /** The functions files are linked to, with their Create Plan Estimation and the file's counts (spec 2026-12-18, rule 10). */
     public List<FunctionOption> functions(AnkenScope scope, String epic) {
-        // a function linked before only Execute functions could be stays listed, so its file keeps its link on every screen
-        return options(scope, epic, true, config(epic));
+        return options(scope, epic, config(epic));
     }
 
-    private List<FunctionOption> options(AnkenScope scope, String epic, boolean executeOnly, TestingConfig c) {
-        Map<List<String>, TestFile> linked = new HashMap<>();
-        repo.files(epic).stream().filter(f -> f.taskName() != null).forEach(f -> linked.put(List.of(f.taskName(), f.functionName()), f));
-        Map<Long, List<TestCase>> cases = linked.isEmpty() ? Map.of() : repo.cases(epic);
-        List<FunctionOption> out = new ArrayList<>();
-        functionLines(scope, epic).forEach((k, lines) -> {
-            TestFile f = linked.get(k);
-            if (executeOnly && !TestLinks.isExecute(k.get(0)) && f == null) return;
-            out.add(new FunctionOption(k.get(0), k.get(1), lines.get(0).phase(), createEstimate(lines), f == null ? null : f.id(),
-                    f == null ? null : TestFigures.functionCounts(cases.getOrDefault(f.id(), List.of()), c)));
-        });
-        return out;
+    private List<FunctionOption> options(AnkenScope scope, String epic, TestingConfig c) {
+        List<TestFile> linked = linkedFiles(epic);
+        if (linked.isEmpty()) return List.of();
+        Map<Long, List<TestCase>> cases = repo.cases(epic);
+        Jira j = jira(epic);
+        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
+        WorkCalendar cal = context.load(scope).cal;
+        return linked.stream().map(f -> new FunctionOption(f.taskName(), f.functionName(), phaseOf(j.phases(), f),
+                createPlan(f, lines, j, cal).estimateH(), f.id(), TestFigures.functionCounts(cases.getOrDefault(f.id(), List.of()), c))).toList();
+    }
+
+    /** The files linked to a function of a Task. */
+    private List<TestFile> linkedFiles(String epic) {
+        return repo.files(epic).stream().filter(f -> f.taskKey() != null && f.functionName() != null).toList();
+    }
+
+    /** @param hours the Create hours planned per day */
+    private record CreatePlan(double estimateH, Map<String, Double> hours) {
+    }
+
+    /**
+     * The Create step of a linked file's function (spec 2026-12-18, rule 10): its Detail plan lines when the function is on the
+     * Detail plan, else its Create sub-task in Jira: its Original Estimate, spread over its planned dates as any sub-task's.
+     */
+    private static CreatePlan createPlan(TestFile f, Map<List<String>, List<MatrixLine>> lines, Jira j, WorkCalendar cal) {
+        List<MatrixLine> fn = lines.getOrDefault(List.of(f.taskName(), f.functionName()), List.of());
+        if (!fn.isEmpty()) {
+            Map<String, Double> hours = new TreeMap<>();
+            fn.stream().filter(l -> CREATE.equals(l.step())).flatMap(l -> l.cells().stream())
+                    .forEach((DayHours d) -> hours.merge(d.day(), d.hours(), Double::sum));
+            return new CreatePlan(createEstimate(fn), hours);
+        }
+        Issue create = j.creates().get(List.of(f.taskKey(), f.functionName()));
+        if (create == null) return new CreatePlan(0, Map.of());
+        return new CreatePlan(create.estimateH(), PlanDays.of(create, Text.orElse(create.assigneeId(), ""), null, cal));
     }
 
     public SummaryView summary(AnkenScope scope, String epic) {
@@ -502,7 +689,7 @@ public class TestingService {
         TrackerContext ctx = context.load(scope);
         Set<Long> ids = new HashSet<>();
         fns.forEach(f -> ids.add(f.fileId()));
-        List<FunctionOption> linked = options(scope, epic, false, c).stream().filter(o -> o.fileId() != null && ids.contains(o.fileId())).toList();
+        List<FunctionOption> linked = options(scope, epic, c).stream().filter(o -> o.fileId() != null && ids.contains(o.fileId())).toList();
         return new TestBurndownView(TestPlan.burndown(fns, ctx.today, ctx.cal::visible), linked);
     }
 
@@ -667,15 +854,13 @@ public class TestingService {
     }
 
     private List<FileInfo> fileInfos(AnkenScope scope, String epic) {
-        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
-        return repo.files(epic).stream().map(f -> new FileInfo(f.id(), f.name(), f.taskName(), f.functionName(), phaseOf(lines, f))).toList();
+        Map<String, String> phases = jira(epic).phases();
+        return repo.files(epic).stream().map(f -> new FileInfo(f.id(), f.name(), f.taskName(), f.functionName(), phaseOf(phases, f))).toList();
     }
 
-    /** The phase of the function a file is linked to; null when it is not linked, or its function left the Detail plan. */
-    private static @Nullable String phaseOf(Map<List<String>, List<MatrixLine>> lines, TestFile f) {
-        if (f.taskName() == null) return null;
-        List<MatrixLine> fn = lines.get(List.of(f.taskName(), f.functionName()));
-        return fn == null || fn.isEmpty() || blank(fn.get(0).phase()) ? null : fn.get(0).phase();
+    /** The phase of the Task a file is linked to (spec 2026-12-18, rule 9); null when it has none. */
+    private static @Nullable String phaseOf(Map<String, String> phases, TestFile f) {
+        return f.taskKey() == null ? null : phases.get(f.taskKey());
     }
 
     /** Cases with any cell different between the upload and the file (result, date, PIC, scope, ticket, note…), rows added or gone included. */
@@ -709,18 +894,17 @@ public class TestingService {
     /** The linked files (or one) as the burndown needs them: In Scope cases, plan per day, worked per Test Date. */
     private List<FunctionTests> functionTests(AnkenScope scope, String epic, TestingConfig c, Map<Long, List<TestCase>> cases,
                                               @Nullable Long only, @Nullable String phase) {
-        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
-        List<TestFile> linked = repo.files(epic).stream().filter(f -> f.taskName() != null && (only == null || f.id() == only)
-                && (blank(phase) || phase.equals(phaseOf(lines, f)))).toList();
+        Jira j = jira(epic);
+        List<TestFile> linked = linkedFiles(epic).stream().filter(f -> (only == null || f.id() == only)
+                && (blank(phase) || phase.equals(phaseOf(j.phases(), f)))).toList();
         if (linked.isEmpty()) {
             return List.of();
         }
+        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
+        WorkCalendar cal = context.load(scope).cal;
         List<FunctionTests> out = new ArrayList<>();
         for (TestFile f : linked) {
-            List<MatrixLine> fn = lines.getOrDefault(List.of(f.taskName(), f.functionName()), List.of());
-            Map<String, Double> hours = new TreeMap<>();
-            fn.stream().filter(l -> CREATE.equals(l.step())).flatMap(l -> l.cells().stream())
-                    .forEach((DayHours d) -> hours.merge(d.day(), d.hours(), Double::sum));
+            CreatePlan plan = createPlan(f, lines, j, cal);
             int total = 0;
             int undated = 0;
             Map<String, Integer> worked = new TreeMap<>();
@@ -732,7 +916,7 @@ public class TestingService {
                 if (tc.testDate() == null) undated++;
                 else worked.merge(tc.testDate(), 1, Integer::sum);
             }
-            out.add(new FunctionTests(f.taskName(), f.functionName(), f.id(), total, TestPlan.casesPerDay(total, createEstimate(fn), hours),
+            out.add(new FunctionTests(f.taskName(), f.functionName(), f.id(), total, TestPlan.casesPerDay(total, plan.estimateH(), plan.hours()),
                     worked, undated));
         }
         return out;

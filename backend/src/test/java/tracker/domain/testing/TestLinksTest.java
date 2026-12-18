@@ -12,15 +12,35 @@ class TestLinksTest {
     @Test
     void anExecuteTaskHasTheWordExecute() {
         assertThat(TestLinks.isExecute("ITA Execute")).isTrue();
-        assertThat(TestLinks.isExecute("itb execute test")).isTrue();
+        assertThat(TestLinks.isExecute("[BookUI][LocalTask] itb execute")).isTrue();
         assertThat(TestLinks.isExecute("ITA Create test case")).isFalse();
         assertThat(TestLinks.isExecute("Executed cases")).isFalse();
         assertThat(TestLinks.isExecute(null)).isFalse();
     }
 
-    static final Candidate ITA_LOGIN = new Candidate("ITA Execute", "Function 1", "ITA");
-    static final Candidate ITB_LOGIN = new Candidate("ITB Execute", "Function 1", "ITB");
-    static final Candidate ITA_PAY = new Candidate("ITA Execute", "Pay", "ITA");
+    @Test
+    void theFunctionThatEndsTheFileNameIsDetectedCaseAndSpacingAside() {
+        List<String> fns = List.of("Book-Search", "Book-Detail");
+        assertThat(TestLinks.detect("ITA-Execute_Book-Detail.xlsx", fns)).containsExactly("Book-Detail");
+        assertThat(TestLinks.detect("ITA/ita-execute_book - detail.XLSX", fns)).containsExactly("Book-Detail");
+        assertThat(TestLinks.detect("TC_Sample_01.xlsx", fns)).isEmpty();
+    }
+
+    @Test
+    void theWholeEndOfTheNameMustBeTheFunction() {
+        // "refund" ends "Partial refund" only inside a word once spacing is aside, so it is not a match
+        assertThat(TestLinks.detect("ITA-Execute_Partial refund.xlsx", List.of("Refund", "Partial refund"))).containsExactly("Partial refund");
+        assertThat(TestLinks.detect("Login.xlsx", List.of("Login"))).containsExactly("Login");
+    }
+
+    @Test
+    void everyFunctionThatMatchesIsReturned() {
+        assertThat(TestLinks.detect("ITA-Execute_Pay.xlsx", List.of("Pay", "pay"))).containsExactly("Pay", "pay");
+    }
+
+    static final Candidate ITA_LOGIN = new Candidate("PAY-1", "ITA Execute", "Function 1", "ITA");
+    static final Candidate ITB_LOGIN = new Candidate("PAY-2", "ITB Execute", "Function 1", "ITB");
+    static final Candidate ITA_PAY = new Candidate("PAY-1", "ITA Execute", "Pay", "ITA");
 
     @Test
     void theFunctionThatEndsTheFileNameIsSuggested() {
@@ -39,5 +59,7 @@ class TestLinksTest {
     void theSamePhaseWinsWhenTwoPhasesHaveTheFunction() {
         assertThat(TestLinks.suggest("ITB-Execute_Function 1.xlsx", List.of(ITA_LOGIN, ITB_LOGIN))).isEqualTo(ITB_LOGIN);
         assertThat(TestLinks.suggest("Execute_Function 1.xlsx", List.of(ITA_LOGIN, ITB_LOGIN))).isNull();
+        Candidate noPhase = new Candidate("PAY-3", "UAT Execute", "Function 1", null);
+        assertThat(TestLinks.suggest("ITA-Execute_Function 1.xlsx", List.of(ITA_LOGIN, noPhase))).isEqualTo(ITA_LOGIN);
     }
 }
