@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -28,6 +29,7 @@ import org.springframework.stereotype.Component;
 import tracker.application.ports.TestWorkbooks;
 import tracker.domain.testing.ResultStatuses;
 import tracker.domain.testing.SheetConfig;
+import tracker.domain.testing.SheetReport;
 import tracker.domain.testing.SheetLabels;
 import tracker.domain.testing.TestCase;
 import tracker.domain.testing.ToolDataDiff;
@@ -88,28 +90,45 @@ public class PoiTestWorkbooks implements TestWorkbooks {
             return Detection.failed(ToolIssue.failure(Code.TOOL_DATA_INVALID, e.getMessage()));
         }
         List<SheetConfig> blocks = new ArrayList<>();
-        List<ToolIssue> issues = new ArrayList<>(ToolDataDiff.duplicates(existing));
+        List<ToolIssue> storedDuplicates = ToolDataDiff.duplicates(existing);
+        List<ToolIssue> issues = new ArrayList<>(storedDuplicates);
         Set<String> sheets = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        List<String> order = new ArrayList<>();
+        Map<String, SheetReport> reports = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         boolean candidate = false;
         for (Sheet sheet : wb) {
             String name = sheet.getSheetName();
             if (TOOL_DATA.equalsIgnoreCase(name.strip())) continue;
             sheets.add(name);
+            order.add(name);
             List<List<String>> cells = grid(sheet);
-            var layout = LayoutDetection.detect(name, cells, spread(sheet, cells), labels, manageScope);
+            var merges = sheet.getMergedRegions();
+            var layout = LayoutDetection.detect(name, cells, spread(merges, cells), labels, manageScope,
+                    (row, col) -> {
+                        for (var m : merges) {
+                            if (m.isInRange(row, col) && (col >= cells.get(row).size() || cells.get(row).get(col).isEmpty())) {
+                                return ExcelCells.letter(m.getFirstColumn()) + (m.getFirstRow() + 1);
+                            }
+                        }
+                        return ExcelCells.letter(col) + (row + 1);
+                    });
+            if (layout.report() != null) reports.put(name, layout.report());
             candidate |= layout.candidate();
             if (!layout.candidate() && existing.stream().anyMatch(b -> b.sheet().equalsIgnoreCase(name))) {
-                issues.add(ToolIssue.header(name, labels, manageScope));
+                ToolIssue header = ToolIssue.header(name, labels, manageScope);
+                issues.add(header);
+                reports.put(name, layout.missingHeader(header, labels));
             }
             issues.addAll(layout.issues());
             blocks.addAll(layout.blocks());
         }
         if (!candidate && issues.isEmpty()) issues.add(ToolIssue.header(null, labels, manageScope));
-        issues.addAll(ToolDataDiff.duplicates(blocks));
+        List<ToolIssue> detectedDuplicates = ToolDataDiff.duplicates(blocks);
+        issues.addAll(detectedDuplicates);
         if (!manageScope && tool != null) blocks = ToolDataDiff.retainScopeColumns(existing, blocks);
         List<ToolIssue> differences = tool != null && issues.isEmpty()
                 ? ToolDataDiff.diff(existing, blocks, sheets) : List.of();
-        return new Detection(blocks, issues, differences);
+        return new Detection(blocks, issues, differences, SheetReport.failing(order, reports, storedDuplicates, detectedDuplicates, differences));
     }
 
     private static void writeToolData(Workbook wb, List<SheetConfig> blocks) {
@@ -339,11 +358,11 @@ public class PoiTestWorkbooks implements TestWorkbooks {
     }
 
     /** The cells with each merged cell's text copied into every cell it covers. */
-    private static List<List<String>> spread(Sheet sheet, List<List<String>> rows) {
-        if (sheet.getNumMergedRegions() == 0) return rows;
+    private static List<List<String>> spread(List<CellRangeAddress> merges, List<List<String>> rows) {
+        if (merges.isEmpty()) return rows;
         List<List<String>> out = new ArrayList<>();
         for (List<String> row : rows) out.add(new ArrayList<>(row));
-        for (CellRangeAddress m : sheet.getMergedRegions()) {
+        for (CellRangeAddress m : merges) {
             if (m.getFirstRow() >= out.size()) continue;
             List<String> top = out.get(m.getFirstRow());
             String v = m.getFirstColumn() < top.size() ? top.get(m.getFirstColumn()) : "";

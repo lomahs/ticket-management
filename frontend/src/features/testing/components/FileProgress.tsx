@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, Icon } from '../../../shared/ds';
 import { toolIssue } from '../model/toolIssue';
+import { sheetErrors, SheetReports } from './SheetReports';
 
 type Run = Schemas['RunView'];
 const titles = {
@@ -40,6 +41,21 @@ export function FileProgress({ run, inFolder, busy, dismiss, update, updates, vi
 
 export function FileIssues({ result, error }: { result?: Schemas['FileProgress']; error?: string | null }) {
   const [open, setOpen] = useState(false);
+  const sheets = result?.sheets ?? [];
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  const noSheet = result?.issues.find((issue) => issue.code === 'NO_TEST_SHEET');
+  if (result?.state === 'failed' && (sheets.length || noSheet)) {
+    const errors = sheets.reduce((n, r) => n + sheetErrors(r), 0);
+    return (
+      <div className="tc-file-issue">
+        {noSheet ? <span>1 workbook error</span> : (
+          <span>{sheets.length} {sheets.length === 1 ? 'sheet' : 'sheets'} with errors · {errors} {errors === 1 ? 'error' : 'errors'}</span>
+        )}{' '}
+        <button type="button" className="tc-issue-toggle" aria-haspopup="dialog" onClick={(e) => setTrigger(e.currentTarget)}>Details</button>
+        {trigger && <SheetReports file={result.file} sheets={sheets} noSheet={noSheet} trigger={trigger} close={() => setTrigger(null)} />}
+      </div>
+    );
+  }
   const messages = result?.issues.map(toolIssue).filter((message) => message !== error) ?? [];
   const first = messages[0];
   const truncated = first?.length > 90;

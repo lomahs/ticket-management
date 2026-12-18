@@ -6204,6 +6204,42 @@
         },
         "required" : [ "created", "updated" ]
       },
+      "BlockReport" : {
+        "type" : "object",
+        "properties" : {
+          "columns" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/Check"
+            }
+          },
+          "device" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Check"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "from" : {
+            "type" : [ "string", "null" ]
+          },
+          "no" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "rows" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Check"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "to" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "columns", "device", "from", "no", "rows", "to" ]
+      },
       "BoardRow" : {
         "type" : "object",
         "properties" : {
@@ -6829,6 +6865,48 @@
           }
         },
         "required" : [ "day_off", "from_end", "from_member", "from_start", "key", "to_end", "to_member", "to_start" ]
+      },
+      "Check" : {
+        "type" : "object",
+        "properties" : {
+          "cells" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "$ref" : "#/components/schemas/SheetCell"
+            }
+          },
+          "differences" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Difference"
+            }
+          },
+          "expected" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "reason" : {
+            "type" : [ "string", "null" ],
+            "enum" : [ "MISSING", "INVALID", "MANY", "DUPLICATE", "DUPLICATE_IN_TOOL_DATA", "RANGE", "CHANGED", "NOT_IN_TOOL_DATA", "NOT_ON_SHEET" ]
+          },
+          "ref" : {
+            "type" : [ "string", "null" ]
+          },
+          "row" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "OK", "NG", "SKIPPED" ]
+          },
+          "text" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "cells", "differences", "expected", "reason", "ref", "row", "state", "text" ]
       },
       "CheckCount" : {
         "type" : "object",
@@ -7818,6 +7896,24 @@
         },
         "required" : [ "id", "kind", "name" ]
       },
+      "Difference" : {
+        "type" : "object",
+        "properties" : {
+          "device" : {
+            "type" : "string"
+          },
+          "field" : {
+            "type" : "string"
+          },
+          "sheet_value" : {
+            "type" : "string"
+          },
+          "tool_value" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "device", "field", "sheet_value", "tool_value" ]
+      },
       "DraftBody" : {
         "type" : "object",
         "properties" : {
@@ -8369,12 +8465,18 @@
               "$ref" : "#/components/schemas/ToolIssue"
             }
           },
+          "sheets" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/SheetReport"
+            }
+          },
           "state" : {
             "type" : "string",
             "enum" : [ "waiting", "working", "done", "failed" ]
           }
         },
-        "required" : [ "already_up_to_date", "can_update", "file", "issues", "state" ]
+        "required" : [ "already_up_to_date", "can_update", "file", "issues", "sheets", "state" ]
       },
       "FileRow" : {
         "type" : "object",
@@ -10912,6 +11014,61 @@
           }
         },
         "required" : [ "ref", "text" ]
+      },
+      "SheetReport" : {
+        "type" : "object",
+        "properties" : {
+          "blocks" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/BlockReport"
+            }
+          },
+          "device" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Check"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "expected_header" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : {
+              "type" : "array",
+              "items" : {
+                "type" : "string"
+              }
+            }
+          },
+          "in_workbook" : {
+            "type" : "boolean"
+          },
+          "result" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Check"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "scope" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Check"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "sheet" : {
+            "type" : "string"
+          },
+          "test_no" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Check"
+            }, {
+              "type" : "null"
+            } ]
+          }
+        },
+        "required" : [ "blocks", "device", "expected_header", "in_workbook", "result", "scope", "sheet", "test_no" ]
       },
       "ShiftBody" : {
         "type" : "object",

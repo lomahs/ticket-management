@@ -24,6 +24,10 @@ import tracker.domain.testing.ToolIssue;
 import tracker.domain.testing.ToolIssue.Code;
 import tracker.domain.testing.SheetConfig;
 import tracker.domain.testing.SheetLabels;
+import tracker.domain.testing.SheetReport;
+import tracker.domain.testing.SheetReport.Check;
+import tracker.domain.testing.SheetReport.Reason;
+import tracker.domain.testing.SheetReport.State;
 import tracker.domain.testing.TestCase;
 import tracker.domain.testing.TestingConfig;
 import tracker.domain.testing.ToolDataDiff;
@@ -187,6 +191,8 @@ class PoiTestWorkbooksTest {
 
         assertThat(created.blocks()).isEmpty();
         assertThat(created.issues()).extracting(ToolIssue::code).containsExactly(Code.DEVICE_MANY);
+        assertThat(created.sheets().getFirst().blocks().getFirst().columns()).isEmpty();
+        assertThat(created.sheets().getFirst().errors()).isOne();
         assertThat(created.issues().getFirst().cells())
                 .containsExactly(new ToolIssue.SheetCell("C1", "iPhone"), new ToolIssue.SheetCell("E1", "iPad"));
     }
@@ -466,6 +472,9 @@ class PoiTestWorkbooksTest {
         var check = workbooks.toolData(file, config.labels(), Operation.CHECK);
         assertThat(check.differences()).extracting(ToolIssue::code)
                 .containsExactly(Code.FIELD_CHANGED, Code.BLOCK_REMOVED, Code.SHEET_REMOVED);
+        assertThat(check.sheets()).extracting(SheetReport::sheet).containsExactly("Login", "Gone");
+        assertThat(check.sheets().getLast().inWorkbook()).isFalse();
+        assertThat(check.sheets().getLast().errors()).isOne();
         assertThat(check.differences().getFirst().toolValue()).isEqualTo("6");
         assertThat(check.differences().getFirst().sheetValue()).isEqualTo("3");
         assertThat(Files.readAllBytes(file)).isEqualTo(before);
@@ -514,8 +523,9 @@ class PoiTestWorkbooksTest {
         rows = twoDeviceSheet(List.of(row(1, "FPT")));
         rows.getFirst().set(7, "iPhone");
         book.sheet("Login", rows).write(dir, "columns.xlsx");
-        assertThat(workbooks.toolData(file, config.labels(), Operation.CREATE).issues())
-                .containsExactly(ToolIssue.block(Code.DUPLICATE_BLOCK, "Login", "iPhone"));
+        var duplicate = workbooks.toolData(file, config.labels(), Operation.CREATE);
+        assertThat(duplicate.issues()).containsExactly(ToolIssue.block(Code.DUPLICATE_BLOCK, "Login", "iPhone"));
+        assertThat(duplicate.sheets().getFirst().blocks()).extracting(b -> b.device().reason()).containsExactly(Reason.DUPLICATE, Reason.DUPLICATE);
         book.sheet("Login", twoDeviceSheet(List.of())).toolData(List.of(IPHONE_BLOCK, IPHONE_BLOCK)).write(dir, "columns.xlsx");
         assertThat(workbooks.toolData(file, config.labels(), Operation.UPDATE).issues())
                 .containsExactly(ToolIssue.block(Code.DUPLICATE_BLOCK, "Login", "iPhone"));
@@ -546,8 +556,10 @@ class PoiTestWorkbooksTest {
         grid.add(List.of("", "", "iPhone"));
         grid.add(List.of("No.", "担当者", "結果", "確認日", "確認者", "Ticket", "Note"));
         grid.addAll(Collections.nCopies(100_001, List.of("1", "FPT")));
-        assertThat(LayoutDetection.detect("Login", grid, config.labels(), true).issues())
-                .containsExactly(ToolIssue.block(Code.INVALID_DETECTED_RANGE, "Login", "iPhone"));
+        var layout = LayoutDetection.detect("Login", grid, config.labels(), true);
+        assertThat(layout.issues()).containsExactly(ToolIssue.block(Code.INVALID_DETECTED_RANGE, "Login", "iPhone"));
+        assertThat(layout.report().blocks().getFirst().rows().reason()).isEqualTo(Reason.RANGE);
+        assertThat(layout.report().errors()).isOne();
     }
 
     @Test
@@ -646,5 +658,194 @@ class PoiTestWorkbooksTest {
                 .isInstanceOf(TestWorkbooks.Failed.class)
                 .hasMessageContaining("start_row");
         assertThat(workbooks.read(sampleWithToolData()).cases()).hasSize(6);
+    }
+
+    @Test
+    void invalidDeviceDoesNotFailUnvalidatedColumns() {
+        var rows = twoDeviceSheet(List.of(row(1, "FPT")));
+        rows.getFirst().set(7, "Pixel");
+        rows.set(1, row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考", "結果", "確認日", "確認者", "チケット"));
+        Path file = workbook().sheet("Login", rows).write(dir, "pixel.xlsx");
+        var report = workbooks.toolData(file, config.labels(), Operation.CREATE);
+        assertThat(report.issues()).extracting(ToolIssue::code).containsExactly(Code.DEVICE_INVALID);
+        var sheet = report.sheets().getFirst();
+        var pixel = sheet.blocks().getLast();
+        assertThat(pixel.device().state()).isEqualTo(State.NG);
+        assertThat(pixel.columns()).doesNotContainKey("note_col").isEmpty();
+        assertThat(sheet.errors()).isEqualTo(1);
+    }
+
+    @Test
+    void aFailedCreateReportsEachItemOfTheSheetWithItsState() {
+        List<List<Object>> rows = List.of(
+                row(null, null, "iPhone", null, null, null, null, "Pixel", null, null, null, null, null),
+                row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考", "結果", "確認日", "確認者", "チケット", "備考",
+                        "結果", "確認日", "確認者", "チケット"),
+                row(1, "FPT", "OK"));
+        Path file = workbook().sheet("Fine", twoDeviceSheet(List.of(row(1, "FPT", "OK")))).sheet("Login", rows).write(dir, "TC_R1.xlsx");
+
+        var created = workbooks.toolData(file, config.labels(), Operation.CREATE);
+
+        assertThat(created.sheets()).extracting(SheetReport::sheet).containsExactly("Login"); // only the sheet with an error
+        SheetReport r = created.sheets().getFirst();
+        assertThat(r.testNo()).isEqualTo(Check.ok(2, "A2", "No."));
+        assertThat(r.scope()).isEqualTo(Check.ok(2, "B2", "担当者"));
+        assertThat(r.result()).isEqualTo(Check.ok(2, "C2:P2", null));
+        assertThat(r.device()).isEqualTo(Check.ok(1, null, null));
+        assertThat(r.blocks()).extracting(b -> b.no(), b -> b.from(), b -> b.to())
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(1, "C2", "G2"), org.assertj.core.groups.Tuple.tuple(2, "H2", "L2"),
+                        org.assertj.core.groups.Tuple.tuple(3, "M2", "P2"));
+        var iphone = r.blocks().get(0);
+        assertThat(iphone.device()).isEqualTo(Check.ok(1, "C1", "iPhone"));
+        assertThat(iphone.rows()).isEqualTo(Check.ok(null, "3:3", null));
+        assertThat(iphone.columns().get("note_col")).isEqualTo(Check.ok(2, "G2", "備考"));
+        var pixel = r.blocks().get(1);
+        assertThat(pixel.device().state()).isEqualTo(State.NG);
+        assertThat(pixel.device().reason()).isEqualTo(Reason.INVALID);
+        assertThat(pixel.device().cells()).containsExactly(new ToolIssue.SheetCell("H1", "Pixel"));
+        var third = r.blocks().get(2); // nothing over it on the device row: not tested
+        assertThat(third.device().state()).isEqualTo(State.SKIPPED);
+        assertThat(third.columns().values()).extracting(Check::state).containsOnly(State.SKIPPED);
+        assertThat(r.errors()).isEqualTo(1);
+    }
+
+    @Test
+    void aMissingColumnIsNgWithTheLabelsThatWouldMatch() {
+        List<List<Object>> rows = List.of(
+                row(null, null, "iPhone"),
+                row("No.", "担当者", "結果", "確認日", "確認者", "チケット"),
+                row(1, "FPT", "OK"));
+        Path file = workbook().sheet("Login", rows).write(dir, "TC_R2.xlsx");
+
+        SheetReport r = workbooks.toolData(file, config.labels(), Operation.CREATE).sheets().getFirst();
+
+        Check note = r.blocks().getFirst().columns().get("note_col");
+        assertThat(note.state()).isEqualTo(State.NG);
+        assertThat(note.reason()).isEqualTo(Reason.MISSING);
+        assertThat(note.expected()).isEqualTo(config.labels().resultColumns().get("note_col"));
+        assertThat(r.blocks().getFirst().rows()).isNull();
+    }
+
+    @Test
+    void withoutADeviceRowTheDeviceIsNgWithTheFamilyWordsAndTheCellsSeen() {
+        List<List<Object>> rows = List.of(
+                row(null, null, "Round 1"),
+                row("No.", "担当者", "結果", "確認日", "確認者", "チケット", "備考"),
+                row(1, "FPT", "OK"));
+        Path file = workbook().sheet("Login", rows).write(dir, "TC_R3.xlsx");
+
+        SheetReport r = workbooks.toolData(file, config.labels(), Operation.CREATE).sheets().getFirst();
+
+        assertThat(r.device().state()).isEqualTo(State.NG);
+        assertThat(r.device().expected()).containsExactly("iPhone", "iPad");
+        assertThat(r.device().cells()).containsExactly(new ToolIssue.SheetCell("C1", "Round 1"));
+        assertThat(r.blocks().getFirst().device()).isNull();
+    }
+
+    @Test
+    void withoutAHeaderThereIsOneWorkbookIssueWithLabelsAndScanLimit() {
+        Path file = workbook().sheet("Cover", List.of(row("Title"))).sheet("Login", List.of(row("Number", "Owner"))).write(dir, "TC_R4.xlsx");
+        for (boolean managed : List.of(true, false)) {
+            var created = workbooks.toolData(file, config.labels(), Operation.CREATE, managed);
+            assertThat(created.sheets()).isEmpty();
+            assertThat(created.issues()).containsExactly(ToolIssue.header(null, config.labels(), managed));
+            assertThat(created.issues().getFirst().scanLimit()).isEqualTo(100);
+        }
+    }
+
+    @Test
+    void keepsPartialHeadersOnlyForExpectedSheetsOnCheckAndUpdate() throws IOException {
+        Path file = workbook().sheet("Cover", List.of(row("Title"))).sheet("Login", List.of(row("No.")))
+                .toolData(List.of(IPHONE_BLOCK)).write(dir, "partial.xlsx");
+        byte[] before = Files.readAllBytes(file);
+        for (boolean managed : List.of(true, false)) {
+            for (Operation operation : List.of(Operation.CHECK, Operation.UPDATE)) {
+                var report = workbooks.toolData(file, config.labels(), operation, managed);
+                assertThat(report.sheets()).extracting(SheetReport::sheet).containsExactly("Login");
+                var sheet = report.sheets().getFirst();
+                assertThat(sheet.testNo()).isEqualTo(Check.ok(1, "A1", "No."));
+                assertThat(sheet.expectedHeader()).isEqualTo(report.issues().getFirst().labels());
+                assertThat((managed ? sheet.scope() : sheet.result()).reason()).isEqualTo(Reason.MISSING);
+                assertThat(sheet.errors()).isOne();
+                assertThat(Files.readAllBytes(file)).isEqualTo(before);
+            }
+        }
+    }
+
+    @Test
+    void reportsInvalidCellsAndTheOriginOfAMergedNameInWorkbookOrder() {
+        var rows = twoDeviceSheet(List.of(row(1, "FPT")));
+        rows.getFirst().set(3, "Pixel");
+        var merged = List.of(row(null, "iPhone"), row("No.", "担当者", "結果", "確認日", "確認者", "チケット"));
+        Path file = workbook().sheet("Z", rows).sheet("Fine", twoDeviceSheet(List.of(row(1, "FPT"))))
+                .sheet("A", merged).merge("A", "B1:G1").write(dir, "origins.xlsx");
+        var reports = workbooks.toolData(file, config.labels(), Operation.CREATE).sheets();
+        assertThat(reports).extracting(SheetReport::sheet).containsExactly("Z", "A");
+        var invalid = reports.getFirst().blocks().getFirst().device();
+        assertThat(invalid.ref()).isEqualTo("D1");
+        assertThat(invalid.text()).isEqualTo("Pixel");
+        assertThat(reports.getLast().blocks().getFirst().device().ref()).isEqualTo("B1");
+    }
+
+    @Test
+    void storesDuplicatesSeparatelyEvenWhenTheirDeviceOrSheetIsMissing() {
+        var gone = row("Gone", "iPad", 3, 6, "A", "B", "C", "D", "E", "F", "G");
+        var rows = twoDeviceSheet(List.of(row(1, "FPT")));
+        rows.getFirst().set(7, null);
+        Path file = workbook().sheet("Login", rows).sheet("Broken", List.of(row("No.", "担当者")))
+                .toolData(List.of(IPHONE_BLOCK, IPHONE_BLOCK, IPAD_BLOCK, IPAD_BLOCK, gone, gone)).write(dir, "dups.xlsx");
+        var reports = workbooks.toolData(file, config.labels(), Operation.CHECK).sheets();
+        assertThat(reports).extracting(SheetReport::sheet).containsExactly("Login", "Broken", "Gone");
+        var blocks = reports.getFirst().blocks();
+        assertThat(blocks.getFirst().device().state()).isEqualTo(State.OK);
+        assertThat(blocks.get(1).device().state()).isEqualTo(State.SKIPPED);
+        assertThat(blocks.subList(2, 4)).extracting(b -> b.device().text()).containsExactly("iPhone", "iPad");
+        assertThat(reports.getLast().blocks().getFirst().device().reason()).isEqualTo(Reason.DUPLICATE_IN_TOOL_DATA);
+        assertThat(reports).extracting(SheetReport::errors).containsExactly(2, 1, 1);
+    }
+
+    @Test
+    void sharedFieldsAndBothRangeChangesKeepRawValuesPerDevice() {
+        var phone = row("Login", "iPhone", 2, 6, "D", "", "C", "D", "E", "F", "G");
+        var pad = row("Login", "iPad", 3, 3, "E", "B", "H", "I", "J", "K", "L");
+        Path file = workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "FPT"))))
+                .toolData(List.of(phone, pad)).write(dir, "changes.xlsx");
+        var sheet = workbooks.toolData(file, config.labels(), Operation.CHECK).sheets().getFirst();
+        assertThat(sheet.testNo().differences()).containsExactly(
+                new SheetReport.Difference("test_no_col", "iPhone", "D", "A"),
+                new SheetReport.Difference("test_no_col", "iPad", "E", "A"));
+        assertThat(sheet.scope().differences()).containsExactly(new SheetReport.Difference("scope_col", "iPhone", "", "B"));
+        assertThat(sheet.blocks().getFirst().rows().differences()).containsExactly(
+                new SheetReport.Difference("start_row", "iPhone", "2", "3"),
+                new SheetReport.Difference("end_row", "iPhone", "6", "3"));
+        assertThat(sheet.errors()).isEqualTo(3);
+    }
+
+    @Test
+    void aCheckMarksWhatDiffersFromTOOL_DATAOnItsItem() {
+        var stored = row("Login", "iPhone", 3, 6, "A", "B", "C", "D", "E", "F", "H");
+        var gone = row("Login", "Galaxy iPad", 3, 6, "A", "B", "H", "I", "J", "K", "L");
+        Path file = workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "FPT", "OK"))))
+                .toolData(List.of(stored, IPAD_BLOCK, gone)).write(dir, "TC_R5.xlsx");
+
+        var check = workbooks.toolData(file, config.labels(), Operation.CHECK);
+
+        SheetReport r = check.sheets().getFirst();
+        Check note = r.blocks().get(0).columns().get("note_col");
+        assertThat(note.reason()).isEqualTo(Reason.CHANGED);
+        assertThat(note.ref()).isEqualTo("G2");
+        assertThat(note.differences()).containsExactly(new SheetReport.Difference("note_col", "iPhone", "H", "G"));
+        assertThat(r.blocks().get(0).rows().reason()).isEqualTo(Reason.CHANGED);
+        assertThat(r.blocks().get(1).device().state()).isEqualTo(State.OK);
+        var removed = r.blocks().getLast();
+        assertThat(removed.no()).isNull();
+        assertThat(removed.device().reason()).isEqualTo(Reason.NOT_ON_SHEET);
+        assertThat(removed.device().text()).isEqualTo("Galaxy iPad");
+    }
+
+    @Test
+    void aCreateThatSucceedsHasNoSheetReport() {
+        Path file = workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "FPT", "OK")))).write(dir, "TC_R6.xlsx");
+        assertThat(workbooks.toolData(file, config.labels(), Operation.CREATE).sheets()).isEmpty();
     }
 }

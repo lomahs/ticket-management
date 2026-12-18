@@ -2557,6 +2557,17 @@ export interface components {
             };
             updated: string[];
         };
+        BlockReport: {
+            columns: {
+                [key: string]: components["schemas"]["Check"];
+            };
+            device: components["schemas"]["Check"] | null;
+            from: string | null;
+            /** Format: int32 */
+            no: number | null;
+            rows: components["schemas"]["Check"] | null;
+            to: string | null;
+        };
         BoardRow: {
             assignee_id: string | null;
             /** Format: double */
@@ -2767,6 +2778,19 @@ export interface components {
             to_end: string;
             to_member: string;
             to_start: string;
+        };
+        Check: {
+            cells: components["schemas"]["SheetCell"][] | null;
+            differences: components["schemas"]["Difference"][];
+            expected: string[] | null;
+            /** @enum {string|null} */
+            reason: "MISSING" | "INVALID" | "MANY" | "DUPLICATE" | "DUPLICATE_IN_TOOL_DATA" | "RANGE" | "CHANGED" | "NOT_IN_TOOL_DATA" | "NOT_ON_SHEET" | null;
+            ref: string | null;
+            /** Format: int32 */
+            row: number | null;
+            /** @enum {string} */
+            state: "OK" | "NG" | "SKIPPED";
+            text: string | null;
         };
         CheckCount: {
             check: string;
@@ -3101,6 +3125,12 @@ export interface components {
             kind: "ios" | "printer" | "other";
             name: string;
         };
+        Difference: {
+            device: string;
+            field: string;
+            sheet_value: string;
+            tool_value: string;
+        };
         DraftBody: {
             assigns: components["schemas"]["RowAssign"][];
             order: number[];
@@ -3284,6 +3314,7 @@ export interface components {
             can_update: boolean;
             file: string;
             issues: components["schemas"]["ToolIssue"][];
+            sheets: components["schemas"]["SheetReport"][];
             /** @enum {string} */
             state: "waiting" | "working" | "done" | "failed";
         };
@@ -4144,6 +4175,18 @@ export interface components {
         SheetCell: {
             ref: string;
             text: string;
+        };
+        SheetReport: {
+            blocks: components["schemas"]["BlockReport"][];
+            device: components["schemas"]["Check"] | null;
+            expected_header: {
+                [key: string]: string[];
+            } | null;
+            in_workbook: boolean;
+            result: components["schemas"]["Check"] | null;
+            scope: components["schemas"]["Check"] | null;
+            sheet: string;
+            test_no: components["schemas"]["Check"] | null;
         };
         ShiftBody: {
             /** Format: int32 */

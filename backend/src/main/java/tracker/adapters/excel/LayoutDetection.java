@@ -9,6 +9,10 @@ import org.jspecify.annotations.Nullable;
 
 import tracker.domain.testing.SheetConfig;
 import tracker.domain.testing.SheetLabels;
+import tracker.domain.testing.SheetReport;
+import tracker.domain.testing.SheetReport.BlockReport;
+import tracker.domain.testing.SheetReport.Check;
+import tracker.domain.testing.SheetReport.Reason;
 import tracker.domain.testing.ToolIssue;
 import tracker.domain.testing.ToolIssue.Code;
 
@@ -33,24 +37,49 @@ final class LayoutDetection {
     /** How many result labels a row needs to be the result row. */
     static final int MIN_RESULT_LABELS = 2;
 
-    record Layout(boolean candidate, List<SheetConfig> blocks, List<ToolIssue> issues) {}
+    record Layout(boolean candidate, List<SheetConfig> blocks, List<ToolIssue> issues, @Nullable SheetReport report,
+                  @Nullable Check partialNo) {
+        /** Only a sheet already referenced by TOOL_DATA gets its own missing-header issue. */
+        SheetReport missingHeader(ToolIssue header, SheetLabels labels) {
+            Check scope = null;
+            Check result = null;
+            if (partialNo != null) {
+                if (header.labels().containsKey("scope_col")) {
+                    scope = Check.missing(null, header.labels().get("scope_col"), List.of());
+                } else {
+                    result = missingResults(labels);
+                }
+            }
+            return new SheetReport(header.sheet(), true, partialNo, scope, result, null, List.of(), header.labels());
+        }
+    }
+
+    interface DeviceRef {
+        String at(int row, int col);
+    }
+
+    private static Check missingResults(SheetLabels labels) {
+        return Check.missing(null, SheetLabels.RESULT_FIELDS.stream().flatMap(f -> labels.resultColumns().get(f).stream()).toList(), List.of());
+    }
 
     /** One device's result columns on the result row: field to column, and the columns from its first to its last label. */
     record Block(Map<String, Integer> cols, int from, int to) {}
 
     /** @param rows the sheet's cells as trimmed text, row by row */
     static Layout detect(String sheet, List<List<String>> rows, SheetLabels labels, boolean manageScope) {
-        return detect(sheet, rows, rows, labels, manageScope);
+        return detect(sheet, rows, rows, labels, manageScope, (r, c) -> ExcelCells.letter(c) + (r + 1));
     }
 
     /**
      * @param rows  the sheet's cells as trimmed text, row by row
      * @param names the same cells with a merged cell's text in every cell it covers, where device names are read
      */
-    static Layout detect(String sheet, List<List<String>> rows, List<List<String>> names, SheetLabels labels, boolean manageScope) {
+    static Layout detect(String sheet, List<List<String>> rows, List<List<String>> names, SheetLabels labels, boolean manageScope, DeviceRef ref) {
         List<SheetConfig> out = new ArrayList<>();
         List<ToolIssue> issues = new ArrayList<>();
         boolean candidate = false;
+        SheetReport report = null;
+        Check partialNo = null;
         int scan = Math.min(rows.size(), labels.maxHeaderScanRows());
         for (int h = 0; h < scan; h++) {
             List<String> row = rows.get(h);
@@ -63,6 +92,8 @@ final class LayoutDetection {
                 }
             }
             if (noCol < 0) continue;
+            Check testNo = Check.ok(h + 1, ExcelCells.letter(noCol) + (h + 1), row.get(noCol));
+            if (partialNo == null) partialNo = testNo;
             int top = Math.max(h - HEADER_REACH, 0);
             int bottom = Math.min(h + HEADER_REACH, rows.size() - 1);
             int[] scope = manageScope ? scope(rows, h, top, bottom, noCol, labels) : null;
@@ -73,8 +104,11 @@ final class LayoutDetection {
             // A revision history can have a No. column too: unmanaged, a result label must be near before a device is needed.
             if (!manageScope && resultRow < 0) continue;
             candidate = true;
+            Check scopeCheck = scope == null ? null
+                    : Check.ok(scope[1] + 1, ExcelCells.letter(scope[0]) + (scope[1] + 1), rows.get(scope[1]).get(scope[0]));
             if (resultRow < 0) { // managed: the Scope label is there, the result columns are not
                 issues.add(ToolIssue.columns(sheet, null, h + 1, labels.resultColumns()));
+                report = new SheetReport(sheet, true, testNo, scopeCheck, missingResults(labels), null, List.of(), null);
                 break;
             }
             List<Block> blocks = blocks(rows.get(resultRow), first, labels);
@@ -83,21 +117,36 @@ final class LayoutDetection {
             Integer end = null;
             int from = blocks.getFirst().from();
             int to = blocks.getLast().to();
+            Check result = Check.ok(resultRow + 1, ExcelCells.letter(from) + (resultRow + 1) + ":" + ExcelCells.letter(to) + (resultRow + 1), null);
+            List<BlockReport> reports = new ArrayList<>();
             int deviceRow = deviceRow(names, resultRow, from, to, labels);
             if (deviceRow < 0) {
-                issues.add(ToolIssue.deviceMissing(sheet, h + 1, labels, cellsAbove(rows, resultRow, from, to)));
+                List<ToolIssue.SheetCell> seen = cellsAbove(rows, resultRow, from, to);
+                issues.add(ToolIssue.deviceMissing(sheet, h + 1, labels, seen));
+                for (int i = 0; i < blocks.size(); i++) reports.add(blockReport(i, blocks.get(i), rows.get(resultRow), resultRow, null, null));
+                report = new SheetReport(sheet, true, testNo, scopeCheck, result,
+                        Check.missing(null, labels.deviceKeywords(), seen), reports, null);
                 break;
             }
-            for (Block block : blocks) {
-                List<ToolIssue.SheetCell> found = deviceCells(names, deviceRow, block);
-                if (found.isEmpty()) continue; // no device name over the block: nothing to test there
+            Check deviceRowCheck = Check.ok(deviceRow + 1, null, null);
+            for (int i = 0; i < blocks.size(); i++) {
+                Block block = blocks.get(i);
+                List<ToolIssue.SheetCell> found = deviceCells(names, deviceRow, block, ref);
+                if (found.isEmpty()) { // no device name over the block: nothing to test there
+                    reports.add(blockReport(i, block, rows.get(resultRow), resultRow, Check.skipped(deviceRow + 1, null, null), null));
+                    continue;
+                }
                 List<ToolIssue.SheetCell> invalid = found.stream().filter(cell -> !labels.isDevice(cell.text())).toList();
+                var name = invalid.isEmpty() ? found.getFirst() : invalid.getFirst();
+                Check firstName = Check.ok(deviceRow + 1, name.ref(), name.text());
                 if (!invalid.isEmpty()) {
                     issues.add(ToolIssue.deviceCells(Code.DEVICE_INVALID, sheet, h + 1, labels, invalid));
+                    reports.add(blockReport(i, block, rows.get(resultRow), resultRow, Check.ng(firstName, Reason.INVALID, invalid), null));
                     continue;
                 }
                 if (found.size() > 1) {
                     issues.add(ToolIssue.deviceCells(Code.DEVICE_MANY, sheet, h + 1, labels, found));
+                    reports.add(blockReport(i, block, rows.get(resultRow), resultRow, Check.ng(firstName, Reason.MANY, found), null));
                     continue;
                 }
                 String device = found.getFirst().text();
@@ -108,24 +157,54 @@ final class LayoutDetection {
                         if (!cols.containsKey(field)) missing.put(field, labels.resultColumns().get(field));
                     }
                     issues.add(ToolIssue.columns(sheet, device, h + 1, missing));
+                    reports.add(blockReport(i, block, rows.get(resultRow), resultRow, firstName, null, missing));
                     continue;
                 }
                 if (end == null) {
                     int last = cols.values().stream().mapToInt(Integer::intValue).max().orElse(noCol);
                     end = lastDataRow(rows, lowest, noCol, last);
                 }
+                Check range = Check.ok(null, start + ":" + end, null);
                 if (end < start || end - start + 1 > MAX_ROW_SPAN) {
                     issues.add(ToolIssue.block(Code.INVALID_DETECTED_RANGE, sheet, device));
+                    reports.add(blockReport(i, block, rows.get(resultRow), resultRow, firstName, Check.ng(range, Reason.RANGE, null)));
                     continue;
                 }
+                reports.add(blockReport(i, block, rows.get(resultRow), resultRow, firstName, range));
                 out.add(new SheetConfig(sheet, device, start, end, ExcelCells.letter(noCol), manageScope ? ExcelCells.letter(scopeCol) : "",
                         ExcelCells.letter(cols.get("result_col")), ExcelCells.letter(cols.get("test_date_col")),
                         ExcelCells.letter(cols.get("pic_col")), ExcelCells.letter(cols.get("ticket_id_col")),
                         ExcelCells.letter(cols.get("note_col"))));
             }
+            report = new SheetReport(sheet, true, testNo, scopeCheck, result, deviceRowCheck, reports, null);
             break; // a sheet has one header
         }
-        return new Layout(candidate, out, issues);
+        return new Layout(candidate, out, issues, report, candidate ? null : partialNo);
+    }
+
+    /** Leave columns unevaluated when device validation stopped the block. Only an unnamed block is skipped. */
+    private static BlockReport blockReport(int index, Block block, List<String> line, int resultRow, @Nullable Check device, @Nullable Check rows) {
+        return blockReport(index, block, line, resultRow, device, rows, Map.of());
+    }
+
+    private static BlockReport blockReport(int index, Block block, List<String> line, int resultRow, @Nullable Check device,
+                                           @Nullable Check rows, Map<String, List<String>> missing) {
+        Map<String, Check> cols = new LinkedHashMap<>();
+        boolean skipped = device != null && device.state() == SheetReport.State.SKIPPED;
+        if (device != null && device.state() != SheetReport.State.NG) {
+            for (String field : SheetLabels.RESULT_FIELDS) {
+                Integer c = block.cols().get(field);
+                if (c == null) {
+                    cols.put(field, skipped ? Check.skipped(resultRow + 1, null, null)
+                            : Check.missing(resultRow + 1, missing.get(field), List.of()));
+                } else {
+                    String ref = ExcelCells.letter(c) + (resultRow + 1);
+                    cols.put(field, skipped ? Check.skipped(resultRow + 1, ref, line.get(c)) : Check.ok(resultRow + 1, ref, line.get(c)));
+                }
+            }
+        }
+        return new BlockReport(index + 1, ExcelCells.letter(block.from()) + (resultRow + 1), ExcelCells.letter(block.to()) + (resultRow + 1),
+                device, rows, cols);
     }
 
     /** The rows from the test number row outwards, nearest first, below before above: h, h+1, h-1, h+2, h-2. */
@@ -214,12 +293,12 @@ final class LayoutDetection {
     }
 
     /** The different texts on the device row over a block's result columns, each at its first cell (a merged cell counts once). */
-    private static List<ToolIssue.SheetCell> deviceCells(List<List<String>> names, int deviceRow, Block block) {
+    private static List<ToolIssue.SheetCell> deviceCells(List<List<String>> names, int deviceRow, Block block, DeviceRef ref) {
         Map<String, ToolIssue.SheetCell> out = new LinkedHashMap<>();
         List<String> row = names.get(deviceRow);
         for (int c = block.from(); c <= block.to() && c < row.size(); c++) {
             String v = row.get(c);
-            if (!v.isEmpty()) out.putIfAbsent(v, new ToolIssue.SheetCell(ExcelCells.letter(c) + (deviceRow + 1), v));
+            if (!v.isEmpty()) out.putIfAbsent(v, new ToolIssue.SheetCell(ref.at(deviceRow, c), v));
         }
         return List.copyOf(out.values());
     }

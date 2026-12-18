@@ -19,6 +19,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import tracker.application.AppError.Conflict;
+import tracker.domain.testing.SheetReport;
 import tracker.domain.testing.ToolIssue;
 import tracker.domain.testing.ToolIssue.Code;
 
@@ -43,9 +44,16 @@ public class TestingRuns {
         }
     }
 
-    public record FileProgress(String file, State state, List<ToolIssue> issues, boolean canUpdate, boolean alreadyUpToDate) {
+    /** @param sheets for a failed Create, Check or Update: what was read on each sheet with an error, item by item */
+    public record FileProgress(String file, State state, List<ToolIssue> issues, boolean canUpdate, boolean alreadyUpToDate,
+                               List<SheetReport> sheets) {
         public FileProgress {
             issues = List.copyOf(issues);
+            sheets = List.copyOf(sheets);
+        }
+
+        public FileProgress(String file, State state, List<ToolIssue> issues, boolean canUpdate, boolean alreadyUpToDate) {
+            this(file, state, issues, canUpdate, alreadyUpToDate, List.of());
         }
 
         static FileProgress state(String file, State state) {

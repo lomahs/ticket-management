@@ -269,6 +269,7 @@ class TestingServiceTest {
         assertThat(workbooks.read(file).hasToolData()).isFalse();
         assertThat(Files.readAllBytes(file)).isEqualTo(before);
         assertThat(rowOf("partial.xlsx").hasToolData()).isFalse();
+        assertThat(result.sheets()).singleElement().satisfies(sheet -> assertThat(sheet.sheet()).isEqualTo("Search"));
         assertThat(result.issues()).singleElement().satisfies(issue -> {
             assertThat(issue.code()).isEqualTo(Code.RESULT_COLUMNS_MISSING);
             assertThat(issue.sheet()).isEqualTo("Search");
@@ -305,6 +306,11 @@ class TestingServiceTest {
         assertThat(updated.state()).isEqualTo(State.DONE);
         assertThat(updated.alreadyUpToDate()).isFalse();
         assertThat(workbooks.read(f).blocks()).hasSize(2);
+        assertThat(changed.sheets()).hasSize(1);
+        assertThat(result.sheets()).isEmpty();
+        assertThat(check.sheets()).isEmpty();
+        assertThat(exists.sheets()).isEmpty();
+        assertThat(updated.sheets()).isEmpty();
         var current = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.UPDATE).getFirst();
         assertThat(current.alreadyUpToDate()).isTrue();
     }

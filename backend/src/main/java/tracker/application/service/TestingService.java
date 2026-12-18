@@ -556,9 +556,9 @@ public class TestingService {
         Path file = resolve(p, name);
         try {
             var report = workbooks.toolData(file, config.labels(), operation, config.manageScope());
-            if (!report.issues().isEmpty()) return new FileProgress(name, State.FAILED, report.issues(), false, false);
+            if (!report.issues().isEmpty()) return new FileProgress(name, State.FAILED, report.issues(), false, false, report.sheets());
             if (operation == Operation.CHECK && !report.differences().isEmpty()) {
-                return new FileProgress(name, State.FAILED, report.differences(), true, false);
+                return new FileProgress(name, State.FAILED, report.differences(), true, false, report.sheets());
             }
             if (report.needsWrite(operation)) {
                 Loaded loaded = read(file, config.manageScope());

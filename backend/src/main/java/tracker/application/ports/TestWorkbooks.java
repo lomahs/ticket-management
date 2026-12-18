@@ -8,6 +8,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 
 import tracker.domain.testing.ResultStatuses;
 import tracker.domain.testing.SheetConfig;
+import tracker.domain.testing.SheetReport;
 import tracker.domain.testing.SheetLabels;
 import tracker.domain.testing.TestCase;
 import tracker.domain.testing.ToolIssue;
@@ -61,8 +62,15 @@ public interface TestWorkbooks {
         }
     }
 
-    /** Differences are reported only for complete layouts. */
-    record Detection(List<SheetConfig> blocks, List<ToolIssue> issues, List<ToolIssue> differences) {
+    /**
+     * Differences are reported only for complete layouts.
+     * @param sheets what was read on each sheet with an error or a difference, item by item
+     */
+    record Detection(List<SheetConfig> blocks, List<ToolIssue> issues, List<ToolIssue> differences, List<SheetReport> sheets) {
+        public Detection(List<SheetConfig> blocks, List<ToolIssue> issues, List<ToolIssue> differences) {
+            this(blocks, issues, differences, List.of());
+        }
+
         public static Detection failed(ToolIssue issue) {
             return new Detection(List.of(), List.of(issue), List.of());
         }

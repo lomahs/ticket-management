@@ -26,11 +26,32 @@ async function log(request: Request) {
 let current: Schemas['RunView'] | null;
 let sourceReads: number;
 function progress(file: string, state: Schemas['FileProgress']['state'] = 'done', overrides: Partial<Schemas['FileProgress']> = {}): Schemas['FileProgress'] {
-  return { file, state, issues: [], already_up_to_date: false, can_update: false, ...overrides };
+  return { file, state, issues: [], sheets: [], already_up_to_date: false, can_update: false, ...overrides };
 }
 function issue(code: Schemas['ToolIssue']['code'], details: Partial<Schemas['ToolIssue']>): Schemas['ToolIssue'] {
   return { code, sheet: null, device: null, header_row: null, labels: null, scan_limit: null,
     field: null, sheet_value: null, tool_value: null, keywords: null, message: null, cells: null, ...details };
+}
+const ok = (row: number | null, ref: string | null, text: string | null = null): Schemas['Check'] =>
+  ({ state: 'OK', row, ref, text, reason: null, expected: null, differences: [], cells: null });
+const missing = (expected: string[]): Schemas['Check'] =>
+  ({ ...ok(2, null), state: 'NG', reason: 'MISSING', expected, cells: [] });
+const differs = (item: Schemas['Check'], ...differences: Schemas['Difference'][]): Schemas['Check'] =>
+  ({ ...item, state: 'NG', reason: 'CHANGED', differences });
+function report(sheet = 'Login', device = 'iPhone'): Schemas['SheetReport'] {
+  return {
+    sheet, in_workbook: true, expected_header: null, test_no: ok(2, 'A2', 'No.'), scope: ok(3, 'B3', '担当者'),
+    result: ok(2, 'C2:G2'), device: ok(1, null),
+    blocks: [{ no: 1, from: 'C2', to: 'G2', device: ok(1, 'C1', device), rows: ok(null, '4:9'), columns: {
+      result_col: ok(2, 'C2', '結果'), test_date_col: ok(2, 'D2', '確認日'), pic_col: ok(2, 'E2', '確認者'),
+      ticket_id_col: ok(2, 'F2', 'チケット'), note_col: ok(2, 'G2', '備考'),
+    } }],
+  };
+}
+function addedBlock() {
+  const sheet = report('Login', 'iPad');
+  sheet.blocks[0].device = { ...ok(1, 'C1', 'iPad'), state: 'NG', reason: 'NOT_IN_TOOL_DATA' };
+  return sheet;
 }
 function accepted(kind: Schemas['RunView']['kind'], files: Schemas['FileProgress'][] = []) {
   current = { run_id: crypto.randomUUID(), kind, running: false, files, total: files.length, completed: files.length,
@@ -321,7 +342,7 @@ describe('Testing › Tool', () => {
         const body = await request.json() as Schemas['ToolDataIn'];
         asked.push(body);
         return accepted(body.operation, (body.files ?? []).map((file) => body.operation === 'check'
-          ? progress(file, 'failed', { issues: [diff], can_update: true }) : progress(file)));
+          ? progress(file, 'failed', { issues: [diff], can_update: true, sheets: [addedBlock()] }) : progress(file)));
       }),
     );
     renderApp('/testing/tool?anken=PAY-1100');
@@ -335,6 +356,112 @@ describe('Testing › Tool', () => {
     expect(button('Needs attention · 2')).toBeTruthy();
     fireEvent.click(within(await row(b.name)).getByRole('button', { name: 'Update' }));
     await waitFor(() => expect(asked.at(-1)).toEqual({ operation: 'update', files: [b.name] }));
+  });
+
+  it('shows a failed Check as a summary and opens a table of what was read on each sheet with an error', async () => {
+    const sheet = report();
+    sheet.result = ok(2, 'C2:K2');
+    const cells = [{ ref: 'H1', text: 'Pixel' }];
+    sheet.blocks.push({ no: 2, from: 'H2', to: 'K2', rows: null, columns: {},
+      device: { ...ok(1, 'H1', 'Pixel'), state: 'NG', reason: 'INVALID', cells } });
+    const header = { test_no_col: ['No.'], scope_col: ['担当者'] };
+    const other = { ...report('Search'), expected_header: header, test_no: null, scope: null, device: null, result: null, blocks: [] };
+    server.use(http.post(`${API}/PAY-1100/runs/tool-data`, () => accepted('check', [
+      progress(source.files[0].name, 'failed', { issues: [issue('DEVICE_INVALID', { sheet: 'Login', cells, header_row: 2 }),
+        issue('HEADER_NOT_FOUND', { sheet: 'Search', labels: header, scan_limit: 100 })], sheets: [sheet, other] }),
+    ])));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const failed = within(await row(source.files[0].name));
+    fireEvent.click(failed.getByRole('button', { name: 'Actions for ' + source.files[0].name }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Check TOOL_DATA' }));
+    expect(await failed.findByText('2 sheets with errors · 2 errors')).toBeTruthy();
+    expect(failed.queryByText(/Device name is invalid/)).toBeNull();
+    const details = failed.getByRole('button', { name: 'Details' });
+    fireEvent.click(details);
+    const popup = screen.getByRole('dialog', { name: `Errors in ${source.files[0].name}` });
+    expect(popup.closest('table')).toBeNull();
+    const dialog = within(popup);
+    const [login, search] = dialog.getAllByRole('region');
+    expect(within(login).getByText('Header rows 2–3')).toBeTruthy();
+    expect(within(search).getByText('Header not found')).toBeTruthy();
+    expect(within(search).getByText(/Test No. “No.” · Scope “担当者”/)).toBeTruthy();
+    const block2 = within(dialog.getByRole('row', { name: 'Block 2' }));
+    expect(block2.getByText('H1')).toBeTruthy();
+    expect(block2.getByText('“Pixel”')).toBeTruthy();
+    expect(block2.getAllByLabelText('Not read')).toHaveLength(6);
+    expect(dialog.getAllByLabelText('Error')).toHaveLength(2);
+    expect(within(dialog.getByRole('row', { name: 'Block 1' })).getAllByLabelText('OK')).toHaveLength(7);
+    const close = dialog.getByRole('button', { name: 'Close' });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(dialog.getByRole('row', { name: 'Block 2' }).closest('[tabindex]'));
+    fireEvent.keyDown(document.activeElement ?? popup, { key: 'Tab' });
+    expect(document.activeElement).toBe(close);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(details);
+  });
+
+  it.each([true, false])('shows a single workbook error when no sheet qualifies, managed scope %s', async (managed) => {
+    const labels = { test_no_col: ['No.'], ...(managed ? { scope_col: ['Owner'] } : {}) };
+    server.use(http.post(`${API}/PAY-1100/runs/tool-data`, () => accepted('create', [
+      progress(source.files[2].name, 'failed', { issues: [issue('NO_TEST_SHEET', { labels, scan_limit: 42 })] }),
+    ])));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const file = within(await row(source.files[2].name));
+    fireEvent.click(file.getByRole('button', { name: 'Create' }));
+    await file.findByText('1 workbook error');
+    fireEvent.click(file.getByRole('button', { name: 'Details' }));
+    const popup = within(screen.getByRole('dialog'));
+    expect(popup.getByText('No test case sheet found')).toBeTruthy();
+    expect(popup.getByText(/No\.\s*”.*first 42 rows/).textContent?.includes('Owner')).toBe(managed);
+    expect(popup.getAllByLabelText('Error')).toHaveLength(1);
+    expect(popup.queryByRole('region')).toBeNull();
+    fireEvent.click(popup.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows only the failed Update findings after a repairable Check', async () => {
+    const file = source.files[0].name;
+    const login = report();
+    const changes = [
+      { device: 'iPhone', field: 'start_row', tool_value: '3', sheet_value: '4' },
+      { device: 'iPhone', field: 'end_row', tool_value: '10', sheet_value: '9' },
+    ];
+    login.blocks[0].rows = differs(ok(null, '4:9'), ...changes);
+    const labels = { test_no_col: ['No.'], scope_col: ['担当者'] };
+    const partial = { ...report(), expected_header: labels, scope: { ...missing(labels.scope_col), row: null },
+      result: null, device: null, blocks: [] };
+    server.use(http.post(`${API}/PAY-1100/runs/tool-data`, async ({ request }) => {
+      const { operation } = await request.json() as Schemas['ToolDataIn'];
+      return accepted(operation, [progress(file, 'failed', operation === 'check' ? {
+        can_update: true, sheets: [login], issues: changes.map((change) => issue('FIELD_CHANGED', { sheet: 'Login', ...change })),
+      } : {
+        sheets: [partial], issues: [issue('HEADER_NOT_FOUND', { sheet: 'Login', labels, scan_limit: 100 })],
+      })]);
+    }));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const target = within(await row(file));
+    fireEvent.click(button(/^Check TOOL_DATA in all /));
+    await target.findByText('1 sheet with errors · 1 error');
+    fireEvent.click(target.getByRole('button', { name: 'Details' }));
+    expect(screen.getByText(/iPhone start row · TOOL_DATA 3 · Sheet 4/).textContent).toContain('iPhone end row · TOOL_DATA 10 · Sheet 9');
+    expect(screen.getAllByLabelText('Error')).toHaveLength(1);
+    fireEvent.click(button('Close'));
+    fireEvent.click(await target.findByRole('button', { name: 'Update' }));
+    await target.findByText('Update failed');
+    fireEvent.click(target.getByRole('button', { name: 'Details' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('Header not found')).toBeTruthy();
+    expect(dialog.getByText('A2')).toBeTruthy();
+    expect(dialog.getAllByLabelText('OK')).toHaveLength(1);
+    expect(dialog.getAllByLabelText('Error')).toHaveLength(1);
+    expect(dialog.queryByText(/start row/)).toBeNull();
+    fireEvent.click(screen.getByRole('dialog').parentElement as HTMLElement);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('keeps partial Create failures on their own paths, expands issues and retries one file', async () => {
@@ -553,10 +680,13 @@ describe('Testing › Tool', () => {
 
   it('allows Check and Update for an empty scope mapping without allowing Upload or Clear', async () => {
     const file = { ...source.files[0], state: 'error', error: 'Missing Scope mapping' };
-    const diff = issue('FIELD_CHANGED', { sheet: 'Login', device: 'iPhone', field: 'scope_col', tool_value: '', sheet_value: 'B' });
+    const change = { device: 'iPhone', field: 'scope_col', tool_value: '', sheet_value: 'B' };
+    const diff = issue('FIELD_CHANGED', { sheet: 'Login', ...change });
+    const sheet = report();
+    sheet.scope = differs(ok(3, 'B3', '担当者'), change);
     server.use(
       http.get(`${API}/PAY-1100/source`, () => HttpResponse.json({ ...source, files: [file] })),
-      http.post(`${API}/PAY-1100/runs/tool-data`, () => accepted('check', [progress(file.name, 'failed', { issues: [diff], can_update: true })])),
+      http.post(`${API}/PAY-1100/runs/tool-data`, () => accepted('check', [progress(file.name, 'failed', { issues: [diff], can_update: true, sheets: [sheet] })])),
     );
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
@@ -564,7 +694,9 @@ describe('Testing › Tool', () => {
     expect(button('More actions').disabled).toBe(true);
     fireEvent.click(button(/^Check TOOL_DATA in all /));
     expect(await screen.findByRole('button', { name: 'Update TOOL_DATA in 1 file' })).toBeTruthy();
-    expect(screen.getByText(/Scope column differs/)).toBeTruthy();
+    expect(screen.queryByText(/Missing Scope mapping/)).toBeNull();
+    fireEvent.click(button('Details'));
+    expect(screen.getByText('iPhone · TOOL_DATA (empty) · Sheet B')).toBeTruthy();
   });
 
   it('names only the required labels for header issues', () => {
@@ -794,7 +926,7 @@ describe('Testing › Tool', () => {
   });
 
   it('restores a failed Check and its Update action until dismissed', async () => {
-    const changed = progress('TC_Sample_01.xlsx', 'failed', { can_update: true, issues: [
+    const changed = progress('TC_Sample_01.xlsx', 'failed', { can_update: true, sheets: [addedBlock()], issues: [
       issue('BLOCK_ADDED', { sheet: 'Login', device: 'iPad' }),
     ] });
     server.use(http.post(`${API}/PAY-1100/runs/tool-data`, () => accepted('check', [changed])));
@@ -806,7 +938,9 @@ describe('Testing › Tool', () => {
 
     const second = renderApp('/testing/tool?anken=PAY-1100');
     await screen.findByRole('region', { name: 'Check TOOL_DATA' });
-    expect(within(await row(changed.file)).getByText('Sheet Login · iPad · Device block missing from TOOL_DATA.')).toBeTruthy();
+    fireEvent.click(within(await row(changed.file)).getByRole('button', { name: 'Details' }));
+    expect(screen.getByText('Not in TOOL_DATA')).toBeTruthy();
+    fireEvent.click(button('Close'));
     expect(button('Update TOOL_DATA in 1 file').disabled).toBe(false);
     fireEvent.click(button('Dismiss'));
     second.unmount();
@@ -819,11 +953,17 @@ describe('Testing › Tool', () => {
 
   it('reports Check failures as they finish and updates only valid differences', async () => {
     const asked: unknown[] = [];
-    const changed = progress('TC_Sample_01.xlsx', 'failed', { can_update: true, issues: [
-      issue('FIELD_CHANGED', { sheet: 'Login', device: 'iPhone', field: 'result_col', tool_value: 'C', sheet_value: 'D' }),
-    ] });
-    const invalid = progress('TC_Sample_02.xlsx', 'failed', { issues: [
-      issue('RESULT_COLUMNS_MISSING', { sheet: 'Search', device: 'iPad', header_row: 3, labels: { note_col: ['Note'], pic_col: ['確認者'] } }),
+    const login = report();
+    const change = { device: 'iPhone', field: 'result_col', tool_value: 'H', sheet_value: 'C' };
+    login.blocks[0].columns.result_col = differs(ok(2, 'C2', '結果'), change);
+    const changed = progress('TC_Sample_01.xlsx', 'failed', { can_update: true, sheets: [login],
+      issues: [issue('FIELD_CHANGED', { sheet: 'Login', ...change })] });
+    const search = report('Search', 'iPad');
+    search.blocks[0].rows = null;
+    search.blocks[0].columns.note_col = missing(['Note']);
+    search.blocks[0].columns.pic_col = missing(['確認者']);
+    const invalid = progress('TC_Sample_02.xlsx', 'failed', { sheets: [search], issues: [
+      issue('RESULT_COLUMNS_MISSING', { sheet: 'Search', device: 'iPad', header_row: 2, labels: { note_col: ['Note'], pic_col: ['確認者'] } }),
     ] });
     const matching = progress('TC_Sample_04.xlsx');
     server.use(http.post(`${API}/PAY-1100/runs/tool-data`, async ({ request }) => {
@@ -837,8 +977,15 @@ describe('Testing › Tool', () => {
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
     fireEvent.click(button(/^Check TOOL_DATA in all /));
-    expect(await screen.findByText('Sheet Login · iPhone · Result column differs (TOOL_DATA C, sheet D).')).toBeTruthy();
-    expect(screen.getByText(/Search · iPad · Missing columns on rows 3–4.*Note.*PIC.*確認者/)).toBeTruthy();
+    expect(await screen.findByText('1 sheet with errors · 1 error')).toBeTruthy();
+    expect(screen.getByText('1 sheet with errors · 2 errors')).toBeTruthy();
+    fireEvent.click(within(await row(changed.file)).getByRole('button', { name: 'Details' }));
+    expect(screen.getByText('iPhone · TOOL_DATA H · Sheet C')).toBeTruthy();
+    fireEvent.click(button('Close'));
+    fireEvent.click(within(await row(invalid.file)).getByRole('button', { name: 'Details' }));
+    expect(screen.getByText('Expected “Note”')).toBeTruthy();
+    expect(screen.getByText('Expected “確認者”')).toBeTruthy();
+    fireEvent.click(button('Close'));
     expect(screen.queryByRole('button', { name: /Update TOOL_DATA/ })).toBeNull();
     expect(sourceReads).toBe(1);
     if (!current) throw new Error('Missing Check');
@@ -850,6 +997,7 @@ describe('Testing › Tool', () => {
     expect(within(await row(invalid.file)).queryByRole('button', { name: 'Update' })).toBeNull();
     fireEvent.click(button('Update TOOL_DATA in 1 file'));
     expect(await screen.findByText('Success · Already up to date')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Details' })).toBeNull();
     expect(asked).toEqual([
       { operation: 'check', files: [changed.file, invalid.file, matching.file] },
       { operation: 'update', files: [changed.file] },
