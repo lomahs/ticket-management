@@ -22,8 +22,12 @@ public final class TestFigures {
     public record DailyRow(long fileId, String device, String date, String pic, Map<String, Integer> counts, int executed) {
     }
 
-    /** @param total In Scope cases (R16); @param worked of them, worked (R11); @param issues of them, an {@code issue} status */
-    public record FileCounts(int total, int worked, int issues) {
+    /**
+     * @param total  In Scope cases (R16)
+     * @param worked of them, worked (R11)
+     * @param issues of them, the open issues by status in config order ({@link ResultStatuses#openIssue}), zero left out
+     */
+    public record FileCounts(int total, int worked, Map<String, Integer> issues) {
     }
 
     /** A row per (scope group, file, device): groups in config order, then files by id, devices as they come. */
@@ -75,13 +79,16 @@ public final class TestFigures {
         return counts.entrySet().stream().filter(x -> st.counted(x.getKey())).mapToInt(Map.Entry::getValue).sum();
     }
 
-    /** A row per (file, device, date, PIC) of the dated cases of groups that are not excluded. */
-    public static List<DailyRow> daily(Map<Long, List<TestCase>> byFile, TestingConfig c) {
+    /**
+     * A row per (file, device, date, PIC) of the cases of groups that are not excluded dated up to {@code today}: a case without
+     * a Test Date or dated after today is not tested yet (2026-12-20).
+     */
+    public static List<DailyRow> daily(Map<Long, List<TestCase>> byFile, TestingConfig c, String today) {
         ResultStatuses st = c.statuses();
         Map<List<Object>, Map<String, Integer>> rows = new LinkedHashMap<>();
         byFile.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
             for (TestCase tc : e.getValue()) {
-                if (tc.testDate() == null || c.scopes().excluded(c.scopes().groupOf(tc.scope()))) continue;
+                if (tc.testDate() == null || tc.testDate().compareTo(today) > 0 || c.scopes().excluded(c.scopes().groupOf(tc.scope()))) continue;
                 rows.computeIfAbsent(List.of(e.getKey(), tc.device(), tc.testDate(), tc.pic()), k -> new LinkedHashMap<>())
                         .merge(st.classify(tc.result(), tc.pic()), 1, Integer::sum);
             }
@@ -96,15 +103,37 @@ public final class TestFigures {
     public static FileCounts functionCounts(List<TestCase> cases, TestingConfig c) {
         int total = 0;
         int worked = 0;
-        int issues = 0;
+        Map<String, Integer> issues = new LinkedHashMap<>();
         for (TestCase tc : cases) {
             String key = c.statuses().classify(tc.result(), tc.pic());
             if (!c.inScope(key, tc.scope())) continue;
             total++;
             if (c.statuses().worked(key)) worked++;
-            if (c.statuses().issue(key)) issues++;
+            if (c.statuses().openIssue(key)) issues.merge(key, 1, Integer::sum);
         }
-        return new FileCounts(total, worked, issues);
+        return new FileCounts(total, worked, ordered(issues, c.statuses()));
+    }
+
+    /**
+     * Missing data (2026-12-20), for a case with a result: OK needs a Test date not after today and a PIC; a {@code needs_reason}
+     * status (NG, NG-OK, Pending, Cancel) needs them too, and a Ticket ID or a Note; a status derived from one (OOS: a Cancel
+     * without a PIC) needs only a Ticket ID or a Note. The empty status and the fallback (Other) never miss data.
+     */
+    public static boolean missingData(TestCase tc, String key, ResultStatuses st, String today) {
+        if (tc.result().isBlank()) return false;
+        boolean noReason = tc.ticketId().isBlank() && tc.note().isBlank();
+        String source = st.source(key);
+        if (!source.equals(key)) return st.needsReason().contains(source) && noReason;
+        if (!st.counted(key)) return false;
+        boolean noDate = tc.testDate() == null || tc.testDate().compareTo(today) > 0;
+        return noDate || tc.pic().isBlank() || st.needsReason().contains(key) && noReason;
+    }
+
+    /** The counts in config order. */
+    public static Map<String, Integer> ordered(Map<String, Integer> counts, ResultStatuses st) {
+        Map<String, Integer> m = new LinkedHashMap<>();
+        st.keys().forEach(k -> { if (counts.containsKey(k)) m.put(k, counts.get(k)); });
+        return m;
     }
 
     private static Map<String, Integer> zeros(ResultStatuses st) {

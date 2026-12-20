@@ -9,7 +9,7 @@ import { Loading, QueryError } from '../../../shared/ui/states';
 import { useMeta } from '../../../shared/api/queries';
 import { dailyQuery, testingMetadataQuery } from '../api';
 import { filesOfPhase } from '../model/summary';
-import { attain, pivot, roundedPlan, sortDaily, type DailyCounts, type DailyFilter, type DailyKey } from '../model/daily';
+import { pivot, roundedPlan, sortDaily, type DailyCounts, type DailyFilter, type DailyKey } from '../model/daily';
 import type { SortBy } from '../model/sort';
 import { functionLabel } from '../model/tone';
 import { countColor, SortTh, PhasePicker } from './TableBits';
@@ -121,7 +121,7 @@ function Bars({ days, byDay, planByDay, plan }: { days: string[]; byDay: Record<
 /** Planned cases, to two decimals at most. */
 const planText = (n: number) => String(roundedPlan(n));
 
-/** Each day, then its files, then each device and PIC of a file, with the results by status, the plan and how far it got. */
+/** Each day, then its files, then each device and PIC of a file, with the results by status, and the plan. */
 function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files: Schemas['FileInfo'][]; statuses: Schemas['Status'][] }) {
   const [sort, setSort] = useState<SortBy<DailyKey> | null>(null); // null: the normal order, newest day first
   const [closedDays, setClosedDays] = useState<string[]>([]);
@@ -132,7 +132,6 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
   const cols = statuses.filter((s) => !s.excluded || (p.totals.counts[s.key] ?? 0) > 0);
   const dates = sortDaily(p.dates, sort ?? NEWEST_FIRST, nameOf);
   const figures = (x: DailyCounts & { plan?: number }, withPlan: boolean) => {
-    const a = withPlan ? attain(x) : undefined;
     return (
       <>
         <td className="num mono" style={{ fontWeight: 700 }}>{x.total}</td>
@@ -142,9 +141,6 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
         })}
         <td className="num mono">{x.executed}</td>
         <td className="num mono">{withPlan ? (x.plan != null ? planText(x.plan) : <span className="muted">—</span>) : ''}</td>
-        <td className="num mono" style={a == null ? undefined : { color: a < 1 ? 'var(--hl-amber-fg)' : 'var(--hl-ok-fg)' }}>
-          {withPlan ? (a == null ? <span className="muted">—</span> : `${Math.round(a * 100)}%`) : ''}
-        </td>
       </>
     );
   };
@@ -153,7 +149,7 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
     <section className="card" aria-label="Daily results" style={{ minWidth: 0 }}>
       <div className="tc-bar">
         <span className="title">By day</span>
-        <span className="eyebrow">{p.dates.length} day{p.dates.length === 1 ? '' : 's'}{p.plan ? ' · Attain: executed against the plan of the day' : ''}</span>
+        <span className="eyebrow">{p.dates.length} day{p.dates.length === 1 ? '' : 's'}</span>
         <span className="spacer" />
         <Button size="sm" appearance="subtle" onClick={() => { setClosedDays([]); setClosedFiles([]); }}>Expand all</Button>
         <Button size="sm" appearance="subtle" onClick={() => setClosedDays(p.dates.map((d) => d.date))}>Collapse all</Button>
@@ -165,8 +161,8 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
               {th('date', 'Date')}{th('file', 'File')}{th('device', 'Device')}{th('pic', 'PIC')}
               {th('total', 'Total', true)}
               {cols.map((s) => th(`s:${s.key}`, s.label, true, countColor(s, 1)))}
-              {th('executed', 'Executed', true)}{th('plan', 'Plan', true)}{th('attain', 'Attain', true)}
-              <th className="num">PICs</th><th className="num">Cumulative</th>
+              {th('executed', 'Executed', true)}{th('plan', 'Plan', true)}
+              <th className="num">PICs</th>
             </tr>
           </thead>
           <tbody>
@@ -184,7 +180,6 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
                     </td>
                     {figures(d, p.plan)}
                     <td className="num mono">{d.pics || ''}</td>
-                    <td className="num mono">{d.cumulative}</td>
                   </tr>
                   {dayOpen && d.files.map((x) => {
                     const key = `${d.date}|${x.fileId}`;
@@ -208,7 +203,7 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
                             </span>
                           </td>
                           {figures(x, p.plan)}
-                          <td /><td />
+                          <td />
                         </tr>
                         {fileOpen && x.rows.map((r) => (
                           <tr key={`${r.device}|${r.pic}`} className="tc-sub">
@@ -216,7 +211,7 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
                             <td>{r.device}</td>
                             <td>{r.pic || <span className="muted">—</span>}</td>
                             {figures(r, false)}
-                            <td /><td />
+                            <td />
                           </tr>
                         ))}
                       </Fragment>
@@ -231,7 +226,6 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
               <td colSpan={4}>Total</td>
               {figures(p.totals, p.plan)}
               <td className="num mono">{p.totals.pics || ''}</td>
-              <td className="num mono">{p.totals.executed}</td>
             </tr>
           </tfoot>
         </table>

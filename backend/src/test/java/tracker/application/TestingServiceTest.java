@@ -83,11 +83,6 @@ class TestingServiceTest {
                 .write(dir, name);
     }
 
-    String revision() {
-        var preview = workspace.get(EPIC);
-        return preview == null ? null : preview.revision();
-    }
-
     FileRow rowOf(String name) {
         return testing.source(SCOPE, EPIC).files().stream().filter(f -> f.name().equals(name)).findFirst().orElseThrow();
     }
@@ -103,7 +98,7 @@ class TestingServiceTest {
                         org.assertj.core.groups.Tuple.tuple("TC_B.xlsx", "new", 2));
         assertThat(testing.summary(SCOPE, EPIC).rows()).isEmpty();
 
-        testing.upload(SCOPE, EPIC, List.of("TC_A.xlsx"), PIM, revision());
+        testing.upload(SCOPE, EPIC, List.of("TC_A.xlsx"), PIM);
 
         FileRow a = rowOf("TC_A.xlsx");
         assertThat(a.state()).isEqualTo("same");
@@ -120,7 +115,7 @@ class TestingServiceTest {
         file("TC_A.xlsx", 3, 1);
         testing.setFolder(both, EPIC, dir.toString());
         testing.load(both, EPIC);
-        testing.upload(both, EPIC, List.of(), PIM, revision());
+        testing.upload(both, EPIC, List.of(), PIM);
         long id = rowOf("TC_A.xlsx").id();
         assertThat(testing.summary(both, EPIC).rows()).isNotEmpty();
 
@@ -142,7 +137,7 @@ class TestingServiceTest {
         Path a = file("TC_A.xlsx", 3, 0);
         testing.setFolder(SCOPE, EPIC, dir.toString());
         testing.load(SCOPE, EPIC);
-        testing.upload(SCOPE, EPIC, List.of(), PIM, revision());
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
         file("TC_A.xlsx", 3, 2);
         assertThat(a).exists();
         testing.load(SCOPE, EPIC);
@@ -154,7 +149,7 @@ class TestingServiceTest {
         file("TC_A.xlsx", 3, 0);
         testing.setFolder(SCOPE, EPIC, dir.toString());
         testing.load(SCOPE, EPIC);
-        testing.upload(SCOPE, EPIC, List.of(), PIM, revision());
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
         workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "JP"), row(2, "FPT"), row(3, "FPT"), row(4, "JP", "OK", "2026-10-07", "an"))))
                 .toolData(List.of(row("Login", "iPhone", 3, 6, "A", "B", "C", "D", "E", "F", "G")))
                 .write(dir, "TC_A.xlsx");
@@ -191,24 +186,24 @@ class TestingServiceTest {
         testing.link(SCOPE, EPIC, other, "Login");
         Path path = dir.resolve(name);
         byte[] before = Files.readAllBytes(path);
-        testing.untrack(SCOPE, EPIC, name, PIM, revision());
+        testing.untrack(SCOPE, EPIC, name, PIM);
         assertThat(rowOf(name)).isEqualTo(new FileRow(null, name, "untracked", false, 0, 0, 0, null, null, null, null, null, null, null, null));
         workspace.drop(EPIC);
         testing.load(SCOPE, EPIC);
-        testing.upload(SCOPE, EPIC, List.of(), PIM, revision());
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
         assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::id).containsExactly(other);
         assertThat(testing.cases(SCOPE, EPIC, List.of())).extracting(TestingService.CaseRow::fileId).containsOnly(other);
         assertThat(testing.burndown(SCOPE, EPIC, null, null).linked()).extracting(FunctionOption::fileId).containsExactly(other);
         assertThat(testing.functions(SCOPE, EPIC)).extracting(FunctionOption::fileId).containsExactly(other);
-        var plan = testing.clear(SCOPE, EPIC, List.of(), List.of(), false, revision(), Map.of()).getFirst();
+        var plan = testing.clear(SCOPE, EPIC, List.of(), List.of(), false, Map.of()).getFirst();
         assertThat(plan.file()).isEqualTo("ITB-Execute_Login.xlsx");
-        var applied = testing.clear(SCOPE, EPIC, List.of(), List.of(), true, revision(), Map.of(plan.file(), plan.token()));
+        var applied = testing.clear(SCOPE, EPIC, List.of(), List.of(), true, Map.of(plan.file(), plan.token()));
         assertThat(applied).singleElement().satisfies(r -> {
             assertThat(r.file()).isEqualTo(plan.file());
             assertThat(r.error()).isNull();
         });
         assertThat(Files.readAllBytes(path)).isEqualTo(before);
-        testing.track(SCOPE, EPIC, name, revision());
+        testing.track(SCOPE, EPIC, name);
         assertThat(rowOf(name)).extracting(FileRow::state, FileRow::id, FileRow::task, FileRow::cases)
                 .containsExactly("new", null, null, 2);
         assertThat(repo.files(EPIC)).hasSize(1);
@@ -221,8 +216,8 @@ class TestingServiceTest {
         testing.setFolder(SCOPE, EPIC, dir.toString());
         testing.load(SCOPE, EPIC);
         assertThat(rowOf("Bad.xlsx").state()).isEqualTo("error");
-        testing.untrack(SCOPE, EPIC, "Bad.xlsx", PIM, revision());
-        testing.untrack(SCOPE, EPIC, "A.xlsx", PIM, revision());
+        testing.untrack(SCOPE, EPIC, "Bad.xlsx", PIM);
+        testing.untrack(SCOPE, EPIC, "A.xlsx", PIM);
         Files.delete(a);
         assertThat(testing.load(SCOPE, EPIC).files()).extracting(FileRow::name).containsExactly("Bad.xlsx");
         file("A.xlsx", 2, 1);
@@ -239,14 +234,14 @@ class TestingServiceTest {
         uploaded("B.xlsx", 1, 1);
         workspace.drop(EPIC);
         assertThat(rowOf("B.xlsx").state()).isEqualTo("uploaded");
-        assertThat(testing.untrack(SCOPE, EPIC, "B.xlsx", PIM, revision()).files()).isEmpty();
+        assertThat(testing.untrack(SCOPE, EPIC, "B.xlsx", PIM).files()).isEmpty();
         Path a = file("A.xlsx", 2, 1);
         byte[] before = Files.readAllBytes(a);
         testing.load(SCOPE, EPIC);
         var mixed = List.of("A.xlsx", "B.xlsx");
-        assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, mixed, PIM, revision())).hasMessageContaining("B.xlsx is not tracked");
+        assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, mixed, PIM)).hasMessageContaining("B.xlsx is not tracked");
         assertThat(repo.files(EPIC)).isEmpty();
-        assertThatThrownBy(() -> testing.clear(SCOPE, EPIC, mixed, List.of(), true, revision(), Map.of())).hasMessageContaining("B.xlsx is not tracked");
+        assertThatThrownBy(() -> testing.clear(SCOPE, EPIC, mixed, List.of(), true, Map.of())).hasMessageContaining("B.xlsx is not tracked");
         assertThat(Files.readAllBytes(a)).isEqualTo(before);
     }
 
@@ -255,7 +250,7 @@ class TestingServiceTest {
         Path a = file("TC_A.xlsx", 3, 1);
         testing.setFolder(SCOPE, EPIC, dir.toString());
         testing.load(SCOPE, EPIC);
-        testing.upload(SCOPE, EPIC, List.of(), PIM, revision());
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
         Files.delete(a);
 
         testing.load(SCOPE, EPIC);
@@ -278,7 +273,7 @@ class TestingServiceTest {
         testing.setFolder(SCOPE, EPIC, dir.toString());
         testing.load(SCOPE, EPIC);
 
-        var result = testing.toolData(SCOPE, EPIC, List.of("partial.xlsx"), Operation.CREATE, revision()).getFirst();
+        var result = testing.toolData(SCOPE, EPIC, List.of("partial.xlsx"), Operation.CREATE).getFirst();
         assertThat(workbooks.read(file).hasToolData()).isFalse();
         assertThat(Files.readAllBytes(file)).isEqualTo(before);
         assertThat(rowOf("partial.xlsx").hasToolData()).isFalse();
@@ -297,25 +292,25 @@ class TestingServiceTest {
         testing.setFolder(SCOPE, EPIC, dir.toString());
         testing.load(SCOPE, EPIC);
 
-        var result = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.CREATE, revision()).getFirst();
+        var result = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.CREATE).getFirst();
         assertThat(result.state()).isEqualTo(State.DONE);
         assertThat(result.issues()).isEmpty();
         assertThat(workbooks.read(f).hasToolData()).isTrue();
         assertThat(rowOf("TC_N.xlsx")).extracting(FileRow::hasToolData, FileRow::cases).containsExactly(true, 4);
 
-        var check = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.CHECK, revision()).get(0);
+        var check = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.CHECK).get(0);
         assertThat(check.state()).isEqualTo(State.DONE);
         assertThat(check.issues()).isEmpty();
-        var exists = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.CREATE, revision()).getFirst();
+        var exists = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.CREATE).getFirst();
         assertThat(exists.issues()).extracting(ToolIssue::code).containsExactly(Code.TOOL_DATA_EXISTS);
 
         file("TC_N.xlsx", 1, 0); // external change removes iPad from TOOL_DATA
-        var changed = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.CHECK, revision()).getFirst();
+        var changed = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.CHECK).getFirst();
         assertThat(changed.state()).isEqualTo(State.FAILED);
         assertThat(changed.canUpdate()).isTrue();
         assertThat(changed.issues()).extracting(ToolIssue::code).containsExactly(Code.BLOCK_ADDED);
         assertThat(workbooks.read(f).blocks()).hasSize(1);
-        var updated = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.UPDATE, revision()).getFirst();
+        var updated = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.UPDATE).getFirst();
         assertThat(updated.state()).isEqualTo(State.DONE);
         assertThat(updated.alreadyUpToDate()).isFalse();
         assertThat(workbooks.read(f).blocks()).hasSize(2);
@@ -324,7 +319,7 @@ class TestingServiceTest {
         assertThat(check.sheets()).isEmpty();
         assertThat(exists.sheets()).isEmpty();
         assertThat(updated.sheets()).isEmpty();
-        var current = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.UPDATE, revision()).getFirst();
+        var current = testing.toolData(SCOPE, EPIC, List.of("TC_N.xlsx"), Operation.UPDATE).getFirst();
         assertThat(current.alreadyUpToDate()).isTrue();
     }
 
@@ -334,19 +329,17 @@ class TestingServiceTest {
         testing.setFolder(SCOPE, EPIC, dir.toString());
         testing.load(SCOPE, EPIC);
 
-        var plan = testing.clear(SCOPE, EPIC, List.of("TC_A.xlsx"), List.of("Cancel"), false, revision(), Map.of()).get(0);
+        var plan = testing.clear(SCOPE, EPIC, List.of("TC_A.xlsx"), List.of("Cancel"), false, Map.of()).get(0);
         assertThat(plan.rows()).isEqualTo(3);
         assertThat(workbooks.read(f).cases()).filteredOn(c -> c.result().equals("OK")).hasSize(3);
 
-        String before = revision();
-        assertThat(testing.clear(SCOPE, EPIC, List.of("TC_A.xlsx"), List.of(), true, before,
+        assertThat(testing.clear(SCOPE, EPIC, List.of("TC_A.xlsx"), List.of(), true,
                 Map.of(plan.file(), plan.token())).getFirst().error()).containsIgnoringCase("preview");
-        assertThat(testing.clear(SCOPE, EPIC, List.of("TC_A.xlsx"), List.of("Cancel"), true, before,
+        assertThat(testing.clear(SCOPE, EPIC, List.of("TC_A.xlsx"), List.of("Cancel"), true,
                 Map.of()).getFirst().error()).containsIgnoringCase("preview");
-        testing.clear(SCOPE, EPIC, List.of("TC_A.xlsx"), List.of("Cancel"), true, revision(), Map.of("TC_A.xlsx", plan.token()));
-        assertThat(revision()).isNotEqualTo(before);
+        testing.clear(SCOPE, EPIC, List.of("TC_A.xlsx"), List.of("Cancel"), true, Map.of("TC_A.xlsx", plan.token()));
         assertThat(workbooks.read(f).cases()).filteredOn(c -> c.result().equals("OK")).isEmpty();
-        assertThatThrownBy(() -> testing.clear(SCOPE, EPIC, List.of("TC_A.xlsx"), List.of("Nope"), false, revision(), Map.of())).isInstanceOf(Invalid.class);
+        assertThatThrownBy(() -> testing.clear(SCOPE, EPIC, List.of("TC_A.xlsx"), List.of("Nope"), false, Map.of())).isInstanceOf(Invalid.class);
     }
 
     @Test
@@ -359,10 +352,10 @@ class TestingServiceTest {
         testing.setFolder(SCOPE, EPIC, inside.toString());
         testing.load(SCOPE, EPIC);
 
-        assertThatThrownBy(() -> testing.toolData(SCOPE, EPIC, List.of("../outside.xlsx"), Operation.CREATE, revision())).isInstanceOf(Invalid.class);
-        assertThatThrownBy(() -> testing.toolData(SCOPE, EPIC, List.of(dir.resolve("outside.xlsx").toString()), Operation.CREATE, revision()))
+        assertThatThrownBy(() -> testing.toolData(SCOPE, EPIC, List.of("../outside.xlsx"), Operation.CREATE)).isInstanceOf(Invalid.class);
+        assertThatThrownBy(() -> testing.toolData(SCOPE, EPIC, List.of(dir.resolve("outside.xlsx").toString()), Operation.CREATE))
                 .isInstanceOf(Invalid.class);
-        assertThatThrownBy(() -> testing.clear(SCOPE, EPIC, List.of("TC_Z.xlsx"), List.of(), true, revision(), Map.of())).isInstanceOf(Invalid.class);
+        assertThatThrownBy(() -> testing.clear(SCOPE, EPIC, List.of("TC_Z.xlsx"), List.of(), true, Map.of())).isInstanceOf(Invalid.class);
         assertThatThrownBy(() -> testing.setFolder(SCOPE, EPIC, dir.resolve("nope").toString())).isInstanceOf(Invalid.class);
     }
 
@@ -377,7 +370,7 @@ class TestingServiceTest {
                 .containsExactly(org.assertj.core.groups.Tuple.tuple("broken.xlsx", "error"),
                         org.assertj.core.groups.Tuple.tuple("TC_A.xlsx", "new"));
         assertThat(rowOf("broken.xlsx").error()).contains("broken.xlsx");
-        testing.upload(SCOPE, EPIC, List.of(), PIM, revision());
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
         assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::name).containsExactly("TC_A.xlsx");
     }
 
@@ -554,7 +547,7 @@ class TestingServiceTest {
         file(name, inScope, done);
         testing.setFolder(SCOPE, EPIC, dir.toString());
         testing.load(SCOPE, EPIC);
-        testing.upload(SCOPE, EPIC, List.of(name), PIM, revision());
+        testing.upload(SCOPE, EPIC, List.of(name), PIM);
         return rowOf(name).id();
     }
 
@@ -572,7 +565,7 @@ class TestingServiceTest {
         assertThat(source.loadedAt()).isNull();
         assertThat(source.manageScope()).isFalse();
         assertThat(source.files().getFirst().cases()).isEqualTo(3);
-        assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, List.of(), PIM, revision())).isInstanceOf(Invalid.class);
+        assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, List.of(), PIM)).isInstanceOf(Invalid.class);
         var summary = testing.summary(SCOPE, EPIC);
         assertThat(summary.scopes()).singleElement().satisfies(group -> {
             assertThat(group.key()).isEqualTo("ALL");
@@ -598,7 +591,7 @@ class TestingServiceTest {
                 .toolData(List.of(row("Login", "iPhone", 3, 5, "A", "B", "C", "D", "E", "F", "G")))
                 .write(dir, "A.xlsx");
         testing.load(SCOPE, EPIC);
-        testing.upload(SCOPE, EPIC, List.of(), PIM, revision());
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
         assertThat(rowOf("A.xlsx").cases()).isEqualTo(2);
         assertThat(testing.summary(SCOPE, EPIC).rows().getFirst().total()).isEqualTo(2);
         testing.setManageScope(SCOPE, EPIC, true);
@@ -614,27 +607,27 @@ class TestingServiceTest {
         testing.setManageScope(SCOPE, EPIC, false);
         testing.setFolder(SCOPE, EPIC, dir.toString());
         testing.load(SCOPE, EPIC);
-        assertThat(testing.toolData(SCOPE, EPIC, names, Operation.CREATE, revision()).getFirst().state()).isEqualTo(State.DONE);
-        testing.upload(SCOPE, EPIC, names, PIM, revision());
+        assertThat(testing.toolData(SCOPE, EPIC, names, Operation.CREATE).getFirst().state()).isEqualTo(State.DONE);
+        testing.upload(SCOPE, EPIC, names, PIM);
         assertThat(rowOf(name).cases()).isEqualTo(2);
-        var preview = testing.clear(SCOPE, EPIC, names, List.of(), false, revision(), Map.of()).getFirst();
+        var preview = testing.clear(SCOPE, EPIC, names, List.of(), false, Map.of()).getFirst();
         assertThat(preview.rows()).isOne();
-        assertThat(testing.clear(SCOPE, EPIC, names, List.of(), true, revision(), Map.of(preview.file(), preview.token())).getFirst().error()).isNull();
+        assertThat(testing.clear(SCOPE, EPIC, names, List.of(), true, Map.of(preview.file(), preview.token())).getFirst().error()).isNull();
         assertThat(rowOf(name).changed()).isOne();
         testing.setManageScope(SCOPE, EPIC, true);
         testing.load(SCOPE, EPIC);
         assertThat(rowOf(name).hasToolData()).isTrue();
         assertThat(rowOf(name).error()).contains("Check");
-        assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, names, PIM, revision())).isInstanceOf(Invalid.class);
-        testing.upload(SCOPE, EPIC, List.of(), PIM, revision());
+        assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, names, PIM)).isInstanceOf(Invalid.class);
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
         assertThat(testing.cases(SCOPE, EPIC, List.of())).hasSize(2).allMatch(c -> c.scopeGroup().equals("Other"));
-        var check = testing.toolData(SCOPE, EPIC, names, Operation.CHECK, revision()).getFirst();
+        var check = testing.toolData(SCOPE, EPIC, names, Operation.CHECK).getFirst();
         assertThat(check.canUpdate()).isTrue();
         assertThat(check.issues()).extracting(ToolIssue::field).containsExactly("scope_col", "scope_col");
-        assertThat(testing.toolData(SCOPE, EPIC, names, Operation.UPDATE, revision()).getFirst().state()).isEqualTo(State.DONE);
+        assertThat(testing.toolData(SCOPE, EPIC, names, Operation.UPDATE).getFirst().state()).isEqualTo(State.DONE);
         assertThat(rowOf(name).error()).isNull();
         assertThat(rowOf(name).cases()).isEqualTo(2);
-        assertThat(testing.toolData(SCOPE, EPIC, names, Operation.CHECK, revision()).getFirst().state()).isEqualTo(State.DONE);
+        assertThat(testing.toolData(SCOPE, EPIC, names, Operation.CHECK).getFirst().state()).isEqualTo(State.DONE);
     }
 
     @Test
@@ -718,14 +711,14 @@ class TestingServiceTest {
             var loaded = testing.load(SCOPE, EPIC).files().getFirst();
             assertThat(loaded.error()).contains(sheet.equals("Gone") ? "Gone" : "Duplicate");
             assertThat(loaded.hasToolData()).isTrue();
-            assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, List.of(name), PIM, revision())).isInstanceOf(Invalid.class);
-            testing.upload(SCOPE, EPIC, List.of(), PIM, revision());
+            assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, List.of(name), PIM)).isInstanceOf(Invalid.class);
+            testing.upload(SCOPE, EPIC, List.of(), PIM);
             assertThat(repo.cases(EPIC, id)).isEqualTo(saved);
-            var check = testing.toolData(SCOPE, EPIC, List.of(name), Operation.CHECK, revision()).getFirst();
+            var check = testing.toolData(SCOPE, EPIC, List.of(name), Operation.CHECK).getFirst();
             assertThat(check.state()).isEqualTo(State.FAILED);
             if (sheet.equals("Gone")) {
                 assertThat(check.canUpdate()).isTrue();
-                testing.toolData(SCOPE, EPIC, List.of(name), Operation.UPDATE, revision());
+                testing.toolData(SCOPE, EPIC, List.of(name), Operation.UPDATE);
                 assertThat(rowOf(name).error()).isNull();
             }
         }
@@ -772,12 +765,12 @@ class TestingServiceTest {
         testing.setFolder(SCOPE, EPIC, dir.toString());
         testing.load(SCOPE, EPIC);
         var names = List.of("Edited.xlsx");
-        var preview = testing.clear(SCOPE, EPIC, names, List.of(), false, revision(), Map.of()).getFirst();
+        var preview = testing.clear(SCOPE, EPIC, names, List.of(), false, Map.of()).getFirst();
         assertThat(preview.rows()).isEqualTo(2);
         workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "FPT", "NG"), row(2, "FPT"), row(3, "JP", "OK"))))
                 .toolData(List.of(row("Login", "iPhone", 3, 5, "A", "B", "C", "D", "E", "F", "G"))).write(dir, "Edited.xlsx");
         byte[] changed = Files.readAllBytes(path);
-        assertThat(testing.clear(SCOPE, EPIC, names, List.of(), true, revision(), Map.of(preview.file(), preview.token())).getFirst().error()).containsIgnoringCase("preview");
+        assertThat(testing.clear(SCOPE, EPIC, names, List.of(), true, Map.of(preview.file(), preview.token())).getFirst().error()).containsIgnoringCase("preview");
         assertThat(Files.readAllBytes(path)).isEqualTo(changed);
     }
 
@@ -787,12 +780,12 @@ class TestingServiceTest {
         testing.setFolder(SCOPE, EPIC, dir.toString());
         testing.load(SCOPE, EPIC);
         var names = List.of("Edited.xlsx");
-        var preview = testing.clear(SCOPE, EPIC, names, List.of(), false, revision(), Map.of()).getFirst();
+        var preview = testing.clear(SCOPE, EPIC, names, List.of(), false, Map.of()).getFirst();
         assertThat(preview.rows()).isEqualTo(2);
         var json = testing.config().get("result_status").replace("Pending", "Waiting");
         testing.saveConfig("result_status", json, PIM);
         byte[] before = Files.readAllBytes(path);
-        assertThat(testing.clear(SCOPE, EPIC, names, List.of(), true, revision(), Map.of(preview.file(), preview.token())).getFirst().error()).containsIgnoringCase("preview");
+        assertThat(testing.clear(SCOPE, EPIC, names, List.of(), true, Map.of(preview.file(), preview.token())).getFirst().error()).containsIgnoringCase("preview");
         assertThat(Files.readAllBytes(path)).isEqualTo(before);
     }
 
@@ -801,19 +794,41 @@ class TestingServiceTest {
         Path a = file("A.xlsx", 3, 2);
         Path b = file("B.xlsx", 3, 2);
         testing.setFolder(SCOPE, EPIC, dir.toString());
-        String revision = testing.load(SCOPE, EPIC).revision();
-        var plans = testing.clear(SCOPE, EPIC, List.of(), List.of(), false, revision, Map.of());
+        testing.load(SCOPE, EPIC);
+        var plans = testing.clear(SCOPE, EPIC, List.of(), List.of(), false, Map.of());
         var first = plans.getFirst();
         var second = plans.getLast();
         byte[] original = Files.readAllBytes(b);
-        var refused = testing.clear(SCOPE, EPIC, List.of(second.file()), List.of(), true, revision, Map.of(second.file(), first.token()));
+        var refused = testing.clear(SCOPE, EPIC, List.of(second.file()), List.of(), true, Map.of(second.file(), first.token()));
         assertThat(refused.getFirst().error()).containsIgnoringCase("preview");
         assertThat(Files.readAllBytes(b)).isEqualTo(original);
-        var applied = testing.clear(SCOPE, EPIC, List.of(), List.of(), true, revision,
+        var applied = testing.clear(SCOPE, EPIC, List.of(), List.of(), true,
                 Map.of(first.file(), first.token(), second.file(), second.token()));
         assertThat(applied).hasSize(2).allMatch(r -> r.rows() == 3 && r.error() == null);
         for (Path file : List.of(a, b)) assertThat(workbooks.read(file).cases()).allMatch(tc -> tc.result().isEmpty());
-        assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, List.of(), PIM, revision))
-                .isInstanceOf(tracker.application.AppError.Conflict.class);
+        // Clear changes no revision: Upload right after it is not refused.
+        assertThat(testing.upload(SCOPE, EPIC, List.of(), PIM).files()).hasSize(2);
+    }
+
+    @Test
+    void dateLimitsAffectOnlyDailyAndBurndown() {
+        jiraPhases();
+        var rows = List.of(row(1, "FPT", "OK", null, "an"), row(2, "FPT", "NG", "2026-10-08", "an"),
+                row(3, "FPT", "NG", "2026-10-07", "an"), row(4, "FPT", "対象外", "2026-10-07", "an"),
+                row(5, "FPT", "保留", "2026-10-07", "an"));
+        workbook().sheet("Login", twoDeviceSheet(rows)).toolData(List.of(row("Login", "iPhone", 3, 7, "A", "B", "C", "D", "E", "F", "G")))
+                .write(dir, "Login.xlsx");
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        testing.load(SCOPE, EPIC);
+        long id = testing.upload(SCOPE, EPIC, List.of(), PIM).files().getFirst().id();
+        testing.setTask(SCOPE, EPIC, List.of(id), ITA);
+        testing.link(SCOPE, EPIC, id, "Login");
+        assertThat(testing.daily(SCOPE, EPIC).rows()).singleElement().satisfies(day -> assertThat(day.executed()).isOne());
+        var chart = testing.burndown(SCOPE, EPIC, id, null).chart();
+        assertThat(chart.days()).filteredOn(p -> p.date().equals("2026-10-07")).singleElement()
+                .satisfies(p -> assertThat(p.actualRemaining()).isEqualTo(3.0));
+        var counts = testing.functions(SCOPE, EPIC).getFirst().counts();
+        assertThat(counts.worked()).isEqualTo(4);
+        assertThat(counts.issues()).isEqualTo(Map.of("NG", 2, "Pending", 1));
     }
 }

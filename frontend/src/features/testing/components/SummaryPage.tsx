@@ -107,7 +107,7 @@ function Summary({ epic, file, phase, views, setView, clearFile, setPhase }: {
         </div>
       )}
       <SummaryCard v={v} file={file} phase={phase} epic={epic} controls={picker} />
-      <BurndownCard epic={epic} file={file} phase={phase} />
+      <BurndownCard epic={epic} file={file} phase={phase} files={v.files} />
       {(['in', 'out'] as const).map((side) => {
         const groups = v.scopes.filter((g) => g.excluded === (side === 'out'));
         const keys = new Set(groups.map((g) => g.key));

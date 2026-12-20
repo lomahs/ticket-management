@@ -22,19 +22,21 @@ public final class TestPlan {
 
     /**
      * @param planPerDay    the cases planned per day ({@link #casesPerDay}); empty when the Create step has no plan
-     * @param workedByDate  worked cases (R11) per Test Date
-     * @param workedUndated worked cases without a Test Date; they count before the first day
+     * @param workedByDate  worked cases (R11) per Test Date; a worked case without a Test Date is not in it
      */
     public record FunctionTests(String task, String function, long fileId, int total, Map<String, Double> planPerDay,
-                                Map<String, Integer> workedByDate, int workedUndated) {
+                                Map<String, Integer> workedByDate) {
     }
 
     /** @param actualRemaining null after today */
     public record Point(String date, boolean off, double planRemaining, @Nullable Double actualRemaining) {
     }
 
-    /** @param withoutPlan "task › function" of the functions left out because their Create step has no plan */
-    public record Burndown(int total, List<Point> days, List<String> withoutPlan) {
+    /**
+     * @param withoutPlan the linked files left out of Plan and Actual because their Create step has no plan: the burndown lists
+     *                    them as missing a Create plan link (2026-12-20)
+     */
+    public record Burndown(int total, List<Point> days, List<Long> withoutPlan) {
     }
 
     /** Cases to test per day: total cases ÷ Plan Estimation × that day's Create hours, unrounded so the days add up; nothing when the estimate is not above 0. */
@@ -53,20 +55,20 @@ public final class TestPlan {
     /**
      * Sums the functions with a plan. The axis runs from the day before the first planned or dated day to the later of the
      * last planned day and today, every calendar day. Plan remaining at the end of a day = total − cases planned up to it
-     * (never below 0); actual remaining = total − undated worked − worked dated up to it, work dated after today counting on
-     * today; none after today.
+     * (never below 0); actual remaining = total − worked dated up to it; none after today. A worked case without a Test Date
+     * or dated after today is still to test (2026-12-20: "Test date trống, tương lai --> coi như chưa test").
      */
     public static Burndown burndown(List<FunctionTests> fns, String today, Predicate<String> workingDay) {
         List<FunctionTests> planned = fns.stream().filter(f -> !f.planPerDay().isEmpty()).toList();
-        List<String> without = fns.stream().filter(f -> f.planPerDay().isEmpty()).map(f -> f.task() + " › " + f.function()).toList();
+        List<Long> without = fns.stream().filter(f -> f.planPerDay().isEmpty()).map(FunctionTests::fileId).toList();
         int total = planned.stream().mapToInt(FunctionTests::total).sum();
         TreeMap<String, Double> plan = new TreeMap<>();
         TreeMap<String, Integer> worked = new TreeMap<>();
-        int undated = 0;
         for (FunctionTests f : planned) {
             f.planPerDay().forEach((d, n) -> plan.merge(d, n, Double::sum));
-            f.workedByDate().forEach((d, n) -> worked.merge(d, n, Integer::sum));
-            undated += f.workedUndated();
+            f.workedByDate().forEach((d, n) -> {
+                if (d.compareTo(today) <= 0) worked.merge(d, n, Integer::sum);
+            });
         }
         TreeSet<String> dates = new TreeSet<>(plan.keySet());
         dates.addAll(worked.keySet());
@@ -78,15 +80,14 @@ public final class TestPlan {
         LocalDate end = LocalDate.parse(lastPlanned.compareTo(today) >= 0 ? lastPlanned : today);
         List<Point> points = new ArrayList<>();
         double plannedSoFar = 0;
-        int workedSoFar = undated;
+        int workedSoFar = 0;
         for (; !day.isAfter(end); day = day.plusDays(1)) {
             String d = day.toString();
             plannedSoFar += plan.getOrDefault(d, 0.0);
             workedSoFar += worked.getOrDefault(d, 0);
             Double actual = null;
             if (d.compareTo(today) <= 0) {
-                int later = d.equals(today) ? worked.tailMap(d, false).values().stream().mapToInt(Integer::intValue).sum() : 0;
-                actual = (double) (total - workedSoFar - later);
+                actual = (double) (total - workedSoFar);
             }
             points.add(new Point(d, !workingDay.test(d), Math.max(0, Numbers.round(total - plannedSoFar, 2)), actual));
         }

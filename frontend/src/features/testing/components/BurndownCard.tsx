@@ -2,16 +2,20 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useMeta } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
-import { IconButton } from '../../../shared/ds';
+import { Icon, IconButton } from '../../../shared/ds';
 import { BurndownChart } from '../../../shared/ui/BurndownChart';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { burndownQuery } from '../api';
+import { functionLabel } from '../model/tone';
 
 /** Summary's burndown: cases left to test per day, of the phase and file Summary shows. Plan from the Create hours of the Detail plan, actual from the uploaded results. */
-export function BurndownCard({ epic, file, phase }: { epic: string; file?: number; phase?: string }) {
+export function BurndownCard({ epic, file, phase, files }: { epic: string; file?: number; phase?: string; files: Schemas['FileInfo'][] }) {
   const today = useMeta().data?.today;
   const q = useQuery(burndownQuery(epic, file, phase));
   const [how, setHow] = useState(false);
+  const byId = new Map(files.map((f) => [f.id, f]));
+  // Linked files with no Create plan stay out of Plan and Actual (2026-12-20): they are listed so the link gets fixed.
+  const unplanned = (q.data?.chart.without_plan ?? []).map((id) => byId.get(id)).filter((f): f is Schemas['FileInfo'] => !!f);
   return (
     <section className="card" aria-label="Burndown chart" style={{ minWidth: 0 }}>
       <div className="tc-bar">
@@ -30,6 +34,16 @@ export function BurndownCard({ epic, file, phase }: { epic: string; file?: numbe
             Cases left to test from the day before the start. Plan: the cases of a function ÷ its Create Plan Estimation × the Create
             hours planned each day (Planning › Detail plan). Actual: the In Scope cases not yet worked, each counted on its test date.
           </p>
+        )}
+        {unplanned.length > 0 && (
+          <div className="tc-warn" role="status">
+            <Icon name="triangle-alert" size={14} />
+            <span>
+              Missing a Create plan link, so left out of Plan and Actual: {unplanned.map((f) => (f.task && f.function
+                ? `${f.name} (${functionLabel(f.task, f.function)})` : f.name)).join(', ')}. Plan the function's Create step on the Detail
+              plan or give its Create sub-task an estimate.
+            </span>
+          </div>
         )}
         {q.isPending || !today ? <Loading /> : q.isError ? <QueryError error={q.error} />
           : <BurndownChart b={chartOf(q.data.chart, today)} today={today} unit="cases" height={220} empty="No linked function has cases or a Create plan yet." />}

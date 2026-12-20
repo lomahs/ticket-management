@@ -2,9 +2,12 @@ import type { Schemas } from '../../../shared/api/types';
 
 type Case = Schemas['CaseRow'];
 
-/** The Detail filters besides the statuses (those are asked of the server). Unset: no filter. `scopes`: the groups shown. */
+/**
+ * The Detail filters besides the statuses (those are asked of the server). Unset: no filter. `scopes`: the groups shown;
+ * `reach`: In Scope cases, the others, or all.
+ */
 export interface CaseFilter {
-  scopes?: string[] | null; file?: number; sheet?: string | string[]; device?: string; family?: string; pic?: string; from?: string; to?: string; q?: string;
+  reach?: 'all' | 'in' | 'out'; scopes?: string[] | null; file?: number; sheet?: string | string[]; device?: string; family?: string; pic?: string; from?: string; to?: string; q?: string;
 }
 
 export function filterCases(cases: Case[], f: CaseFilter): Case[] {
@@ -12,6 +15,7 @@ export function filterCases(cases: Case[], f: CaseFilter): Case[] {
   const sheets = Array.isArray(f.sheet) ? new Set(f.sheet) : undefined;
   return cases.filter((c) =>
     (!f.scopes || f.scopes.includes(c.scope_group))
+    && (!f.reach || f.reach === 'all' || c.in_scope === (f.reach === 'in'))
     && (f.file == null || c.file_id === f.file)
     && (!f.sheet || (sheets ? sheets.has(c.sheet) : c.sheet === f.sheet))
     && (!f.device || c.device === f.device)

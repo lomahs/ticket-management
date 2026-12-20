@@ -49,11 +49,6 @@ class TestingRunsTest {
 
     @TempDir Path dir;
 
-    private String revision() {
-        var p = workspace.get(EPIC);
-        return p == null ? null : p.revision();
-    }
-
     @BeforeEach
     void defaultScope() {
         when(repo.manageScope(any())).thenReturn(true);
@@ -90,13 +85,13 @@ class TestingRunsTest {
             assertThatThrownBy(() -> service.startLoad(EPIC)).isInstanceOf(Conflict.class);
             assertThatThrownBy(() -> service.setManageScope(null, EPIC, false)).isInstanceOf(Conflict.class);
             assertThatThrownBy(() -> service.setFolder(null, EPIC, dir.toString())).isInstanceOf(Conflict.class);
-            assertThatThrownBy(() -> service.upload(null, EPIC, List.of(), null, revision())).isInstanceOf(Conflict.class);
-            assertThatThrownBy(() -> service.untrack(null, EPIC, "A.xlsx", null, revision())).isInstanceOf(Conflict.class);
-            assertThatThrownBy(() -> service.track(null, EPIC, "A.xlsx", revision())).isInstanceOf(Conflict.class);
-            assertThatThrownBy(() -> service.clear(null, EPIC, List.of(), List.of(), false, revision(), Map.of())).isInstanceOf(Conflict.class);
+            assertThatThrownBy(() -> service.upload(null, EPIC, List.of(), null)).isInstanceOf(Conflict.class);
+            assertThatThrownBy(() -> service.untrack(null, EPIC, "A.xlsx", null)).isInstanceOf(Conflict.class);
+            assertThatThrownBy(() -> service.track(null, EPIC, "A.xlsx")).isInstanceOf(Conflict.class);
+            assertThatThrownBy(() -> service.clear(null, EPIC, List.of(), List.of(), false, Map.of())).isInstanceOf(Conflict.class);
             assertThatThrownBy(() -> service.load(null, EPIC)).isInstanceOf(Conflict.class);
-            assertThatThrownBy(() -> service.toolData(null, EPIC, List.of(), Operation.CREATE, revision())).isInstanceOf(Conflict.class);
-            assertThatThrownBy(() -> service.startToolData(EPIC, List.of(), Operation.CHECK, revision())).isInstanceOf(Conflict.class);
+            assertThatThrownBy(() -> service.toolData(null, EPIC, List.of(), Operation.CREATE)).isInstanceOf(Conflict.class);
+            assertThatThrownBy(() -> service.startToolData(EPIC, List.of(), Operation.CHECK)).isInstanceOf(Conflict.class);
             assertThat(runs.current(EPIC).runId()).isEqualTo(started.runId());
         } finally {
             release.countDown();
@@ -236,10 +231,9 @@ class TestingRunsTest {
         var before = new Loaded(new Read(true, List.of(), List.of()), null);
         workspace.publish(EPIC, null, new Preview(dir.toString(), "before", Map.of(name, before)));
         var plan = new TestWorkbooks.ClearPlan(List.of(new TestWorkbooks.ClearBlock("Login", "Phone", 2)), "token");
-        String revision = revision();
-        when(books.applyClear(eq(file), any(), any(), eq(revision), eq("token"))).thenReturn(plan);
+        when(books.applyClear(eq(file), any(), any(), eq("token"))).thenReturn(plan);
         when(books.read(file, true)).thenThrow(new TestWorkbooks.Failed("unreadable"));
-        var result = service.clear(null, EPIC, List.of(name), List.of(), true, revision(), Map.of(name, "token")).getFirst();
+        var result = service.clear(null, EPIC, List.of(name), List.of(), true, Map.of(name, "token")).getFirst();
         assertThat(result.error()).isEqualTo("Results cleared but reread failed: unreadable");
         assertThat(result.rows()).isEqualTo(2);
         assertThat(workspace.get(EPIC).files().get(name).error()).isEqualTo("unreadable");
@@ -259,8 +253,7 @@ class TestingRunsTest {
                 .thenThrow(new TestWorkbooks.Failed("locked"));
         when(books.read(dir.resolve("ok.xlsx"), true)).thenReturn(read);
         when(books.read(dir.resolve("bad.xlsx"), true)).thenThrow(new TestWorkbooks.Failed("bad.xlsx"));
-        String initial = revision();
-        service.startToolData(EPIC, List.of("locked.xlsx", "ok.xlsx", "bad.xlsx", "ok.xlsx"), Operation.CREATE, revision());
+        service.startToolData(EPIC, List.of("locked.xlsx", "ok.xlsx", "bad.xlsx", "ok.xlsx"), Operation.CREATE);
         await().until(() -> !runs.current(EPIC).running());
         var run = runs.current(EPIC);
         assertThat(run.failed()).isEqualTo(2);
@@ -268,7 +261,6 @@ class TestingRunsTest {
         assertThat(run.files().getFirst().issues()).containsExactly(ToolIssue.failure(Code.FILE_ERROR, "locked"));
         assertThat(run.files().getLast().issues()).containsExactly(ToolIssue.failure(Code.REREAD_FAILED, "bad.xlsx"));
         verify(books, times(2)).read(any(), eq(true));
-        assertThat(revision()).isNotEqualTo(initial);
         assertThat(workspace.get(EPIC).files().get("ok.xlsx").read()).isEqualTo(read);
         assertThat(workspace.get(EPIC).files().get("bad.xlsx").error()).isEqualTo("bad.xlsx");
     }
@@ -287,7 +279,7 @@ class TestingRunsTest {
         when(books.toolData(eq(dir.resolve("b.xlsx")), any(), eq(Operation.CHECK), eq(true)))
                 .thenReturn(new TestWorkbooks.Detection(List.of(), List.of(), List.of(issue)));
         try {
-            service.startToolData(EPIC, List.of("a.xlsx", "b.xlsx"), Operation.CHECK, revision());
+            service.startToolData(EPIC, List.of("a.xlsx", "b.xlsx"), Operation.CHECK);
             await().until(() -> runs.current(EPIC).completed() == 1);
             var run = runs.current(EPIC);
             assertThat(run.running()).isTrue();

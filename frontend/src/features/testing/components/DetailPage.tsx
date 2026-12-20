@@ -3,7 +3,10 @@ import { getRouteApi } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, DateRangeField, TextField } from '../../../shared/ds';
+import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
+import { REACH } from '../model/file';
+import type { Reach } from '../search';
 import { casesQuery, testingMetadataQuery } from '../api';
 import { PhasePicker } from './TableBits';
 import type { SortBy } from '../model/sort';
@@ -90,9 +93,10 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
       void navigate({ replace: true, search: (s) => ({ ...s, device, family }) });
     }
   }, [tester, pic, device, family, search.device, search.family, navigate]);
+  const reach = search.reach ?? 'all';
   const shown = useMemo(() => sortCases(filterCases(all, {
-    scopes, file: search.file, sheet: search.sheet, device, family, pic: tester, from: range.from, to: range.to, q,
-  }), (sort ?? BY_FILE).key, (sort ?? BY_FILE).dir), [all, scopes, search.file, search.sheet, device, family, tester, range, q, sort]);
+    reach, scopes, file: search.file, sheet: search.sheet, device, family, pic: tester, from: range.from, to: range.to, q,
+  }), (sort ?? BY_FILE).key, (sort ?? BY_FILE).dir), [all, reach, scopes, search.file, search.sheet, device, family, tester, range, q, sort]);
   const sheets = search.sheet ? [search.sheet].flat() : [];
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const at = Math.min(page, pages - 1);
@@ -111,6 +115,7 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
           {v.scopes.map((g) => <FilterChip key={g.key} label={g.excluded ? `${g.label} (not counted)` : g.label} disabled={!v.manage_scope} pressed={scopes.includes(g.key)} onClick={() => set({ scope: toggle(scopes, g.key) })} />)}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Seg<Reach> outline label="Cases in scope" items={REACH} value={reach} onPick={(value) => set({ reach: value === 'all' ? undefined : value })} />
           <PhasePicker phases={whole.phases} value={search.phase} onChange={(p) => set({ phase: p, file: undefined, sheet: undefined })} />
           <select className="tc-select" aria-label="File" value={search.file ?? ''} style={{ width: 200 }}
             onChange={(e) => set({ sheet: undefined, file: e.target.value ? Number(e.target.value) : undefined })}>

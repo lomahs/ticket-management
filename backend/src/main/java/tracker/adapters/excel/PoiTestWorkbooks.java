@@ -180,10 +180,10 @@ public class PoiTestWorkbooks implements TestWorkbooks {
     private static final String CHANGED = "The workbook, configuration or kept statuses changed. Preview Clear results again.";
 
     /** Include the complete workbook, even cells outside the displayed counts. */
-    private static String clearToken(Path file, TestingConfig config, Set<String> keep, String revision) {
+    private static String clearToken(Path file, TestingConfig config, Set<String> keep) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            for (String part : List.of(revision, file.toString(), config.statuses().json(), config.labels().json(),
+            for (String part : List.of(file.toString(), config.statuses().json(), config.labels().json(),
                     config.devices().json(), config.scopes().json(), Boolean.toString(config.manageScope()))) {
                 digest.update(part.getBytes(StandardCharsets.UTF_8));
                 digest.update((byte) 0);
@@ -201,22 +201,22 @@ public class PoiTestWorkbooks implements TestWorkbooks {
         }
     }
 
-    private static void verifyClear(Path file, TestingConfig config, Set<String> keep, String revision, String token) {
-        if (!clearToken(file, config, keep, revision).equals(token)) throw new Failed(file.getFileName() + ": " + CHANGED);
+    private static void verifyClear(Path file, TestingConfig config, Set<String> keep, String token) {
+        if (!clearToken(file, config, keep).equals(token)) throw new Failed(file.getFileName() + ": " + CHANGED);
     }
 
     @Override
-    public ClearPlan planClear(Path file, TestingConfig config, Set<String> keep, String revision) {
-        String token = clearToken(file, config, keep, revision);
+    public ClearPlan planClear(Path file, TestingConfig config, Set<String> keep) {
+        String token = clearToken(file, config, keep);
         ClearPlan plan = withWorkbook(file, wb -> plan(wb, config, keep, token).plan());
-        verifyClear(file, config, keep, revision, token);
+        verifyClear(file, config, keep, token);
         return plan;
     }
 
     @Override
-    public ClearPlan applyClear(Path file, TestingConfig config, Set<String> keep, String revision, String token) {
+    public ClearPlan applyClear(Path file, TestingConfig config, Set<String> keep, String token) {
         requireClosed(file);
-        Runnable verify = () -> verifyClear(file, config, keep, revision, token);
+        Runnable verify = () -> verifyClear(file, config, keep, token);
         verify.run();
         return rewrite(file, wb -> {
             Planned planned = plan(wb, config, keep, token);
@@ -303,7 +303,9 @@ public class PoiTestWorkbooks implements TestWorkbooks {
                         && ExcelCells.text(row, ExcelCells.column(b.testDateCol())).isEmpty()
                         && ExcelCells.text(row, ExcelCells.column(b.ticketIdCol())).isEmpty()
                         && ExcelCells.text(row, ExcelCells.column(b.noteCol())).isEmpty();
-                if (blank || keep.contains(statuses.classify(result, pic))) continue;
+                String key = statuses.classify(result, pic);
+                // Every Cancel row, OOS included, is left as it is (2026-12-20: "Giữ nguyên cả dòng").
+                if (blank || statuses.cancel(key) || keep.contains(key)) continue;
                 rows.add(new Clearing(b, r));
                 counts.merge(List.of(b.sheet(), b.device()), 1, Integer::sum);
             }

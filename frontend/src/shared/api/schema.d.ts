@@ -2636,7 +2636,7 @@ export interface components {
             days: components["schemas"]["Point"][];
             /** Format: int32 */
             total: number;
-            without_plan: string[];
+            without_plan: number[];
         };
         BurndownChart: {
             /** Format: double */
@@ -2736,6 +2736,8 @@ export interface components {
             family: string;
             /** Format: int64 */
             file_id: number;
+            in_scope: boolean;
+            missing_data: boolean;
             note: string;
             pic: string;
             result: string;
@@ -2814,7 +2816,6 @@ export interface components {
             apply?: boolean;
             files?: string[] | null;
             keep?: string[] | null;
-            revision?: string;
             tokens?: {
                 [key: string]: string;
             } | null;
@@ -3299,8 +3300,9 @@ export interface components {
             fields: components["schemas"]["AppField"][];
         };
         FileCounts: {
-            /** Format: int32 */
-            issues: number;
+            issues: {
+                [key: string]: number;
+            };
             /** Format: int32 */
             total: number;
             /** Format: int32 */
@@ -3366,7 +3368,6 @@ export interface components {
         };
         FilesIn: {
             files?: string[] | null;
-            revision?: string;
         };
         FunctionCreateIn: {
             ba: string;
@@ -4231,7 +4232,6 @@ export interface components {
             manage_scope: boolean;
             path: string | null;
             phases: string[];
-            revision: string | null;
         };
         StartIn: {
             key: string;
@@ -4564,7 +4564,6 @@ export interface components {
             files: string[];
             /** @enum {string} */
             operation: "create" | "check" | "update";
-            revision?: string;
         };
         ToolIssue: {
             cells: components["schemas"]["SheetCell"][] | null;
@@ -4587,7 +4586,6 @@ export interface components {
         };
         TrackingIn: {
             name: string;
-            revision?: string | null;
         };
         TypeIn: {
             /** @enum {string} */

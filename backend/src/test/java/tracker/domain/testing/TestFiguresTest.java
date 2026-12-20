@@ -63,18 +63,47 @@ class TestFiguresTest {
         List<DailyRow> rows = TestFigures.daily(Map.of(1L, List.of(
                 tc(3, "FPT", "OK", "2026-10-05", "an"), tc(4, "FPT", "OK", "2026-10-05", "an"),
                 tc(5, "FPT", "対象外", "2026-10-05", "an"), tc(6, "JP", "OK", "2026-10-05", "an"),
-                tc(7, "FPT", "OK", null, "an"), tc(8, "FPT", "NG", "2026-10-06", "bo"))), config);
+                tc(9, "FPT", "OK", "2026-10-08", "an"), tc(7, "FPT", "OK", null, "an"), tc(8, "FPT", "NG", "2026-10-06", "bo"))), config, "2026-10-07");
         assertThat(rows).containsExactly(
                 new DailyRow(1, "iPhone Max", "2026-10-05", "an", Map.of("OK", 2, "Cancel", 1), 2),
                 new DailyRow(1, "iPhone Max", "2026-10-06", "bo", Map.of("NG", 1), 1));
+    }
+
+    static TestCase why(TestCase tc, String ticket, String note) {
+        return new TestCase(tc.sheet(), tc.device(), tc.row(), tc.caseNo(), tc.scope(), tc.result(), tc.testDate(), tc.pic(), ticket, note);
+    }
+
+    boolean missing(TestCase tc) {
+        return TestFigures.missingData(tc, config.statuses().classify(tc.result(), tc.pic()), config.statuses(), "2026-10-07");
+    }
+
+    @Test
+    void missingDataFollowsTheStatusRules() {
+        // OK needs a Test date (not after today) and a PIC.
+        assertThat(missing(tc(1, "FPT", "OK", "2026-10-07", "an"))).isFalse();
+        assertThat(missing(tc(2, "FPT", "OK", null, "an"))).isTrue();
+        assertThat(missing(tc(3, "FPT", "OK", "2026-10-08", "an"))).isTrue();
+        assertThat(missing(tc(4, "FPT", "OK", "2026-10-07", ""))).isTrue();
+        // NG, NG-OK, Pending and Cancel with a PIC also need a Ticket ID or a Note: one is enough.
+        assertThat(missing(tc(5, "FPT", "NG", "2026-10-07", "an"))).isTrue();
+        assertThat(missing(why(tc(6, "FPT", "NG", "2026-10-07", "an"), "T-1", ""))).isFalse();
+        assertThat(missing(why(tc(7, "FPT", "保留", "2026-10-07", "an"), "", "why"))).isFalse();
+        assertThat(missing(why(tc(8, "FPT", "対象外", null, "an"), "T-1", ""))).isTrue();
+        // Cancel without a PIC is OOS: it needs a Ticket ID or a Note only.
+        assertThat(missing(tc(9, "FPT", "対象外", null, ""))).isTrue();
+        assertThat(missing(why(tc(10, "FPT", "対象外", null, ""), "", "out of scope"))).isFalse();
+        // No result: nothing to fill yet.
+        assertThat(missing(tc(11, "FPT", "", null, ""))).isFalse();
     }
 
     @Test
     void functionCountsAreInScopeOnly() {
         FileCounts c = TestFigures.functionCounts(List.of(tc(3, "FPT", "OK", null, "an"), tc(4, "FPT", "NG", null, "an"),
                 tc(5, "FPT", "", null, ""), tc(6, "FPT", "保留", null, "an"), tc(7, "JP", "OK", null, "an"),
-                tc(8, "FPT", "対象外", null, "")), config);
-        assertThat(c).isEqualTo(new FileCounts(4, 2, 2));
+                tc(8, "FPT", "対象外", null, ""), tc(9, "FPT", "対象外", null, "an")), config);
+        // A Cancel is worked but not an issue on the chip; the issues are by status, in config order.
+        assertThat(c).isEqualTo(new FileCounts(5, 3, Map.of("NG", 1, "Pending", 1)));
+        assertThat(c.issues().keySet()).containsExactly("NG", "Pending");
     }
 
     @Test
@@ -99,7 +128,7 @@ class TestFiguresTest {
         ((ObjectNode) json.at("/statuses/0")).put("excluded", true);
         var custom = TestingConfig.of(Map.of(TestingConfig.RESULT_STATUS, json.toString()));
         var day = TestFigures.daily(Map.of(1L, List.of(tc(3, "FPT", "OK", "2026-10-05", "an"),
-                tc(4, "FPT", "NG", "2026-10-05", "an"))), custom).getFirst();
+                tc(4, "FPT", "NG", "2026-10-05", "an"))), custom, "2026-10-07").getFirst();
         assertThat(day.counts()).containsEntry("OK", 1);
         assertThat(day.executed()).isOne();
     }

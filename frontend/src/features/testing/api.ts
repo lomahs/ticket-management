@@ -114,14 +114,14 @@ export const useClear = (epic: string) =>
   useMutation({ mutationFn: (b: Schemas['ClearIn']) => unwrap(http.POST('/api/v1/testing/{epic}/clear', { ...path(epic), body: b })) });
 
 /** Sends the loaded results to the server; no names: every loaded file with TOOL_DATA. */
-export const useUpload = (epic: string, revision: string | null) =>
-  useTestingWrite(epic, (files: string[]) => unwrap(http.POST('/api/v1/testing/{epic}/upload', { ...path(epic), body: { files, revision: revision ?? undefined } })));
+export const useUpload = (epic: string) =>
+  useTestingWrite(epic, (files: string[]) => unwrap(http.POST('/api/v1/testing/{epic}/upload', { ...path(epic), body: { files } })));
 
-export const useUntrackFile = (epic: string, revision: string | null) =>
-  useTestingWrite(epic, (name: string) => unwrap(http.POST('/api/v1/testing/{epic}/untrack', { ...path(epic), body: { name, revision } })));
+export const useUntrackFile = (epic: string) =>
+  useTestingWrite(epic, (name: string) => unwrap(http.POST('/api/v1/testing/{epic}/untrack', { ...path(epic), body: { name } })));
 
-export const useTrackFile = (epic: string, revision: string | null) =>
-  useTestingWrite(epic, (name: string) => unwrap(http.POST('/api/v1/testing/{epic}/track', { ...path(epic), body: { name, revision } })));
+export const useTrackFile = (epic: string) =>
+  useTestingWrite(epic, (name: string) => unwrap(http.POST('/api/v1/testing/{epic}/track', { ...path(epic), body: { name } })));
 
 export const useRemoveFile = (epic: string) =>
   useTestingWrite(epic, (id: number) => unwrap(http.DELETE('/api/v1/testing/{epic}/files/{id}', { params: { path: { epic, id } } })));

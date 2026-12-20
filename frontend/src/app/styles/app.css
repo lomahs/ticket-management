@@ -910,6 +910,9 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 }
 .tc-select:disabled { color: var(--text-disabled); background: var(--color-primary-a04); cursor: not-allowed; }
 .tc-error { display: flex; align-items: center; gap: 6px; color: var(--hl-red-fg); font-size: 12px; font-weight: 600; }
+/* A warning that is not a failure (a linked file without a Create plan); the icon starts the first line. */
+.tc-warn { display: flex; align-items: flex-start; gap: 6px; color: var(--hl-amber-fg); font-size: 12px; font-weight: 600; }
+.tc-warn > svg { flex: none; margin-top: 2px; }
 .tc-fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .tc-input {
   width: 100%; min-width: 90px; box-sizing: border-box; height: 30px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: 8px;

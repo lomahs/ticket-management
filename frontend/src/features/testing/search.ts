@@ -5,6 +5,9 @@ const words = z.array(z.string()).optional().catch(undefined);
 /** One test phase (spec 2026-12-13, rule 9): only the files linked to its Execute Task; unset, every phase. */
 const phase = z.string().min(1).optional().catch(undefined);
 
+/** In scope, Out scope or All cases (2026-12-20). Unset: All. Missing reason counts In Scope cases whatever the choice. */
+export const reach = z.enum(['all', 'in', 'out']).optional().catch(undefined);
+export type Reach = 'in' | 'all' | 'out';
 const rowMode = z.enum(['split', 'family', 'combined']).optional().catch(undefined);
 const perPage = z.enum(['5', '10', 'all']).optional().catch(undefined);
 const fileState = z.enum(['done', 'wip', 'nys']).optional().catch(undefined);
@@ -30,13 +33,16 @@ export const testDailySearch = z.object({
 export const testDetailSearch = z.object({
   sheet: z.union([z.string().min(1), z.array(z.string()).min(1)]).optional().catch(undefined),
   phase, status: words, scope: words, file: fileId, device: z.string().optional().catch(undefined), family: z.string().optional().catch(undefined),
+  reach,
 });
 const choice = z.string().min(1).optional().catch(undefined);
 /** Scope applies to the whole file. Sheet and grouping belong to Case count alone. */
 export const testFileSearch = z.object({
   phase, file: fileId, scope: choice, status: choice, sheet: choice,
   by: z.enum(['scope', 'device']).optional().catch(undefined),
-  missing: z.boolean().optional().catch(undefined),
+  /** Open work shows only the cases missing a reason or missing data (2026-12-20). */
+  missing: z.enum(['reason', 'data']).optional().catch(undefined),
+  reach,
 });
 
 /** Config: which of the four settings is open. */

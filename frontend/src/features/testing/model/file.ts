@@ -1,4 +1,5 @@
 import type { Schemas } from '../../../shared/api/types';
+import type { Reach } from '../search';
 
 type Row = Schemas['FileSheetRow'];
 type Figures = Pick<Row, 'total' | 'counts'>;
@@ -40,6 +41,13 @@ export function caseCounts(rows: Row[], by: Breakdown, sheet?: string) {
   return [...groups.values()];
 }
 
+/** Missing reason (2026-12-20): an In Scope case whose status needs a reason, with neither a Ticket ID nor a Note. */
 export function lacksReason(c: Schemas['CaseRow'], needsReason: string[]) {
-  return needsReason.includes(c.status) && !c.ticket_id.trim() && !c.note.trim();
+  return c.in_scope && needsReason.includes(c.status) && !c.ticket_id.trim() && !c.note.trim();
 }
+
+/** In scope, Out scope or All. */
+export const inReach = (c: Schemas['CaseRow'], reach: Reach) => reach === 'all' || c.in_scope === (reach === 'in');
+
+/** The choices of the In scope / Out scope switch. */
+export const REACH: [Reach, string][] = [['all', 'All'], ['in', 'In scope'], ['out', 'Out scope']];

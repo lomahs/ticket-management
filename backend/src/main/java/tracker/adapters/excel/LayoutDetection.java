@@ -25,7 +25,8 @@ import tracker.domain.testing.ToolIssue.Code;
  * {@link SheetLabels#deviceRowWindow()} when a Device families word is on it, otherwise the nearest such row above. A block
  * with nothing on the device row has no device to test; a text no family word matches, or two names, is an error. Data runs
  * from the first numbered row below the lowest of the test number, Scope and result rows to the last non-blank row. A sheet
- * has one header: the first row that qualifies; a test number label farther down is data.
+ * has one header, the row with the result columns (2026-12-20: "Header là dòng chứa Result Columns"): a test number row
+ * with no result row near it is passed over; once found, a test number label farther down is data.
  */
 final class LayoutDetection {
     private LayoutDetection() {
@@ -80,6 +81,10 @@ final class LayoutDetection {
         boolean candidate = false;
         SheetReport report = null;
         Check partialNo = null;
+        // A managed No. and Scope row with no result columns near it: reported only when no row below has them.
+        ToolIssue noResults = null;
+        SheetReport noResultsReport = null;
+        boolean header = false;
         int scan = Math.min(rows.size(), labels.maxHeaderScanRows());
         for (int h = 0; h < scan; h++) {
             List<String> row = rows.get(h);
@@ -106,11 +111,14 @@ final class LayoutDetection {
             candidate = true;
             Check scopeCheck = scope == null ? null
                     : Check.ok(scope[1] + 1, ExcelCells.letter(scope[0]) + (scope[1] + 1), rows.get(scope[1]).get(scope[0]));
-            if (resultRow < 0) { // managed: the Scope label is there, the result columns are not
-                issues.add(ToolIssue.columns(sheet, null, h + 1, labels.resultColumns()));
-                report = new SheetReport(sheet, true, testNo, scopeCheck, missingResults(labels), null, List.of(), null);
-                break;
+            if (resultRow < 0) { // managed: the Scope label is there, the result columns are not; the header may be farther down
+                if (noResults == null) {
+                    noResults = ToolIssue.columns(sheet, null, h + 1, labels.resultColumns());
+                    noResultsReport = new SheetReport(sheet, true, testNo, scopeCheck, missingResults(labels), null, List.of(), null);
+                }
+                continue;
             }
+            header = true;
             List<Block> blocks = blocks(rows.get(resultRow), first, labels);
             int lowest = Math.max(h, Math.max(resultRow, scope == null ? h : scope[1]));
             int start = firstDataRow(rows, lowest, noCol, labels);
@@ -178,6 +186,10 @@ final class LayoutDetection {
             }
             report = new SheetReport(sheet, true, testNo, scopeCheck, result, deviceRowCheck, reports, null);
             break; // a sheet has one header
+        }
+        if (!header && noResults != null) {
+            issues.add(noResults);
+            report = noResultsReport;
         }
         return new Layout(candidate, out, issues, report, candidate ? null : partialNo);
     }

@@ -95,7 +95,7 @@ class PoiTestWorkbooksTest {
         assertThat(check.issues()).isEmpty();
         assertThat(check.differences()).isEmpty();
         // The group title sits in a result column, but has no case number.
-        assertThat(workbooks.planClear(file, TestingConfig.of(java.util.Map.of(), false), Set.of(), "revision").rows()).isOne();
+        assertThat(workbooks.planClear(file, TestingConfig.of(java.util.Map.of(), false), Set.of()).rows()).isOne();
     }
 
     @Test
@@ -120,9 +120,9 @@ class PoiTestWorkbooksTest {
             }
             assertThat(Files.readAllBytes(file)).isEqualTo(before);
             var unmanaged = TestingConfig.of(java.util.Map.of(), false);
-            var preview = workbooks.planClear(file, unmanaged, Set.of(), "revision");
+            var preview = workbooks.planClear(file, unmanaged, Set.of());
             assertThat(preview.rows()).isOne();
-            workbooks.applyClear(file, unmanaged, Set.of(), "revision", preview.token());
+            workbooks.applyClear(file, unmanaged, Set.of(), preview.token());
             assertThat(workbooks.read(file, false).cases().getFirst().result()).isEmpty();
         }
     }
@@ -232,10 +232,12 @@ class PoiTestWorkbooksTest {
     }
 
     @Test
-    void theResultRowIsTheNearestRowWithTwoResultLabels() {
+    void theResultHeaderWinsOverAnEarlierNumberAndScopeRow() {
         List<List<Object>> rows = List.of(
                 row(null, null, null, "iPhone"),
                 row("No.", "担当者", "備考 for the whole test"),
+                row(), row(),
+                row("No.", "担当者", "iPhone notes", "iPhone"),
                 row(null, null, null, "結果", "確認日", "確認者", "チケット", "備考"),
                 row(1, "FPT", "x", "OK"));
         Path file = workbook().sheet("Login", rows).write(dir, "TC_R.xlsx");
@@ -243,7 +245,7 @@ class PoiTestWorkbooksTest {
         TestWorkbooks.Detection created = workbooks.toolData(file, config.labels(), Operation.CREATE);
 
         assertThat(created.issues()).isEmpty();
-        assertThat(created.blocks()).containsExactly(new SheetConfig("Login", "iPhone", 4, 4, "A", "B", "D", "E", "F", "G", "H"));
+        assertThat(created.blocks()).containsExactly(new SheetConfig("Login", "iPhone", 7, 7, "A", "B", "D", "E", "F", "G", "H"));
     }
 
     @Test
@@ -593,23 +595,20 @@ class PoiTestWorkbooksTest {
                         row(1, "FPT", "OK", "2026-10-05", "an", "T-1", "n1"),
                         row(2, "FPT", "NG", "2026-10-05", "an", null, null),
                         row(3, "FPT", "対象外", null, "an", null, "why"),
-                        row(4, "FPT", "対象外"))))
+                        row(4, "FPT", "対象外", "2026-10-06", null, "T-9", "keep"))))
                 .toolData(List.of(row("Login", "iPhone", 3, 6, "A", "B", "C", "D", "E", "F", "G")))
                 .write(dir, "TC_D.xlsx");
-        // As the old app: a Cancel without a PIC is OOS, cleared unless OOS is kept too.
-        assertThat(workbooks.planClear(file, config, Set.of("Cancel"), "revision").blocks())
-                .containsExactly(new TestWorkbooks.ClearBlock("Login", "iPhone", 3));
-        TestWorkbooks.ClearPlan plan = workbooks.planClear(file, config, Set.of("Cancel", "OOS"), "revision");
+        TestWorkbooks.ClearPlan plan = workbooks.planClear(file, config, Set.of());
         assertThat(plan.blocks()).containsExactly(new TestWorkbooks.ClearBlock("Login", "iPhone", 2));
 
-        workbooks.applyClear(file, config, Set.of("Cancel", "OOS"), "revision", plan.token());
+        workbooks.applyClear(file, config, Set.of(), plan.token());
 
         List<TestCase> cases = workbooks.read(file).cases();
         assertThat(cases.get(0)).isEqualTo(new TestCase("Login", "iPhone", 3, "1", "FPT", "", null, "", "", ""));
         assertThat(cases.get(1).result()).isEmpty();
         assertThat(cases.get(2)).isEqualTo(new TestCase("Login", "iPhone", 5, "3", "FPT", "対象外", null, "an", "", "why"));
-        assertThat(cases.get(3).result()).isEqualTo("対象外");
-        assertThat(workbooks.planClear(file, config, Set.of("Cancel", "OOS"), "revision").blocks()).isEmpty();
+        assertThat(cases.get(3)).isEqualTo(new TestCase("Login", "iPhone", 6, "4", "FPT", "対象外", "2026-10-06", "", "T-9", "keep"));
+        assertThat(workbooks.planClear(file, config, Set.of("Cancel", "OOS")).blocks()).isEmpty();
     }
 
     @Test
@@ -636,7 +635,7 @@ class PoiTestWorkbooksTest {
                 .toolData(List.of(IPHONE_BLOCK)).write(dir, "locked.xlsx");
         Files.writeString(file.resolveSibling("~$" + file.getFileName()), "lock");
         byte[] before = Files.readAllBytes(file);
-        assertThatThrownBy(() -> workbooks.applyClear(file, config, Set.of(), "revision", workbooks.planClear(file, config, Set.of(), "revision").token()))
+        assertThatThrownBy(() -> workbooks.applyClear(file, config, Set.of(), workbooks.planClear(file, config, Set.of()).token()))
                 .isInstanceOf(TestWorkbooks.Failed.class)
                 .hasMessageContaining("open in Excel");
         assertThatThrownBy(() -> workbooks.toolData(file, config.labels(), Operation.UPDATE))
@@ -856,8 +855,8 @@ class PoiTestWorkbooksTest {
         Path path = workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "FPT", "OK"),
                 row(null, null, null, null, null, null, "Section 2"), row(2, "FPT", "NG"))))
                 .toolData(List.of(IPHONE_BLOCK)).write(dir, "groups.xlsx");
-        assertThat(workbooks.planClear(path, config, Set.of(), "revision").rows()).isEqualTo(2);
-        workbooks.applyClear(path, config, Set.of(), "revision", workbooks.planClear(path, config, Set.of(), "revision").token());
+        assertThat(workbooks.planClear(path, config, Set.of()).rows()).isEqualTo(2);
+        workbooks.applyClear(path, config, Set.of(), workbooks.planClear(path, config, Set.of()).token());
         try (var wb = org.apache.poi.ss.usermodel.WorkbookFactory.create(path.toFile(), null, true)) {
             assertThat(ExcelCells.text(wb.getSheet("Login").getRow(3), 6)).isEqualTo("Section 2");
         }
@@ -870,7 +869,7 @@ class PoiTestWorkbooksTest {
         rows.getFirst().add(2, null);
         Path path = workbook().sheet("Login", rows).toolData(List.of(IPHONE_BLOCK)).write(dir, "shift.xlsx");
         byte[] original = Files.readAllBytes(path);
-        assertThatThrownBy(() -> workbooks.planClear(path, config, Set.of(), "revision"))
+        assertThatThrownBy(() -> workbooks.planClear(path, config, Set.of()))
                 .isInstanceOf(TestWorkbooks.Failed.class).hasMessageContaining("Login").hasMessageContaining("Check TOOL_DATA");
         assertThat(Files.readAllBytes(path)).isEqualTo(original);
     }
@@ -904,16 +903,16 @@ class PoiTestWorkbooksTest {
         Path file = book.write(dir, "draft.xlsx");
         assertThat(workbooks.toolData(file, config.labels(), Operation.CHECK).issues()).extracting(ToolIssue::code)
                 .contains(Code.DEVICE_INVALID);
-        var plan = workbooks.planClear(file, config, Set.of(), "revision");
+        var plan = workbooks.planClear(file, config, Set.of());
         assertThat(plan.rows()).isEqualTo(2);
-        workbooks.applyClear(file, config, Set.of(), "revision", plan.token());
+        workbooks.applyClear(file, config, Set.of(), plan.token());
         assertThat(workbooks.read(file).cases()).allMatch(tc -> tc.result().isEmpty());
         try (var wb = org.apache.poi.ss.usermodel.WorkbookFactory.create(file.toFile(), null, true)) {
             assertThat(ExcelCells.text(wb.getSheet("S3").getRow(2), 2)).isEqualTo("draft");
         }
         first.get(1).set(2, "Description");
         book.write(dir, "draft.xlsx");
-        assertThatThrownBy(() -> workbooks.planClear(file, config, Set.of(), "revision"))
+        assertThatThrownBy(() -> workbooks.planClear(file, config, Set.of()))
                 .hasMessageContaining("S1").hasMessageContaining("Check TOOL_DATA");
     }
 }

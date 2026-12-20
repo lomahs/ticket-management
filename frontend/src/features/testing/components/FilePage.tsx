@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, Icon, Select } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
+import type { Reach } from '../search';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { fileQuery } from '../api';
 import { sortCases, type CaseKey } from '../model/detail';
-import { bySheet, caseCounts, lacksReason, sumRows, type Breakdown, type SheetFigures } from '../model/file';
+import { bySheet, caseCounts, inReach, lacksReason, REACH, sumRows, type Breakdown, type SheetFigures } from '../model/file';
 import { sortBy, type SortBy } from '../model/sort';
 import { counted } from '../model/summary';
 import { CaseTable } from './CaseTable';
@@ -77,7 +78,7 @@ function Workbook({ epic, view }: { epic: string; view: View }) {
   };
   const sums = sumRows(sheets);
   const groups = new Map(scopes.map((g) => [g.key, g.excluded ? `${g.label} (outside Summary total)` : g.label]));
-  const clear = () => set({ scope: undefined, status: undefined, sheet: undefined, missing: undefined });
+  const clear = () => set({ scope: undefined, status: undefined, sheet: undefined, missing: undefined, reach: undefined });
   return (
     <>
       <div className="tc-file-heading">
@@ -110,7 +111,7 @@ function Workbook({ epic, view }: { epic: string; view: View }) {
         <Counts rows={rows} by={by} sheet={sheet} names={names} groups={groups} drill={drill} set={set} />
         <Sheets sheets={sheets} statuses={statuses} status={statusKey} drill={drill} />
         <OpenWork view={view} scope={scope} status={status}
-          missing={!!search.missing} set={set} />
+          missing={search.missing} reach={search.reach ?? 'all'} set={set} />
       </>}
     </>
   );
@@ -227,28 +228,40 @@ function Sheets({ sheets, statuses, status, drill }: {
   );
 }
 
-function OpenWork({ view, scope, status, missing, set }: {
-  view: View; scope?: string; status?: Schemas['Status']; missing: boolean; set: SetFilters;
+/**
+ * The open work of the file: the statuses to review (or the status picked). Missing reason narrows it to the In Scope cases owing
+ * a reason; Missing data shows every case of any status (or of the status picked) missing a Test date, PIC, Ticket ID or Note.
+ */
+function OpenWork({ view, scope, status, missing, reach, set }: {
+  view: View; scope?: string; status?: Schemas['Status']; missing?: 'reason' | 'data'; reach: Reach; set: SetFilters;
 }) {
   const [sort, setSort] = useState<SortBy<CaseKey> | null>(null);
   const selected = useMemo(() => status ? [status] : view.statuses.filter((s) => s.review), [status, view.statuses]);
   const owes = (c: Schemas['CaseRow']) => lacksReason(c, view.needs_reason);
-  const { cases, owing } = useMemo(() => {
+  const { cases, owing, lacking } = useMemo(() => {
     const keys = new Set(selected.map((s) => s.key));
-    const cases = view.cases.filter((c) => (!scope || c.scope_group === scope) && keys.has(c.status));
-    return { cases, owing: cases.filter((c) => lacksReason(c, view.needs_reason)) };
-  }, [selected, scope, view.cases, view.needs_reason]);
-  const rows = missing ? owing : cases;
+    const near = view.cases.filter((c) => (!scope || c.scope_group === scope) && inReach(c, reach));
+    const cases = near.filter((c) => keys.has(c.status));
+    return {
+      cases,
+      owing: cases.filter((c) => lacksReason(c, view.needs_reason)),
+      lacking: near.filter((c) => c.missing_data && (!status || c.status === status.key)),
+    };
+  }, [selected, scope, reach, status, view.cases, view.needs_reason]);
+  const rows = missing === 'reason' ? owing : missing === 'data' ? lacking : cases;
   const sorted = useMemo(() => sort ? sortCases(rows, sort.key, sort.dir) : rows, [rows, sort]);
-  const { list, pager, reset } = usePages(sorted, 50, JSON.stringify([scope, status?.key, missing]));
+  const { list, pager, reset } = usePages(sorted, 50, JSON.stringify([scope, status?.key, missing, reach]));
   return (
     <section className="card" aria-label="Open work">
       <div className="tc-bar">
         <span className="title">{status?.label ?? 'Open work'}</span>
         {!status && <span className="muted">{selected.map((s) => s.label).join(', ')}</span>}
         <span className="spacer" />
-        <FilterChip label={`Missing reason · ${owing.length}`} tone="danger" pressed={missing} disabled={!missing && !owing.length}
-          onClick={() => set({ missing: !missing || undefined })} />
+        <Seg<Reach> outline label="Cases in scope" items={REACH} value={reach} onPick={(value) => set({ reach: value === 'all' ? undefined : value })} />
+        <FilterChip label={`Missing reason · ${owing.length}`} tone="danger" pressed={missing === 'reason'} disabled={missing !== 'reason' && !owing.length}
+          onClick={() => set({ missing: missing === 'reason' ? undefined : 'reason' })} />
+        <FilterChip label={`Missing data · ${lacking.length}`} tone="warn" pressed={missing === 'data'} disabled={missing !== 'data' && !lacking.length}
+          onClick={() => set({ missing: missing === 'data' ? undefined : 'data' })} />
       </div>
       <CaseTable rows={list} statuses={view.statuses} manageScope={view.manage_scope} missing={owes}
         sort={sort} onSort={(next) => { setSort(next); reset(); }}

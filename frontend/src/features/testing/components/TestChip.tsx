@@ -6,7 +6,7 @@ import { functionsQuery } from '../api';
 
 /**
  * A function's test progress on the Function matrix, when a test case file is linked to it: worked of In Scope cases and the
- * issues; it opens the file's Summary. The Detail plan names the Task by its summary or its name, so both are matched.
+ * open issues by status (NG, Pending; a Cancel is not one); it opens the file's Summary. The Detail plan names the Task by its summary or its name, so both are matched.
  */
 export function TestChip({ task, fn }: { task: { key: string; name?: string | null; summary: string }; fn: string }) {
   const epic = useParams({ strict: false, select: (p) => (p as { epic?: string }).epic });
@@ -18,11 +18,14 @@ export function TestChip({ task, fn }: { task: { key: string; name?: string | nu
     ?? (matches?.length === 1 && !matches[0].task_key ? matches[0] : undefined);
   if (!o?.counts || o.file_id == null) return null;
   const { worked, total, issues } = o.counts;
+  const open = Object.entries(issues).filter(([, n]) => n > 0);
+  const title = `Test cases worked of In Scope cases, from the linked test case file${open.length
+    ? `; open issues by result: ${open.map(([k, n]) => `${n} ${k}`).join(', ')} (a Cancel is not an issue)` : ''}`;
   return (
-    <Link to="/testing" search={{ anken: epic, file: o.file_id }} className="tc-chip hv-bg" title="Test cases worked of In Scope, from the linked test case file"
+    <Link to="/testing" search={{ anken: epic, file: o.file_id }} className="tc-chip hv-bg" title={title}
       style={{ background: 'var(--surface-hover)', color: 'var(--text-heading)', textDecoration: 'none' }}>
       <Icon name="flask-conical" size={12} />
-      {`Test ${worked}/${total}${issues ? ` · ${issues} issue${issues === 1 ? '' : 's'}` : ''}`}
+      {`Test ${worked}/${total}${open.map(([k, n]) => ` · ${n} ${k}`).join('')}`}
     </Link>
   );
 }

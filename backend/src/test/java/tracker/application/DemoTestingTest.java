@@ -76,7 +76,7 @@ class DemoTestingTest {
     @Test
     void sampleFilesCanAutoLinkWithoutDuplicatingSubtasksOnRestart() throws Exception {
         var source = testing.load(SCOPE, EPIC);
-        var uploaded = testing.upload(SCOPE, EPIC, List.of(), PIM, source.revision());
+        var uploaded = testing.upload(SCOPE, EPIC, List.of(), PIM);
         var task = testing.tasks(SCOPE, EPIC).stream().filter(t -> t.name().equals("ITA Execute")).findFirst().orElseThrow();
         assertThat(task.functions()).hasSize(3);
         testing.setTask(SCOPE, EPIC, uploaded.files().stream().filter(f -> f.id() != null).map(TestingService.FileRow::id).toList(), task.key());

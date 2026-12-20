@@ -68,18 +68,18 @@ public class TestingApi {
     public record ScopeIn(@NotNull Boolean manage) {
     }
 
-    public record TrackingIn(@NotEmpty String name, @Nullable String revision) {
+    public record TrackingIn(@NotEmpty String name) {
     }
 
     /** @param files names as Tool lists them; none: every tracked file loaded */
-    public record FilesIn(@Nullable List<String> files, String revision) {
+    public record FilesIn(@Nullable List<String> files) {
     }
 
-    public record ToolDataIn(@NotNull Operation operation, @NotEmpty List<@NotEmpty String> files, String revision) {
+    public record ToolDataIn(@NotNull Operation operation, @NotEmpty List<@NotEmpty String> files) {
     }
 
     /** @param keep the statuses whose rows keep their results */
-    public record ClearIn(@Nullable List<String> files, @Nullable List<String> keep, boolean apply, String revision,
+    public record ClearIn(@Nullable List<String> files, @Nullable List<String> keep, boolean apply,
                           @Nullable Map<String, String> tokens) {
     }
 
@@ -150,7 +150,7 @@ public class TestingApi {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public RunView startToolData(@PathVariable String epic, @Valid @RequestBody ToolDataIn body, Viewer viewer) {
         scope(viewer, epic);
-        return testing.startToolData(epic, body.files(), body.operation(), body.revision());
+        return testing.startToolData(epic, body.files(), body.operation());
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
@@ -172,32 +172,32 @@ public class TestingApi {
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
     @PostMapping("/{epic}/tool-data")
     public List<FileProgress> toolData(@PathVariable String epic, @Valid @RequestBody ToolDataIn body, Viewer viewer) {
-        return testing.toolData(scope(viewer, epic), epic, body.files(), body.operation(), body.revision());
+        return testing.toolData(scope(viewer, epic), epic, body.files(), body.operation());
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
     @PostMapping("/{epic}/clear")
     public List<ClearResult> clear(@PathVariable String epic, @RequestBody ClearIn body, Viewer viewer) {
         return testing.clear(scope(viewer, epic), epic, orEmpty(body.files()), orEmpty(body.keep()), body.apply(),
-                body.revision(), body.tokens() == null ? Map.of() : body.tokens());
+                body.tokens() == null ? Map.of() : body.tokens());
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
     @PostMapping("/{epic}/upload")
     public SourceView upload(@PathVariable String epic, @RequestBody FilesIn body, Viewer viewer) {
-        return testing.upload(scope(viewer, epic), epic, orEmpty(body.files()), viewer, body.revision());
+        return testing.upload(scope(viewer, epic), epic, orEmpty(body.files()), viewer);
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
     @PostMapping("/{epic}/untrack")
     public SourceView untrack(@PathVariable String epic, @Valid @RequestBody TrackingIn body, Viewer viewer) {
-        return testing.untrack(scope(viewer, epic), epic, body.name(), viewer, body.revision());
+        return testing.untrack(scope(viewer, epic), epic, body.name(), viewer);
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
     @PostMapping("/{epic}/track")
     public SourceView track(@PathVariable String epic, @Valid @RequestBody TrackingIn body, Viewer viewer) {
-        return testing.track(scope(viewer, epic), epic, body.name(), body.revision());
+        return testing.track(scope(viewer, epic), epic, body.name());
     }
 
     @Requires(feature = Feature.TESTING, level = Level.READ)

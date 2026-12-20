@@ -97,9 +97,9 @@ public interface TestWorkbooks {
 
     Detection toolData(Path file, SheetLabels labels, Operation operation, boolean manageScope);
 
-    /** A preview is specific to a workbook, its configuration, kept statuses and the loaded revision. */
-    ClearPlan planClear(Path file, TestingConfig config, Set<String> keep, String revision);
+    /** A preview is specific to a workbook, its configuration and kept statuses. */
+    ClearPlan planClear(Path file, TestingConfig config, Set<String> keep);
 
     /** Verify the token before writing and return the plan actually applied. */
-    ClearPlan applyClear(Path file, TestingConfig config, Set<String> keep, String revision, String token);
+    ClearPlan applyClear(Path file, TestingConfig config, Set<String> keep, String token);
 }

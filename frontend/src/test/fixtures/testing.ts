@@ -19,7 +19,6 @@ const file = (over: Record<string, unknown>) => ({
 });
 
 export const source = {
-  revision: 'load-1',
   phases: ['ITA'],
   manage_scope: true,
   path: '/data/PAY-1100',
@@ -40,7 +39,7 @@ export const tasks = [
 ];
 
 export const functions = [
-  { task: TASK, function: 'Login', phase: 'ITA', create_plan_estimate_h: 24, file_id: 7, counts: { total: 20, worked: 8, issues: 1 } },
+  { task: TASK, function: 'Login', phase: 'ITA', create_plan_estimate_h: 24, file_id: 7, counts: { total: 20, worked: 8, issues: { NG: 1 } } },
   { task: TASK, function: 'Checkout', phase: 'ITA', create_plan_estimate_h: 16, file_id: null, counts: null },
 ];
 
@@ -75,12 +74,12 @@ export const summary = {
 
 const kase = (over: Record<string, unknown>) => ({
   file_id: 7, sheet: 'Login', device: 'iPhone 15', family: 'iPhone', row: 3, case_no: '1', scope: 'FPT', scope_group: 'FPT',
-  status: 'NG', result: 'NG', test_date: '2026-10-05', pic: 'Lan', ticket_id: '', note: '', ...over,
+  status: 'NG', result: 'NG', test_date: '2026-10-05', pic: 'Lan', ticket_id: '', note: '', in_scope: true, missing_data: false, ...over,
 });
 export const cases = [
   kase({ case_no: '4', ticket_id: 'PAY-1213', note: 'Button does nothing' }),
   kase({ case_no: '5', row: 7, status: 'Pending', result: '保留', ticket_id: 'see #12' }),
-  kase({ case_no: '9', row: 11, scope: 'JP', scope_group: 'JP' }),
+  kase({ case_no: '9', row: 11, scope: 'JP', scope_group: 'JP', in_scope: false, missing_data: true }),
   kase({ case_no: '12', row: 15, ticket_id: 'BUG-77' }),
 ];
 
@@ -93,7 +92,7 @@ export const dailyView = {
 const point = (date: string, plan_remaining: number, actual_remaining: number | null, off = false) => ({ date, off, plan_remaining, actual_remaining });
 export const burndownView = {
   chart: {
-    total: 20, without_plan: ['[BookUI][LocalTask] ITA Execute › Checkout'],
+    total: 20, without_plan: [8],
     days: [point('2026-10-04', 20, 20), point('2026-10-05', 13.33, 15), point('2026-10-06', 6.67, 12), point('2026-10-07', 0, 12), point('2026-10-08', 0, null)],
   },
   linked: [functions[0]],
@@ -108,9 +107,10 @@ export const fileView = {
   ],
   cases: [
     kase({ case_no: 'L1', note: 'Known issue' }),
-    kase({ case_no: 'L2', row: 4, status: 'OOS', result: '対象外', pic: '' }),
-    kase({ case_no: 'L3', device: 'iPad Air', family: 'iPad', scope: 'JP', scope_group: 'JP' }),
+    kase({ case_no: 'L2', row: 4, status: 'OOS', result: '対象外', pic: '', in_scope: false, missing_data: true }),
+    kase({ case_no: 'L3', device: 'iPad Air', family: 'iPad', scope: 'JP', scope_group: 'JP', in_scope: false, missing_data: true }),
     kase({ case_no: 'E1', sheet: 'Login extra', status: 'Pending', result: '保留', ticket_id: 'BUG-7' }),
     kase({ case_no: 'E2', sheet: 'Login extra', row: 4, status: 'OK', result: 'OK' }),
+    kase({ case_no: 'E3', sheet: 'Login extra', row: 5, status: 'OK', result: 'OK', test_date: null, missing_data: true }),
   ],
 };

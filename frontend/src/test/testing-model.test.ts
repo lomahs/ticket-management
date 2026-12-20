@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filterCases, sortCases } from '../features/testing/model/detail';
-import { attain, pivot, sortDaily } from '../features/testing/model/daily';
+import { pivot, sortDaily } from '../features/testing/model/daily';
 import { executedOf, fileStates, groupRows, sortSummary, statusTotals } from '../features/testing/model/summary';
 import { statuses } from './fixtures/testing';
 import type { Schemas } from '../shared/api/types';
@@ -58,7 +58,7 @@ describe('Testing models', () => {
 
   const c = (over: Partial<Schemas['CaseRow']>): Schemas['CaseRow'] => ({
     file_id: 7, sheet: 'Login', device: 'iPhone 15', family: 'iPhone', row: 3, case_no: '1', scope: 'FPT', scope_group: 'FPT',
-    status: 'NG', result: 'NG', test_date: '2026-10-05', pic: 'Lan', ticket_id: '', note: '', ...over,
+    status: 'NG', result: 'NG', test_date: '2026-10-05', pic: 'Lan', ticket_id: '', note: '', in_scope: true, missing_data: false, ...over,
   });
 
   it('filters cases by scope, device, PIC, dates and words', () => {
@@ -111,7 +111,6 @@ describe('Testing models', () => {
     expect(p.planByDay).toEqual({});
     for (const level of [p.dates[0].files[0], p.dates[0], p.totals]) {
       expect(level.plan).toBeUndefined();
-      expect(attain(level)).toBeUndefined();
     }
     const boundary = pivot([], [{ ...tiny, cases: 0.005 }], {});
     expect(boundary.totals.plan).toBe(0.005);
@@ -126,8 +125,9 @@ describe('Testing models', () => {
     expect(p.plan).toBe(true);
     expect(p.byDay).toEqual({ '2026-10-05': 5, '2026-10-06': 5 });
     expect(p.planByDay).toEqual({ '2026-10-05': 5, '2026-10-06': 5, '2026-10-07': 5 });
-    expect(p.dates.map((d) => [d.date, d.executed, d.plan, d.pics, d.cumulative])).toEqual([
-      ['2026-10-05', 5, 5, 1, 5], ['2026-10-06', 5, 5, 2, 10], ['2026-10-07', 0, 5, 0, 10]]);
+    expect(p.dates.map((d) => [d.date, d.executed, d.plan, d.pics])).toEqual([
+      ['2026-10-05', 5, 5, 1], ['2026-10-06', 5, 5, 2], ['2026-10-07', 0, 5, 0]]);
+    expect(p.dates[0]).not.toHaveProperty('cumulative');
     const oct5 = p.dates[0];
     expect(oct5.files.map((f) => [f.fileId, f.total, f.plan])).toEqual([[7, 5, 5]]);
     expect(oct5.files[0].rows.map((r) => [r.device, r.pic, r.total])).toEqual([['iPad Air', 'Lan', 2], ['iPhone 15', 'Lan', 3]]);

@@ -19,9 +19,9 @@ public class TestingWorkspace {
     }
 
     /** @param files by name (the path inside the folder, "/"-separated) */
-    public record Preview(String path, String loadedAt, Map<String, Loaded> files, UUID generation, String revision) {
+    public record Preview(String path, String loadedAt, Map<String, Loaded> files, UUID generation) {
         public Preview(String path, String loadedAt, Map<String, Loaded> files) {
-            this(path, loadedAt, files, UUID.randomUUID(), UUID.randomUUID().toString());
+            this(path, loadedAt, files, UUID.randomUUID());
         }
 
         public Preview {
@@ -54,7 +54,7 @@ public class TestingWorkspace {
             if (!p.generation().equals(expected.generation())) return p;
             Map<String, Loaded> files = new java.util.HashMap<>(p.files());
             files.put(name, loaded);
-            return new Preview(p.path(), p.loadedAt(), files, p.generation(), UUID.randomUUID().toString());
+            return new Preview(p.path(), p.loadedAt(), files, p.generation());
         });
     }
 }

@@ -30,7 +30,6 @@ import tracker.application.service.TestingRuns.RunView;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
-import tracker.application.AppError.Conflict;
 import tracker.application.AppError.Invalid;
 import tracker.application.AppError.NotFound;
 import tracker.application.TrackerContextLoader;
@@ -161,7 +160,7 @@ public class TestingService {
     }
 
     /** @param loadedAt when the folder was last loaded; null when it was not since the app started */
-    public record SourceView(boolean manageScope, @Nullable String path, @Nullable String loadedAt, List<FileRow> files, List<String> phases, @Nullable String revision) {
+    public record SourceView(boolean manageScope, @Nullable String path, @Nullable String loadedAt, List<FileRow> files, List<String> phases) {
     }
 
     public record ClearResult(String file, List<ClearBlock> blocks, int rows, @Nullable String error, @Nullable String token) {
@@ -205,10 +204,16 @@ public class TestingService {
     public record TestBurndownView(Burndown chart, List<FunctionOption> linked) {
     }
 
-    /** @param status the case's status by the config now; @param scopeGroup its scope group; @param family its device family */
+    /**
+     * @param status      the case's status by the config now
+     * @param scopeGroup  its scope group
+     * @param family      its device family
+     * @param inScope     In Scope: a counted status in a scope group that is not excluded (Missing reason counts only these)
+     * @param missingData a Test date, PIC, Ticket ID or Note the case's status needs is missing (2026-12-20)
+     */
     public record CaseRow(long fileId, String sheet, String device, int row, String caseNo, String scope, String scopeGroup,
                           String family, String status, String result, @Nullable String testDate, String pic, String ticketId,
-                          String note) {
+                          String note, boolean inScope, boolean missingData) {
     }
 
     // ---- Source: folder, Load, Upload ----
@@ -273,7 +278,7 @@ public class TestingService {
                     f == null ? null : f.uploadedAt(), f == null ? null : f.uploadedBy(), f == null ? null : phaseOf(phases, f),
                     suggestion(name, f, free)));
         }
-        return new SourceView(c.manageScope(), path, p == null ? null : p.loadedAt(), rows, j.phaseOrder(), p == null ? null : p.revision());
+        return new SourceView(c.manageScope(), path, p == null ? null : p.loadedAt(), rows, j.phaseOrder());
     }
 
     private static @Nullable Suggestion suggestion(String name, @Nullable TestFile f, List<TestLinks.Candidate> free) {
@@ -348,12 +353,12 @@ public class TestingService {
     }
 
     /** Stores the loaded files named, every loaded one with TOOL_DATA when none is named (R3); a file's link is kept. */
-    public SourceView upload(AnkenScope scope, String epic, List<String> files, Viewer by, String revision) {
-        return runs.exclusive(epic, () -> uploadReserved(scope, epic, files, by, revision));
+    public SourceView upload(AnkenScope scope, String epic, List<String> files, Viewer by) {
+        return runs.exclusive(epic, () -> uploadReserved(scope, epic, files, by));
     }
 
-    private SourceView uploadReserved(AnkenScope scope, String epic, List<String> files, Viewer by, String revision) {
-        Selection selection = select(epic, files, revision);
+    private SourceView uploadReserved(AnkenScope scope, String epic, List<String> files, Viewer by) {
+        Selection selection = select(epic, files);
         boolean named = files != null && !files.isEmpty();
         String at = Instant.now(clock).toString();
         Map<String, Read> chosen = new LinkedHashMap<>();
@@ -373,25 +378,24 @@ public class TestingService {
         return source(scope, epic);
     }
 
-    public SourceView untrack(AnkenScope scope, String epic, String name, Viewer by, @Nullable String revision) {
+    public SourceView untrack(AnkenScope scope, String epic, String name, Viewer by) {
         return runs.exclusive(epic, () -> {
-            requireKnown(epic, name, revision);
+            requireKnown(epic, name);
             repo.untrack(epic, name, by.name(), Instant.now(clock).toString());
             return source(scope, epic);
         });
     }
 
-    public SourceView track(AnkenScope scope, String epic, String name, @Nullable String revision) {
+    public SourceView track(AnkenScope scope, String epic, String name) {
         return runs.exclusive(epic, () -> {
-            requireKnown(epic, name, revision);
+            requireKnown(epic, name);
             repo.track(epic, name);
             return source(scope, epic);
         });
     }
 
-    private void requireKnown(String epic, String name, @Nullable String revision) {
+    private void requireKnown(String epic, String name) {
         Preview p = preview(epic, repo.folder(epic));
-        requireRevision(p, revision);
         if (p != null && p.files().containsKey(name)) return;
         if (repo.files(epic).stream().noneMatch(f -> f.name().equals(name))) {
             throw new Invalid(name + " is not a known file of the anken", "name");
@@ -563,21 +567,21 @@ public class TestingService {
 
     // ---- Tool: TOOL_DATA and Clear results ----
 
-    public List<FileProgress> toolData(AnkenScope scope, String epic, List<String> files, Operation operation, String revision) {
+    public List<FileProgress> toolData(AnkenScope scope, String epic, List<String> files, Operation operation) {
         return runs.exclusive(epic, () -> {
-            Batch batch = toolBatch(epic, files, operation, revision);
+            Batch batch = toolBatch(epic, files, operation);
             return batch.names().stream().map(name -> runs.workbook(() -> batch.process().apply(name))).toList();
         });
     }
 
-    public RunView startToolData(String epic, List<String> files, Operation operation, String revision) {
-        return runs.start(epic, () -> toolBatch(epic, files, operation, revision));
+    public RunView startToolData(String epic, List<String> files, Operation operation) {
+        return runs.start(epic, () -> toolBatch(epic, files, operation));
     }
 
-    private Batch toolBatch(String epic, List<String> files, Operation operation, String revision) {
+    private Batch toolBatch(String epic, List<String> files, Operation operation) {
         if (operation == null) throw new Invalid("Choose create, check or update", "operation");
         if (files == null || files.isEmpty()) throw new Invalid("Choose at least one file", "files");
-        Selection selection = select(epic, files, revision);
+        Selection selection = select(epic, files);
         Preview p = selection.preview();
         List<String> selected = selection.names().stream().distinct().toList();
         TestingConfig config = config(epic);
@@ -608,13 +612,13 @@ public class TestingService {
 
     /** Empties the result cells of the rows whose status is not kept; written only on {@code apply} (R7). */
     public List<ClearResult> clear(AnkenScope scope, String epic, List<String> files, List<String> keep, boolean apply,
-                                   String revision, Map<String, String> tokens) {
-        return runs.exclusive(epic, () -> clearReserved(epic, files, keep, apply, revision, tokens));
+                                   Map<String, String> tokens) {
+        return runs.exclusive(epic, () -> clearReserved(epic, files, keep, apply, tokens));
     }
 
     private List<ClearResult> clearReserved(String epic, List<String> files, List<String> keep, boolean apply,
-                                           String revision, Map<String, String> tokens) {
-        Selection selection = select(epic, files, revision);
+                                           Map<String, String> tokens) {
+        Selection selection = select(epic, files);
         Preview p = selection.preview();
         TestingConfig c = config(epic);
         Set<String> kept = new LinkedHashSet<>(keep == null ? List.of() : keep);
@@ -639,8 +643,8 @@ public class TestingService {
         try {
             if (apply && blank(token)) throw new TestWorkbooks.Failed(name + ": Preview Clear results again before applying.");
             TestWorkbooks.ClearPlan plan = apply
-                    ? workbooks.applyClear(file, config, kept, p.revision(), token)
-                    : workbooks.planClear(file, config, kept, p.revision());
+                    ? workbooks.applyClear(file, config, kept, token)
+                    : workbooks.planClear(file, config, kept);
             String error = null;
             if (apply && plan.rows() > 0) {
                 Loaded loaded = read(file, config.manageScope());
@@ -706,9 +710,10 @@ public class TestingService {
         TestFile f = fileOf(epic, id);
         TestingConfig c = config(epic);
         List<TestCase> cases = repo.cases(epic, id);
+        String today = context.today();
         return new FileView(fileInfo(f, jira(epic)), c.manageScope(), c.statuses().statuses(), c.scopes().groups(),
                 c.statuses().needsReason(), TestFigures.fileRows(cases, c),
-                cases.stream().map(tc -> caseRow(id, tc, c, c.statuses().classify(tc.result(), tc.pic()))).toList());
+                cases.stream().map(tc -> caseRow(id, tc, c, c.statuses().classify(tc.result(), tc.pic()), today)).toList());
     }
 
     public SummaryView summary(AnkenScope scope, String epic) {
@@ -734,7 +739,7 @@ public class TestingService {
         for (FunctionTests f : functionTests(scope, epic, c, cases, null, null).tests()) {
             f.planPerDay().forEach((d, n) -> plan.add(new PlanCell(f.fileId(), d, n)));
         }
-        return new TestDailyView(TestFigures.daily(cases, c), plan);
+        return new TestDailyView(TestFigures.daily(cases, c, context.load(scope).today), plan);
     }
 
     /** The burndown in cases of every linked file, of one, or of one phase's (R14–R17; spec 2026-12-13, rule 11). */
@@ -754,20 +759,22 @@ public class TestingService {
         Set<String> wanted = statuses == null ? Set.of() : new HashSet<>(statuses);
         List<CaseRow> out = new ArrayList<>();
         Map<Long, List<TestCase>> cases = file == null ? repo.cases(epic) : Map.of(file, repo.cases(epic, file));
+        String today = context.today();
         cases.forEach((id, list) -> {
             for (TestCase tc : list) {
                 String status = c.statuses().classify(tc.result(), tc.pic());
                 if (!wanted.isEmpty() && !wanted.contains(status)) continue;
-                out.add(caseRow(id, tc, c, status));
+                out.add(caseRow(id, tc, c, status, today));
             }
         });
         return out;
     }
 
-    private static CaseRow caseRow(long id, TestCase tc, TestingConfig c, String status) {
+    /** @param today for Missing data: a Test date after it is missing */
+    private static CaseRow caseRow(long id, TestCase tc, TestingConfig c, String status, String today) {
         return new CaseRow(id, tc.sheet(), tc.device(), tc.row(), tc.caseNo(), c.manageScope() ? tc.scope() : "",
                 c.scopes().groupOf(tc.scope()), c.devices().familyOf(tc.device()), status, tc.result(), tc.testDate(),
-                tc.pic(), tc.ticketId(), tc.note());
+                tc.pic(), tc.ticketId(), tc.note(), c.inScope(status, tc.scope()), TestFigures.missingData(tc, status, c.statuses(), today));
     }
 
     // ---- Config (R8, R9) ----
@@ -809,16 +816,9 @@ public class TestingService {
 
     private record Selection(Preview preview, List<String> names) {}
 
-    private static void requireRevision(@Nullable Preview preview, @Nullable String revision) {
-        if (!Objects.equals(preview == null ? null : preview.revision(), revision)) {
-            throw new Conflict("The loaded preview has changed. Reload the folder and review the results again.", "revision");
-        }
-    }
-
     /** Validate the entire request before any workbook is processed. Empty means every tracked file. */
-    private Selection select(String epic, List<String> files, String revision) {
+    private Selection select(String epic, List<String> files) {
         Preview p = preview(epic, repo.folder(epic));
-        requireRevision(p, revision);
         Set<String> untracked = repo.untracked(epic);
         if (files != null) {
             for (String n : files) {
@@ -991,24 +991,22 @@ public class TestingService {
         for (TestFile f : linked) {
             CreatePlan plan = createPlan(f, lines, j, cal);
             int total = 0;
-            int undated = 0;
             int done = 0;
-            int issues = 0;
+            Map<String, Integer> issues = new HashMap<>();
             Map<String, Integer> worked = new TreeMap<>();
             for (TestCase tc : cases.getOrDefault(f.id(), List.of())) {
                 String key = c.statuses().classify(tc.result(), tc.pic());
                 if (!c.inScope(key, tc.scope())) continue;
                 total++;
-                if (c.statuses().issue(key)) issues++;
+                if (c.statuses().openIssue(key)) issues.merge(key, 1, Integer::sum);
                 if (!c.statuses().worked(key)) continue;
                 done++;
-                if (tc.testDate() == null) undated++;
-                else worked.merge(tc.testDate(), 1, Integer::sum);
+                if (tc.testDate() != null) worked.merge(tc.testDate(), 1, Integer::sum);
             }
             out.add(new FunctionTests(j.taskName(f), f.functionName(), f.id(), total, TestPlan.casesPerDay(total, plan.estimateH(), plan.hours()),
-                    worked, undated));
+                    worked));
             options.add(new FunctionOption(f.taskKey(), j.taskName(f), f.functionName(), phaseOf(j.phases(), f), plan.estimateH(), f.id(),
-                    new FileCounts(total, done, issues)));
+                    new FileCounts(total, done, TestFigures.ordered(issues, c.statuses()))));
         }
         return new LinkedFigures(out, options, cal::visible);
     }

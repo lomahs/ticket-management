@@ -221,6 +221,29 @@ public final class ResultStatuses {
         return s != null && s.issue();
     }
 
+    /**
+     * An issue the Function matrix chip shows (2026-12-20): an {@code issue} status still executed or remaining (NG, Pending).
+     * Cancel is neither, so it is not an issue on the chip.
+     */
+    public boolean openIssue(String key) {
+        return issue(key) && (executed(key) || remaining(key));
+    }
+
+    /** The status {@code key} derives from (Cancel for OOS); the key itself when it derives from none. */
+    public String source(String key) {
+        Status s = byKey.get(key);
+        return s != null && s.derive() != null ? s.derive().from() : key;
+    }
+
+    /**
+     * A Cancel (2026-12-20): an {@code issue} status neither executed nor remaining, or a status derived from one (OOS, a Cancel
+     * without a PIC). Clear results leaves its row as it is.
+     */
+    public boolean cancel(String key) {
+        String source = source(key);
+        return issue(source) && !executed(source) && !remaining(source);
+    }
+
     public boolean review(String key) {
         Status s = byKey.get(key);
         return s != null && s.review();

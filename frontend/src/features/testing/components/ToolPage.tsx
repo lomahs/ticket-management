@@ -16,7 +16,7 @@ import {
   sourceQuery, tasksQuery, testingConfigQuery, useAutoLink, useBrowse, useClear, useLinkFunction, useRemoveFile,
   useSetFolder, useSetManageScope, useSetTask, useTestingRun, useTrackFile, useUntrackFile, useUpload,
 } from '../api';
-import { functionLabel, statusesOf, type StatusDef } from '../model/tone';
+import { cancelKeys, functionLabel, statusesOf, type StatusDef } from '../model/tone';
 import { FileIssues, FileProgress } from './FileProgress';
 import { LinkPicker, TaskQuestion } from './LinkPicker';
 import { TestingHead, WithAnken } from './TestingTabs';
@@ -24,7 +24,7 @@ import { TestingHead, WithAnken } from './TestingTabs';
 type FileRow = Schemas['FileRow'];
 type ClearResult = Schemas['ClearResult'];
 
-type Preview = { revision: string; keep: string[]; results: ClearResult[] };
+type Preview = { keep: string[]; results: ClearResult[] };
 
 /** The last statuses kept by Clear results, in this browser. */
 const KEEP_PREF = 'testing.keep';
@@ -115,15 +115,15 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
   const { run, current, start } = useTestingRun(epic, write);
   const setFolder = useSetFolder(epic);
   const setManageScope = useSetManageScope(epic);
-  const upload = useUpload(epic, view.revision);
+  const upload = useUpload(epic);
   const link = useLinkFunction(epic);
   const setTask = useSetTask(epic);
   const autoLink = useAutoLink(epic);
   /** The files just uploaded that have no Task yet: asked for one (spec 2026-12-18, rule 1). */
   const [asking, setAsking] = useState<number[] | null>(null);
   const remove = useRemoveFile(epic);
-  const untrack = useUntrackFile(epic, view.revision);
-  const track = useTrackFile(epic, view.revision);
+  const untrack = useUntrackFile(epic);
+  const track = useTrackFile(epic);
   const [picked, setPicked] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const resultKey = `testing.result.${epic}`;
@@ -176,17 +176,8 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
   const missing = targets.filter(needsTool).map((f) => f.name);
   const lastUpload = files.filter((f) => f.uploaded_at).sort((a, b) => (b.uploaded_at ?? '').localeCompare(a.uploaded_at ?? ''))[0];
   const fail = (e: unknown) => toast(errorMessage(e), true);
-  // Only a write we followed needs a fresh revision. Focus refetches must leave Clear alone.
-  const [awaitingRevision, setAwaitingRevision] = useState(false);
-  const refreshAfterWrite = useCallback(async () => {
-    setAwaitingRevision(true);
-    try {
-      await qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey });
-    } finally {
-      setAwaitingRevision(false);
-    }
-  }, [epic, qc]);
-  const busy = awaitingRevision || !!run?.running || start.isPending || setFolder.isPending || upload.isPending || (write && current.isPending)
+  const refreshAfterWrite = useCallback(() => qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey }), [epic, qc]);
+  const busy = !!run?.running || start.isPending || setFolder.isPending || upload.isPending || (write && current.isPending)
     || untrack.isPending || track.isPending || setManageScope.isPending;
   const toggleScope = async () => {
     const next = await setManageScope.mutateAsync(!view.manage_scope);
@@ -219,7 +210,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
     await start.mutateAsync(undefined);
   };
   const tool = (operation: Schemas['ToolDataIn']['operation'], names: string[]) => {
-    if (names.length && !busy && view.revision) void start.mutateAsync({ operation, files: names, revision: view.revision }).catch(fail);
+    if (names.length && !busy) void start.mutateAsync({ operation, files: names }).catch(fail);
   };
   useEffect(() => {
     if (!run || current.isFetching || current.isError) return;
@@ -341,8 +332,8 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
             viewFailures={() => show('folder', true)}
             dismiss={() => feedback.kind === 'load' ? setDismissedLoad(feedback.run_id) : dismissResult()} />
         )}
-        {canClear && view.revision && clearing && clearFiles.length > 0 && (
-          <ClearPanel blocked={busy} revision={view.revision} visible={tab === 'folder'} epic={epic} statuses={statuses} files={clearFiles} close={() => setClearing(null)}
+        {canClear && clearing && clearFiles.length > 0 && (
+          <ClearPanel blocked={busy} visible={tab === 'folder'} epic={epic} statuses={statuses} files={clearFiles} close={() => setClearing(null)}
             onPreview={(p) => { setClearing(null); setPreview(p); }} />
         )}
         {asking && write && (
@@ -602,36 +593,38 @@ function RowMenu({ f, busy, tool, clear, remove, track }: {
   );
 }
 
-/** Which results Clear results keeps: the last pick in this browser, else Cancel. */
-function initialKeep(statuses: StatusDef[]): string[] {
+/** Which other results Clear results keeps: the last pick in this browser, else none. */
+function initialKeep(): string[] {
   try {
     const stored = JSON.parse(readPref(KEEP_PREF) ?? 'null') as unknown;
     if (Array.isArray(stored)) return stored.filter((k): k is string => typeof k === 'string');
   } catch { /* fall back to the default */ }
-  return statuses.some((s) => s.key === 'Cancel') ? ['Cancel'] : [];
+  return [];
 }
 
-function ClearPanel({ blocked, revision, visible, epic, statuses, files, close, onPreview }: {
+/** Every Cancel row, OOS included, is always left as it is (2026-12-20), so Cancel is not a choice here. */
+function ClearPanel({ blocked, visible, epic, statuses, files, close, onPreview }: {
   blocked: boolean;
-  revision: string;
   visible: boolean; epic: string; statuses: StatusDef[]; files: string[]; close: () => void; onPreview: (p: Preview) => void;
 }) {
   const toast = useToast();
   const clear = useClear(epic);
-  const options = statuses.filter((s) => !s.empty);
-  const [keep, setKeep] = useState<string[]>(() => initialKeep(statuses));
+  const cancels = cancelKeys(statuses);
+  const options = statuses.filter((s) => !s.empty && !cancels.has(s.key));
+  const [keep, setKeep] = useState<string[]>(initialKeep);
   if (!visible) return null;
   const ordered = options.map((s) => s.key).filter((k) => keep.includes(k));
   const run = () => {
     writePref(KEEP_PREF, JSON.stringify(ordered));
-    clear.mutateAsync({ files, keep: ordered, apply: false, revision })
-      .then((results) => onPreview({ keep: ordered, results, revision }), (e: unknown) => toast(errorMessage(e), true));
+    clear.mutateAsync({ files, keep: ordered, apply: false })
+      .then((results) => onPreview({ keep: ordered, results }), (e: unknown) => toast(errorMessage(e), true));
   };
   return (
     <div className="tc-panel">
       <div className="title" style={{ fontSize: 13 }}>Clear results of {files.length === 1 ? files[0] : `${files.length} files`}</div>
       <div role="group" aria-label="Keep these results" className="tc-keep">
-        <span className="eyebrow" style={{ width: '100%' }}>Keep these results (statuses stay as they are)</span>
+        <span className="eyebrow" style={{ width: '100%' }}>Keep these results</span>
+        <span className="muted" style={{ width: '100%' }}>Their statuses stay as they are. Cancel rows are always kept as they are.</span>
         {options.map((s) => (
           <label key={s.key} className="tc-check">
             <input type="checkbox" checked={keep.includes(s.key)}
@@ -661,7 +654,7 @@ function PreviewPanel({ visible, epic, preview, close, applied, blocked }: {
   const toApply = Object.keys(tokens);
   const apply = () => {
     if (!toApply.length || busy) return;
-    clear.mutateAsync({ files: toApply, keep: preview.keep, apply: true, revision: preview.revision, tokens }).then((results) => {
+    clear.mutateAsync({ files: toApply, keep: preview.keep, apply: true, tokens }).then((results) => {
       reportWrites(toast, 'Results cleared', results);
       applied();
     }, (e: unknown) => toast(errorMessage(e), true));

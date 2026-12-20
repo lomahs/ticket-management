@@ -10,8 +10,8 @@ export interface DailyCounts { counts: Record<string, number>; total: number; ex
 export interface DailyLeaf extends DailyCounts { device: string; pic: string }
 /** A file on a day; plan: its cases planned that day (none when the plan is hidden or the file has none). */
 export interface DailyFile extends DailyCounts { fileId: number; plan?: number; rows: DailyLeaf[] }
-/** A day: its files, its PICs and the executed cases up to and including it. */
-export interface DailyDate extends DailyCounts { date: string; plan?: number; pics: number; cumulative: number; files: DailyFile[] }
+/** A day: its files and its PICs. */
+export interface DailyDate extends DailyCounts { date: string; plan?: number; pics: number; files: DailyFile[] }
 
 const add = (m: Record<string, number>, k: string, n: number) => { m[k] = (m[k] ?? 0) + n; };
 const empty = (): DailyCounts => ({ counts: {}, total: 0, executed: 0 });
@@ -72,11 +72,10 @@ export function pivot(rows: Schemas['DailyRow'][], plan: Schemas['PlanCell'][], 
     if (!files.size && !planByDay[date]) days.delete(date);
   }
 
-  let cumulative = 0;
   const all = [...days.keys()].sort();
   const dates: DailyDate[] = all.filter((date) => !today || date <= today || [...days.get(date)!.values()].some((x) => x.rows.length)).map((date) => {
     const files = [...days.get(date)!.values()].sort((a, b) => a.fileId - b.fileId);
-    const day: DailyDate = { date, ...empty(), pics: 0, cumulative: 0, files };
+    const day: DailyDate = { date, ...empty(), pics: 0, files };
     const pics = new Set<string>();
     for (const x of files) {
       x.rows.sort((a, b) => byText(a.device, b.device) || byText(a.pic, b.pic));
@@ -85,8 +84,6 @@ export function pivot(rows: Schemas['DailyRow'][], plan: Schemas['PlanCell'][], 
     }
     day.plan = planByDay[date];
     day.pics = pics.size;
-    cumulative += day.executed;
-    day.cumulative = cumulative;
     return day;
   });
 
@@ -98,11 +95,8 @@ export function pivot(rows: Schemas['DailyRow'][], plan: Schemas['PlanCell'][], 
   return { days: all, dates, totals, byDay, planByDay, plan: shownPlan };
 }
 
-/** A Daily column: the day, file, device or PIC, a count (total, executed, a status as `s:` and its key), the plan or attainment. */
-export type DailyKey = 'date' | 'file' | 'device' | 'pic' | 'total' | 'executed' | 'plan' | 'attain' | `s:${string}`;
-
-/** Executed against the plan, as a share; undefined without a plan. */
-export const attain = (x: DailyCounts & { plan?: number }) => (x.plan ? x.executed / x.plan : undefined);
+/** A Daily column: the day, file, device or PIC, a count (total, executed, a status as `s:` and its key) or the plan. */
+export type DailyKey = 'date' | 'file' | 'device' | 'pic' | 'total' | 'executed' | 'plan' | `s:${string}`;
 
 /**
  * The tree sorted by a column. Date sorts the days, file the files of each day, device and PIC the rows of each file (the
@@ -114,7 +108,6 @@ export function sortDaily(dates: DailyDate[], sort: SortBy<DailyKey>, nameOf: (f
     if (key === 'total') return x.total;
     if (key === 'executed') return x.executed;
     if (key === 'plan') return x.plan ?? -1;
-    if (key === 'attain') return attain(x) ?? -1;
     return key.startsWith('s:') ? x.counts[key.slice(2)] ?? 0 : 0;
   };
   const text = !['date', 'file', 'device', 'pic'].includes(key) ? null : key;
