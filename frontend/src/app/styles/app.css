@@ -1031,29 +1031,29 @@ a.tc-kpi:hover { text-decoration: none; }
 .sr .pp-general { flex-wrap: wrap; }
 .sr [tabindex]:focus-visible { outline-offset: -2px; }
 .sr-body { display: flex; flex-direction: column; gap: 20px; overflow: auto; min-height: 0; }
-.sr-sheet { flex: none; display: flex; flex-direction: column; gap: 10px; }
+.sr-sheet { flex: none; display: flex; flex-direction: column; gap: 12px; }
 .sr-title { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 15px/1.3 var(--font-display); color: var(--text-heading); }
 .sr-count { font: 600 12px/1.3 var(--font-text); color: var(--hl-red-fg); background: var(--hl-red); border-radius: var(--radius-sm); padding: 2px 8px; }
-.sr-gone { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--hl-red-fg); }
+.sr-gone { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--hl-red-fg); }
 .sr-found { border-collapse: collapse; font-size: 13px; }
 .sr-found th { text-align: left; font: 600 12px/1.3 var(--font-text); color: var(--text-muted); padding: 6px 16px 6px 0; white-space: nowrap; vertical-align: top; }
 .sr-found td { padding: 4px 16px 4px 0; vertical-align: top; }
 .sr-pair { display: flex; align-items: baseline; gap: 8px; }
 .sr-label { font-weight: 600; color: var(--text-heading); }
-.sr-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+.sr-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 td.sr-item { display: table-cell; }
-td.sr-item > * { margin-right: 6px; }
+td.sr-item > * { margin-right: 8px; }
 .sr-blocks thead th:not(:first-child) { width: auto; text-align: left; }
 .sr-blocks tbody th { white-space: nowrap; font-weight: 600; color: var(--text-heading); }
 .sr-blocks tbody th .sr-ref { display: block; font-weight: 400; }
 .sr-bad { background: var(--hl-red); color: var(--hl-red-fg); }
-div.sr-bad { border-radius: var(--radius-sm); padding: 2px 6px; }
+div.sr-bad { border-radius: var(--radius-sm); padding: 2px 8px; }
 .sr-skipped, .sr-na, .sr-muted, .sr-skip { color: var(--text-muted); }
 .sr-mark { display: inline-flex; vertical-align: -2px; }
 .sr-ok { color: var(--hl-ok-fg); }
 .sr-ng { color: var(--hl-red-fg); }
-.sr-skip { font-size: 12px; font-style: italic; }
-.sr-ref { font: 12px/1.35 var(--font-mono, ui-monospace, monospace); color: var(--text-muted); }
+.sr-skip { font-size: 12px; }
+.sr-ref { font: 12px/1.35 var(--font-mono); color: var(--text-muted); }
 .sr-bad .sr-ref { color: inherit; }
 .sr-text { overflow-wrap: anywhere; }
 .sr-why { white-space: pre-line; display: block; flex-basis: 100%; font-size: 12px; line-height: 1.35; }
