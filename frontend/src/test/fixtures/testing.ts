@@ -19,6 +19,7 @@ const file = (over: Record<string, unknown>) => ({
 });
 
 export const source = {
+  phases: ['ITA'],
   manage_scope: true,
   path: '/data/PAY-1100',
   loaded_at: '2026-10-07T09:00:00Z',

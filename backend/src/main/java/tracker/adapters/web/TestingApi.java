@@ -245,8 +245,8 @@ public class TestingApi {
 
     @Requires(feature = Feature.TESTING, level = Level.READ)
     @GetMapping("/{epic}/summary")
-    public SummaryView summary(@PathVariable String epic, Viewer viewer) {
-        return testing.summary(scope(viewer, epic), epic);
+    public SummaryView summary(@PathVariable String epic, @RequestParam(defaultValue = "false") boolean metadata, Viewer viewer) {
+        return testing.summary(scope(viewer, epic), epic, metadata);
     }
 
     @Requires(feature = Feature.TESTING, level = Level.READ)
@@ -266,8 +266,9 @@ public class TestingApi {
     /** @param status the statuses wanted; none: every case */
     @Requires(feature = Feature.TESTING, level = Level.READ)
     @GetMapping("/{epic}/cases")
-    public List<CaseRow> cases(@PathVariable String epic, @RequestParam(required = false) @Nullable List<String> status, Viewer viewer) {
-        return testing.cases(scope(viewer, epic), epic, orEmpty(status));
+    public List<CaseRow> cases(@PathVariable String epic, @RequestParam(required = false) @Nullable List<String> status,
+                               @RequestParam(required = false) @Nullable Long file, Viewer viewer) {
+        return testing.cases(scope(viewer, epic), epic, orEmpty(status), file);
     }
 
     private static List<String> orEmpty(@Nullable List<String> l) {

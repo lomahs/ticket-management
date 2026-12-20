@@ -88,7 +88,7 @@ public final class TestFigures {
         });
         List<DailyRow> out = new ArrayList<>();
         rows.forEach((k, counts) -> out.add(new DailyRow((Long) k.get(0), (String) k.get(1), (String) k.get(2), (String) k.get(3),
-                Map.copyOf(counts), counts.entrySet().stream().filter(x -> st.executed(x.getKey())).mapToInt(Map.Entry::getValue).sum())));
+                Map.copyOf(counts), counts.entrySet().stream().filter(x -> st.counted(x.getKey()) && st.executed(x.getKey())).mapToInt(Map.Entry::getValue).sum())));
         out.sort(Comparator.comparingLong(DailyRow::fileId).thenComparing(DailyRow::date).thenComparing(DailyRow::pic));
         return out;
     }

@@ -13,7 +13,7 @@ import { Menu, MenuItem } from '../../../shared/ui/Menu';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { useEscape } from '../../../shared/ui/useEscape';
 import {
-  sourceQuery, summaryQuery, tasksQuery, testingConfigQuery, useAutoLink, useBrowse, useClear, useLinkFunction, useRemoveFile,
+  sourceQuery, tasksQuery, testingConfigQuery, useAutoLink, useBrowse, useClear, useLinkFunction, useRemoveFile,
   useSetFolder, useSetManageScope, useSetTask, useTestingRun, useTrackFile, useUntrackFile, useUpload,
 } from '../api';
 import { functionLabel, statusesOf, type StatusDef } from '../model/tone';
@@ -83,11 +83,13 @@ function Tool({ epic }: { epic: string }) {
   const src = useQuery(sourceQuery(epic));
   const tasks = useQuery(tasksQuery(epic));
   const cfg = useQuery(testingConfigQuery);
-  const summary = useQuery(summaryQuery(epic));
   if (src.isPending) return <Loading />;
   if (src.isError) return <QueryError error={src.error} />;
-  return <ToolView epic={epic} view={src.data} tasks={tasks.data ?? []} phases={summary.data?.phases ?? []}
-    statuses={statusesOf(cfg.data?.result_status)} write={write} />;
+  return <>
+    {write && cfg.isError && <QueryError error={cfg.error} />}
+    <ToolView epic={epic} view={src.data} tasks={tasks.data ?? []} phases={src.data.phases}
+      statuses={cfg.isSuccess ? statusesOf(cfg.data.result_status) : []} write={write} />
+  </>;
 }
 
 /** What Auto-detect did, in one line: how many files it linked, and why each other one was left. */
@@ -251,6 +253,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
     toast(v.results.length ? autoLinkMessage(v.results) : 'No file has a Task without a function', all ? 'success' : false);
   }, fail);
   const detectable = files.filter((f) => f.id != null && f.task_key && !f.function);
+  const canClear = statuses.length > 0;
   const startClear = (file?: string) => { setClearing({ file }); setPreview(null); };
   const clearFiles = clearing?.file == null ? chosen : files.filter((f) => f.name === clearing.file && usable(f)).map((f) => f.name);
   const showWorkbookControls = write && tab !== 'missing';
@@ -314,7 +317,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
                     {selected.length ? `Upload ${fileCount(chosen.length)}` : loaded ? 'Upload all results' : 'Upload results'}
                   </Button>
                   {loaded && (
-                    <Menu label="More actions" disabled={busy || !chosen.length}
+                    <Menu label="More actions" disabled={busy || !chosen.length || !canClear}
                       button={(props) => <Button {...props} appearance="secondary" size="sm" iconBefore="ellipsis">More</Button>}>
                       {(close) => <MenuItem onSelect={() => { close(); startClear(); }}><Icon name="eraser" size={14} />Clear results…</MenuItem>}
                     </Menu>
@@ -329,7 +332,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
             viewFailures={() => show('folder', true)}
             dismiss={() => feedback.kind === 'load' ? setDismissedLoad(feedback.run_id) : dismissResult()} />
         )}
-        {clearing && clearFiles.length > 0 && !busy && (
+        {canClear && clearing && clearFiles.length > 0 && !busy && (
           <ClearPanel visible={tab === 'folder'} epic={epic} statuses={statuses} files={clearFiles} close={() => setClearing(null)}
             onPreview={(p) => { setClearing(null); setPreview(p); }} />
         )}
@@ -384,7 +387,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
                       onSuggestion={(s) => { if (f.id != null) void link.mutateAsync({ id: f.id, fn: s.function }).catch(fail); }}
                       detect={() => { if (f.id != null) detect([f.id]); }}
                       process={(operation) => tool(operation, [f.name])} upload={() => send(f.name)}
-                      clear={() => startClear(f.name)} remove={() => setRemoving(f)}
+                      clear={canClear ? () => startClear(f.name) : undefined} remove={() => setRemoving(f)}
                       track={() => void track.mutateAsync(f.name).then(() => toast(`Tracking ${f.name} again`, 'success'), fail)} />
                   ))}
                 </Fragment>
@@ -487,7 +490,7 @@ function Workbook({ epic, file: f, tasks, write, showWorkbookControls, busy, lin
   onTask: (task: string | null) => void; onFunction: (fn: string | null) => void; detect: () => void;
   onSuggestion: (s: Schemas['Suggestion']) => void;
   process: (operation: Schemas['ToolDataIn']['operation']) => void;
-  upload: () => void; clear: () => void; track: () => void; remove: () => void;
+  upload: () => void; clear?: () => void; track: () => void; remove: () => void;
 }) {
   const [picker, setPicker] = useState<'idle' | 'editing' | 'closed'>('idle');
   const editing = picker === 'editing';
@@ -563,7 +566,7 @@ function ToolDataMark({ has }: { has: boolean }) {
 }
 
 function RowMenu({ f, busy, tool, clear, remove, track }: {
-  f: FileRow; busy: boolean; tool: () => void; clear: () => void; remove: () => void; track: () => void;
+  f: FileRow; busy: boolean; tool: () => void; clear?: () => void; remove: () => void; track: () => void;
 }) {
   const missing = f.state === 'missing';
   if (missing && f.id == null) return null;
@@ -578,7 +581,7 @@ function RowMenu({ f, busy, tool, clear, remove, track }: {
               <MenuItem onSelect={() => { close(); tool(); }}>
                 <Icon name="file-check" size={14} />{f.has_tool_data ? 'Check TOOL_DATA' : 'Create TOOL_DATA'}
               </MenuItem>
-              {usable(f) && <MenuItem onSelect={() => { close(); clear(); }}><Icon name="eraser" size={14} />Clear results</MenuItem>}
+              {clear && usable(f) && <MenuItem onSelect={() => { close(); clear(); }}><Icon name="eraser" size={14} />Clear results</MenuItem>}
             </>
           )}
           {f.state === 'untracked'

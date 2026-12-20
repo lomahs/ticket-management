@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Button } from '../../../../shared/ds';
 import { toneOf } from '../../model/tone';
 import { ConfigCard } from './ConfigCard';
@@ -23,6 +24,8 @@ const FLAGS = [
 ] as const;
 
 export function StatusesCard({ json, editable }: { json: string; editable: boolean }) {
+  // Capture which references belong to this row before its text can overlap another key.
+  const rename = useRef<{ row: number; derived: number[]; reasons: number[] } | null>(null);
   return (
     <ConfigCard<ResultStatusJson> name="result_status" title="Result statuses" json={json} editable={editable}
       sub="How a result cell is read: its words, its colour and what it counts as. The first status whose word matches wins.">
@@ -43,11 +46,25 @@ export function StatusesCard({ json, editable }: { json: string; editable: boole
                 const t = toneOf(s.tone);
                 return (
                   <tr key={i}>
-                    <td><TextCell label={`Key of ${s.key}`} mono value={s.key} onChange={(v) => edit((x) => {
-                      const old = x.statuses[i].key;
-                      x.statuses[i].key = v;
-                      if (x.needs_reason) x.needs_reason = x.needs_reason.map((k) => (k === old ? v : k));
-                    })} /></td>
+                    <td><TextCell label={`Key of ${s.key}`} mono value={s.key} onBlur={() => { rename.current = null; }}
+                      onChange={(v) => {
+                        if (rename.current?.row !== i) {
+                          rename.current = {
+                            row: i,
+                            derived: d.statuses.flatMap((r, index) => r.derive?.from === s.key ? [index] : []),
+                            reasons: (d.needs_reason ?? []).flatMap((k, index) => k === s.key ? [index] : []),
+                          };
+                        }
+                        const { derived, reasons } = rename.current;
+                        edit((x) => {
+                          x.statuses[i].key = v;
+                          for (const index of derived) {
+                            const ref = x.statuses[index].derive;
+                            if (ref) ref.from = v;
+                          }
+                          if (x.needs_reason) for (const index of reasons) x.needs_reason[index] = v;
+                        });
+                      }} /></td>
                     <td><TextCell label={`Label of ${s.key}`} value={s.label} onChange={(v) => edit((x) => { x.statuses[i].label = v; })} /></td>
                     <td><WordsField label={`Words of ${s.key}`} words={s.match ?? []} onChange={(w) => edit((x) => { x.statuses[i].match = w; })} /></td>
                     <td>
@@ -79,7 +96,7 @@ export function StatusesCard({ json, editable }: { json: string; editable: boole
                           else delete x.statuses[i].derive;
                         })}>
                         <option value="">—</option>
-                        {d.statuses.filter((o) => o.key && o.key !== s.key).map((o) => <option key={o.key} value={o.key}>{o.key} without PIC</option>)}
+                        {d.statuses.filter((o) => o.key && o.key !== s.key).map((o, index) => <option key={index} value={o.key}>{o.key} without PIC</option>)}
                       </select>
                     </td>
                     <td>

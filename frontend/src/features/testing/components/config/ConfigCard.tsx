@@ -17,17 +17,22 @@ export function ConfigCard<T>({ name, title, sub, json, editable, children }: {
 }) {
   const toast = useToast();
   const save = useSaveConfig();
-  const [draft, setDraft] = useState<T>(() => JSON.parse(json) as T);
+  const [edits, setEdits] = useState<T | null>(null);
+  const saved = JSON.parse(json) as T;
+  const draft = edits ?? saved;
   const [error, setError] = useState<string | null>(null);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(JSON.parse(json));
-  const edit: Edit<T> = (change) => setDraft((d) => {
-    const copy = structuredClone(d);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  const edit: Edit<T> = (change) => setEdits((d) => {
+    const copy = structuredClone(d ?? saved);
     change(copy);
     return copy;
   });
   const run = () => {
     setError(null);
-    save.mutateAsync({ name, json: draft }).then(() => toast(`${title} saved`, 'success'), (e: unknown) => setError(errorMessage(e)));
+    save.mutateAsync({ name, json: draft }).then(() => {
+      setEdits((current) => current === draft ? null : current);
+      toast(`${title} saved`, 'success');
+    }, (e: unknown) => setError(errorMessage(e)));
   };
   return (
     <section className="card" aria-label={title} style={{ minWidth: 0 }}>
@@ -41,7 +46,7 @@ export function ConfigCard<T>({ name, title, sub, json, editable, children }: {
         </div>
         {editable ? (
           <>
-            <Button appearance="subtle" size="sm" iconBefore="undo-2" disabled={!dirty && !error} onClick={() => { setDraft(JSON.parse(json) as T); setError(null); }}>Revert</Button>
+            <Button appearance="subtle" size="sm" iconBefore="undo-2" disabled={!dirty && !error} onClick={() => { setEdits(null); setError(null); }}>Revert</Button>
             <Button size="sm" iconBefore="save" disabled={!dirty || save.isPending} onClick={run}>Save</Button>
           </>
         ) : (

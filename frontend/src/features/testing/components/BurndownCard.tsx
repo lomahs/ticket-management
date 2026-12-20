@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useMeta } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
@@ -10,7 +10,7 @@ import { burndownQuery } from '../api';
 /** Summary's burndown: cases left to test per day, of the phase and file Summary shows. Plan from the Create hours of the Detail plan, actual from the uploaded results. */
 export function BurndownCard({ epic, file, phase }: { epic: string; file?: number; phase?: string }) {
   const today = useMeta().data?.today;
-  const q = useQuery({ ...burndownQuery(epic, file, phase), placeholderData: keepPreviousData });
+  const q = useQuery(burndownQuery(epic, file, phase));
   const [how, setHow] = useState(false);
   return (
     <section className="card" aria-label="Burndown chart" style={{ minWidth: 0 }}>

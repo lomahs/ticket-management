@@ -171,6 +171,13 @@ class ApiTestingTest extends ApiTestSupport {
         assertThat(view.at("/cases/0/file_id").asLong()).isEqualTo(id);
         assertThat(view.at("/rows/0/counts/NG").asInt()).isOne();
         assertThat(view.get("needs_reason")).isNotEmpty();
+        JsonNode metadata = call(get(BASE + "/PAY-1100/summary?metadata=true").with(as(AN))).json();
+        assertThat(metadata.get("files")).hasSize(3);
+        assertThat(metadata.get("rows")).isEmpty();
+        JsonNode filtered = call(get(BASE + "/PAY-1100/cases?file=" + id + "&status=NG").with(as(AN))).json();
+        assertThat(filtered).hasSize(1);
+        assertThat(filtered.at("/0/file_id").asLong()).isEqualTo(id);
+        assertThat(call(get(BASE + "/PAY-1100/cases?file=" + other).with(as(AN))).json()).isEmpty();
         JsonNode blank = call(get(path + empty).with(as(AN))).json();
         assertThat(blank.get("cases")).isEmpty();
         assertThat(blank.get("rows")).isEmpty();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { filterCases, sortCases } from '../features/testing/model/detail';
-import { pivot, sortDaily } from '../features/testing/model/daily';
-import { groupRows, sortSummary, statusTotals } from '../features/testing/model/summary';
+import { attain, pivot, sortDaily } from '../features/testing/model/daily';
+import { executedOf, fileStates, groupRows, sortSummary, statusTotals } from '../features/testing/model/summary';
 import { statuses } from './fixtures/testing';
 import type { Schemas } from '../shared/api/types';
 
@@ -84,6 +84,41 @@ describe('Testing models', () => {
   const daily = [dr(7, 'iPhone 15', '2026-10-05', 'Lan', 3), dr(7, 'iPad Air', '2026-10-05', 'Lan', 2), dr(7, 'iPhone 15', '2026-10-06', 'Huy', 4),
     dr(8, 'iPhone 15', '2026-10-06', 'Lan', 1)];
   const plan = ['2026-10-05', '2026-10-06', '2026-10-07'].map((date) => ({ file_id: 7, date, cases: 5 }));
+
+  it('keeps excluded status columns out of every Daily total', () => {
+    const p = pivot([{ ...daily[0], counts: { OK: 3, OOS: 1, Other: 2 } }], [], {}, undefined, statuses);
+    const d = p.dates[0];
+    for (const level of [d.files[0].rows[0], d.files[0], d, p.totals]) {
+      expect(level.total).toBe(3);
+      expect(level.counts).toEqual({ OK: 3, OOS: 1, Other: 2 });
+    }
+  });
+
+  it('uses only counted executions in Summary', () => {
+    const custom = statuses.map((s) => ({ ...s, excluded: s.key === 'OK' || s.excluded, remaining: false }));
+    expect(executedOf({ counts: { OK: 2, NG: 1 } }, custom)).toBe(1);
+  });
+
+  it('treats an empty result as remaining even when the remaining flag is off', () => {
+    const custom = statuses.map((s) => ({ ...s, remaining: false }));
+    expect(fileStates([sr(7, 'iPhone', 'iPhone', { NG: 1, NYS: 1 })], custom).get(7)).toBe('wip');
+  });
+
+  it('hides plans that round to zero without rounding the raw values used in totals', () => {
+    const tiny = { ...plan[0], cases: 0.003 };
+    const p = pivot([daily[0]], [tiny, { ...tiny, date: plan[1].date }], {});
+    expect(p.days).toEqual([tiny.date]);
+    expect(p.planByDay).toEqual({});
+    for (const level of [p.dates[0].files[0], p.dates[0], p.totals]) {
+      expect(level.plan).toBeUndefined();
+      expect(attain(level)).toBeUndefined();
+    }
+    const boundary = pivot([], [{ ...tiny, cases: 0.005 }], {});
+    expect(boundary.totals.plan).toBe(0.005);
+    const sum = pivot([], [tiny, { ...tiny, file_id: 8 }], {});
+    expect(sum.planByDay[tiny.date]).toBe(0.006);
+    expect(sum.totals.plan).toBe(0.006);
+  });
 
   it('builds the Daily tree: date, file, then device and PIC', () => {
     const p = pivot(daily, plan, {});

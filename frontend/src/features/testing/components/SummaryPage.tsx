@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Icon, IconButton } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
@@ -58,6 +58,21 @@ function Summary({ epic, file, phase, views, setView, clearFile, setPhase }: {
 }) {
   const q = useQuery(summaryQuery(epic));
   const [why, setWhy] = useState(false);
+  const navigate = route.useNavigate();
+  useEffect(() => {
+    const data = q.data;
+    if (!data) return;
+    const clean = (keys: string[] | undefined, excluded: boolean) => {
+      if (!data.manage_scope || !keys) return undefined;
+      const valid = keys.filter((k) => data.scopes.some((g) => g.key === k && g.excluded === excluded));
+      return valid.length === keys.length ? keys : valid.length ? valid : undefined;
+    };
+    const inScopes = clean(views.in.picked, false);
+    const outScopes = clean(views.out.picked, true);
+    if (inScopes !== views.in.picked || outScopes !== views.out.picked) {
+      void navigate({ replace: true, search: (s) => ({ ...s, inScopes, outScopes }) });
+    }
+  }, [navigate, q.data, views.in.picked, views.out.picked]);
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
   if (!q.data.rows.length) {
@@ -169,7 +184,7 @@ function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }
 }) {
   const { mode, per } = view;
   const title = side === 'in' ? 'In scope' : 'Out scope';
-  const picked = view.picked ?? groups.map((g) => g.key);
+  const picked = (v.manage_scope ? view.picked : undefined) ?? groups.map((g) => g.key);
   const pickedSet = new Set(picked);
   const toggle = (key: string) => setView({
     picked: groups.map((g) => g.key).filter((k) => (k === key ? !pickedSet.has(k) : pickedSet.has(k))),
@@ -215,7 +230,7 @@ function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }
     const name = nameOf(r.file_id);
     const where = mode === 'split' ? { device: r.device } : mode === 'family' ? { family: r.family } : {};
     const on = mode === 'combined' ? '' : ` on ${r.device}`;
-    const search = (status: string[]) => ({ anken: epic, status, file: r.file_id, scope: scopeOf, ...where });
+    const search = (status: string[]) => ({ anken: epic, phase, status, file: r.file_id, scope: scopeOf, ...where });
     return (
       <tr key={`${r.file_id}|${r.device}`}>
         <td><Link to="/testing/file" search={{ anken: epic, phase, file: r.file_id }} state={{ testingOrigin: 'summary' }}

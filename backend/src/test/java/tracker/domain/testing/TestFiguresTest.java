@@ -91,4 +91,16 @@ class TestFiguresTest {
         TestingConfig changed = TestingConfig.of(Map.of(TestingConfig.RESULT_STATUS, m.writeValueAsString(statuses)));
         assertThat(TestFigures.summary(Map.of(1L, cases), changed).get(0).counts()).containsEntry("Pending", 0).containsEntry("OK", 1);
     }
+
+    @Test
+    void dailyKeepsExcludedColumnsButNeverExecutesThem() throws Exception {
+        var m = new ObjectMapper();
+        var json = m.readTree(TestingConfig.defaultJson(TestingConfig.RESULT_STATUS));
+        ((ObjectNode) json.at("/statuses/0")).put("excluded", true);
+        var custom = TestingConfig.of(Map.of(TestingConfig.RESULT_STATUS, json.toString()));
+        var day = TestFigures.daily(Map.of(1L, List.of(tc(3, "FPT", "OK", "2026-10-05", "an"),
+                tc(4, "FPT", "NG", "2026-10-05", "an"))), custom).getFirst();
+        assertThat(day.counts()).containsEntry("OK", 1);
+        assertThat(day.executed()).isOne();
+    }
 }

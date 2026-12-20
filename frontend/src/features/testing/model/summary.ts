@@ -69,7 +69,7 @@ export function fileStates(rows: Row[], statuses: Status[]): Map<number, FileSta
       const k = r.counts[s.key] ?? 0;
       if (!k || s.excluded) continue;
       f.n += k;
-      if (s.remaining) f.left += k;
+      if (s.remaining || s.empty) f.left += k;
       if (s.empty) f.empty += k;
     }
     per.set(r.file_id, f);
@@ -79,7 +79,7 @@ export function fileStates(rows: Row[], statuses: Status[]): Map<number, FileSta
 
 /** The cases of a row with an executed status (OK, NG, NG-OK). */
 export const executedOf = (r: { counts: Record<string, number> }, statuses: Status[]) =>
-  statuses.filter((s) => s.executed).reduce((a, s) => a + (r.counts[s.key] ?? 0), 0);
+  statuses.filter((s) => counted(s) && s.executed).reduce((a, s) => a + (r.counts[s.key] ?? 0), 0);
 
 /** A Summary column: the file, the device, the total, a status (`s:` and its key) or the executed share. */
 export type SummaryKey = 'file' | 'device' | 'total' | 'executed' | `s:${string}`;

@@ -3,6 +3,9 @@ package tracker.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static tracker.TestWorkbookFiles.row;
 import static tracker.TestWorkbookFiles.twoDeviceSheet;
 import static tracker.TestWorkbookFiles.workbook;
@@ -17,6 +20,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.annotation.DirtiesContext;
 
 import tracker.DemoTest;
@@ -59,7 +63,7 @@ class TestingServiceTest {
     @Autowired TestingService testing;
     @Autowired TestingWorkspace workspace;
     @Autowired TestWorkbooks workbooks;
-    @Autowired TestingRepository repo;
+    @MockitoSpyBean TestingRepository repo;
     @Autowired SettingsStore store;
     @Autowired IssueRepository issues;
 
@@ -512,6 +516,7 @@ class TestingServiceTest {
         assertThat(testing.daily(SCOPE, EPIC).plan()).extracting(PlanCell::fileId, PlanCell::date, PlanCell::cases)
                 .containsExactlyInAnyOrder(tuple(ita, "2026-10-12", 5.0), tuple(ita, "2026-10-13", 5.0),
                         tuple(uat, "2026-10-12", 3.0), tuple(uat, "2026-10-13", 3.0));
+        assertThat(testing.source(SCOPE, EPIC).phases()).containsSubsequence("ITA", "ITB");
         assertThat(testing.summary(SCOPE, EPIC).phases()).containsExactly("ITA");
         assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::id, TestingService.FileInfo::phase)
                 .containsExactlyInAnyOrder(tuple(ita, "ITA"), tuple(uat, null));
@@ -631,5 +636,56 @@ class TestingServiceTest {
         assertThat(testing.cases(SCOPE, EPIC, List.of("OK"))).hasSize(2)
                 .extracting(TestingService.CaseRow::scopeGroup).containsExactly("FPT", "JP");
         assertThat(testing.cases(SCOPE, EPIC, List.of())).hasSize(4);
+    }
+
+    @Test
+    void dailyPreservesFractionalPlansUntilTheViewAddsThem() {
+        jiraPhases();
+        issues.save(new Issue("PAY-9141", "PAY", EPIC, UAT, IssueKind.SUBTASK, "Refund", "",
+                Status.NYS, "an", "2026-10-12", "2026-10-14", 24, 24, "2026-10-01", "To Do", "Refund", "Refund",
+                StepKind.CREATE, List.of(), List.of()));
+        long id = uploaded("Refund.xlsx", 100, 0);
+        testing.setTask(SCOPE, EPIC, List.of(id), UAT);
+        testing.link(SCOPE, EPIC, id, "Refund");
+        var plan = testing.daily(SCOPE, EPIC).plan();
+        assertThat(plan).hasSize(3);
+        assertThat(plan.stream().mapToDouble(PlanCell::cases).sum()).isCloseTo(100, org.assertj.core.data.Offset.offset(1e-9));
+    }
+
+    @Test
+    void linkedFiguresAvoidReadingTheWholeEpic() {
+        jiraPhases();
+        long a = uploaded("Login.xlsx", 2, 1);
+        long b = uploaded("Pay.xlsx", 3, 1);
+        clearInvocations(repo);
+        assertThat(testing.burndown(SCOPE, EPIC, null, null).linked()).isEmpty();
+        assertThat(testing.functions(SCOPE, EPIC)).isEmpty();
+        verify(repo, never()).cases(EPIC);
+        testing.setTask(SCOPE, EPIC, List.of(a, b), ITA);
+        testing.autoLink(SCOPE, EPIC, List.of());
+        clearInvocations(repo);
+        assertThat(testing.summary(SCOPE, EPIC, true).rows()).isEmpty();
+        assertThat(testing.cases(SCOPE, EPIC, List.of("OK"), a)).hasSize(2);
+        verify(repo).cases(EPIC, a);
+        var view = testing.burndown(SCOPE, EPIC, a, "ITA");
+        assertThat(view.chart().total()).isEqualTo(2);
+        assertThat(view.linked()).singleElement().satisfies(o -> assertThat(o.counts().worked()).isOne());
+        verify(repo).casesForFiles(EPIC, List.of(a));
+        assertThat(testing.functions(SCOPE, EPIC)).hasSize(2);
+        verify(repo).casesForFiles(EPIC, List.of(a, b));
+        verify(repo, never()).cases(EPIC);
+    }
+
+    @Test
+    void batchLinksReadFilesOnceIncludingTheReturnedSource() {
+        jiraPhases();
+        var ids = List.of(uploaded("Login.xlsx", 2, 1), uploaded("Pay.xlsx", 3, 1), uploaded("copy_Pay.xlsx", 2, 0));
+        clearInvocations(repo);
+        testing.setTask(SCOPE, EPIC, ids, ITA);
+        verify(repo).files(EPIC);
+        clearInvocations(repo);
+        assertThat(testing.autoLink(SCOPE, EPIC, ids).results()).extracting(AutoLink::outcome)
+                .containsExactlyInAnyOrder("linked", "linked", "taken");
+        verify(repo).files(EPIC);
     }
 }

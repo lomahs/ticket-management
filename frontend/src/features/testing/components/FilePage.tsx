@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useCanGoBack, useLocation, useRouter } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, Icon, Select } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
@@ -231,13 +231,16 @@ function OpenWork({ view, scope, status, missing, set }: {
   view: View; scope?: string; status?: Schemas['Status']; missing: boolean; set: SetFilters;
 }) {
   const [sort, setSort] = useState<SortBy<CaseKey> | null>(null);
-  const selected = status ? [status] : view.statuses.filter((s) => s.review);
-  const keys = new Set(selected.map((s) => s.key));
-  const cases = view.cases.filter((c) => (!scope || c.scope_group === scope) && keys.has(c.status));
+  const selected = useMemo(() => status ? [status] : view.statuses.filter((s) => s.review), [status, view.statuses]);
   const owes = (c: Schemas['CaseRow']) => lacksReason(c, view.needs_reason);
-  const owing = cases.filter(owes);
+  const { cases, owing } = useMemo(() => {
+    const keys = new Set(selected.map((s) => s.key));
+    const cases = view.cases.filter((c) => (!scope || c.scope_group === scope) && keys.has(c.status));
+    return { cases, owing: cases.filter((c) => lacksReason(c, view.needs_reason)) };
+  }, [selected, scope, view.cases, view.needs_reason]);
   const rows = missing ? owing : cases;
-  const { list, pager, reset } = usePages(sort ? sortCases(rows, sort.key, sort.dir) : rows, 50, JSON.stringify([scope, status?.key, missing]));
+  const sorted = useMemo(() => sort ? sortCases(rows, sort.key, sort.dir) : rows, [rows, sort]);
+  const { list, pager, reset } = usePages(sorted, 50, JSON.stringify([scope, status?.key, missing]));
   return (
     <section className="card" aria-label="Open work">
       <div className="tc-bar">

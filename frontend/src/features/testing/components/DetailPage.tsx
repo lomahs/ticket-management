@@ -1,10 +1,10 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { getRouteApi } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, DateRangeField, TextField } from '../../../shared/ds';
 import { Loading, QueryError } from '../../../shared/ui/states';
-import { casesQuery, summaryQuery } from '../api';
+import { casesQuery, testingMetadataQuery } from '../api';
 import { PhasePicker } from './TableBits';
 import type { SortBy } from '../model/sort';
 import { filesOfPhase, ofPhase } from '../model/summary';
@@ -26,22 +26,30 @@ export function DetailPage() {
 
 /** The statuses, scope groups and files come with the Summary. */
 function Meta({ epic }: { epic: string }) {
-  const q = useQuery(summaryQuery(epic));
+  const q = useQuery(testingMetadataQuery(epic));
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
-  return <Detail epic={epic} v={q.data} />;
+  return <Detail key={epic} epic={epic} v={q.data} />;
 }
 
 /** Detail's normal order: by file, each file's cases as the tool lists them. */
 const BY_FILE: SortBy<CaseKey> = { key: 'file_id', dir: 'asc' };
 
+function caseOptions(rows: Schemas['CaseRow'][]) {
+  return {
+    devices: [...new Set(rows.map((c) => c.device))].sort(),
+    families: [...new Set(rows.map((c) => c.family))].sort(),
+    pics: [...new Set(rows.map((c) => c.pic).filter(Boolean))].sort(),
+  };
+}
+
 function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] }) {
   const search = route.useSearch();
   const v = ofPhase(whole, search.phase);
-  const ids = filesOfPhase(whole.files, search.phase);
+  const ids = useMemo(() => filesOfPhase(whole.files, search.phase), [whole.files, search.phase]);
   const navigate = route.useNavigate();
   const review = v.statuses.filter((s) => s.review).map((s) => s.key);
-  const counting = v.scopes.filter((g) => !g.excluded).map((g) => g.key);
+  const counting = useMemo(() => v.scopes.filter((g) => !g.excluded).map((g) => g.key), [v.scopes]);
   const statuses = search.status ?? review;
   // A saved Detail link may refer to the other scope mode. Preserve intentional empty selections when managed.
   const staleScope = search.scope !== undefined && (!v.manage_scope
@@ -57,20 +65,38 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
   const [page, setPage] = useState(0);
   // the server's order of the statuses, so the same set is one query
   const asked = v.statuses.map((s) => s.key).filter((k) => statuses.includes(k));
-  const cases = useQuery({ ...casesQuery(epic, asked), placeholderData: keepPreviousData });
+  const cases = useQuery(casesQuery(epic, asked, search.file));
   const set = (patch: Partial<typeof search>) => { setPage(0); void navigate({ search: (s) => ({ ...s, ...patch }) }); };
   const toggle = (list: string[], k: string) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
   const files = new Map(v.files.map((f) => [f.id, f.name]));
-  const all = (cases.data ?? []).filter((c) => ids == null || ids.has(c.file_id));
-  const devices = [...new Set(all.map((c) => c.device))].sort();
-  const families = [...new Set(all.map((c) => c.family))].sort();
-  const pics = [...new Set(all.map((c) => c.pic).filter(Boolean))].sort();
-  const shown = sortCases(filterCases(all, {
-    scopes, file: search.file, sheet: search.sheet, device: search.device, family: search.family, pic: pic || undefined, from: range.from || undefined, to: range.to || undefined, q,
-  }), (sort ?? BY_FILE).key, (sort ?? BY_FILE).dir);
+  const all = useMemo(() => (cases.data ?? []).filter((c) => ids == null || ids.has(c.file_id)), [cases.data, ids]);
+  const options = useMemo(() => caseOptions(all), [all]);
+  // A status can hide a valid selection. Only an unfiltered response can prove it is stale.
+  const checkSelection = cases.isSuccess && asked.length > 0 && Boolean(
+    (search.device && !options.devices.includes(search.device)) ||
+    (search.family && !options.families.includes(search.family)) || (pic && !options.pics.includes(pic)));
+  const full = useQuery({ ...casesQuery(epic, [], search.file), enabled: checkSelection });
+  const { devices, families, pics } = useMemo(() => {
+    if (!checkSelection || !full.data) return options;
+    return caseOptions(full.data.filter((c) => ids == null || ids.has(c.file_id)));
+  }, [checkSelection, full.data, ids, options]);
+  const verified = cases.isSuccess && (!checkSelection || (full.isSuccess && !full.isFetching));
+  const device = verified && !devices.includes(search.device ?? '') ? undefined : search.device;
+  const family = verified && !families.includes(search.family ?? '') ? undefined : search.family;
+  const tester = verified && !pics.includes(pic) ? '' : pic;
+  useEffect(() => {
+    if (tester !== pic) setPic('');
+    if (device !== search.device || family !== search.family) {
+      void navigate({ replace: true, search: (s) => ({ ...s, device, family }) });
+    }
+  }, [tester, pic, device, family, search.device, search.family, navigate]);
+  const shown = useMemo(() => sortCases(filterCases(all, {
+    scopes, file: search.file, sheet: search.sheet, device, family, pic: tester, from: range.from, to: range.to, q,
+  }), (sort ?? BY_FILE).key, (sort ?? BY_FILE).dir), [all, scopes, search.file, search.sheet, device, family, tester, range, q, sort]);
+  const sheets = search.sheet ? [search.sheet].flat() : [];
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const at = Math.min(page, pages - 1);
-  const where = search.device ? `d:${search.device}` : search.family ? `f:${search.family}` : '';
+  const where = device ? `d:${search.device}` : family ? `f:${search.family}` : '';
 
   return (
     <>
@@ -92,8 +118,8 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
             {v.files.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
           </select>
           {search.sheet && (
-            <Button appearance="secondary" size="sm" iconAfter="x" aria-label={`Clear sheet filter for ${[search.sheet].flat().join(', ')}`}
-              onClick={() => set({ sheet: undefined })}>Sheet · {[search.sheet].flat().join(', ')}</Button>
+            <Button appearance="secondary" size="sm" iconAfter="x" title={sheets.join(', ')} aria-label={`Clear sheet filter for ${sheets.join(', ')}`}
+              onClick={() => set({ sheet: undefined })}>{sheets.length > 1 ? sheets.length + ' sheets' : 'Sheet · ' + sheets[0]}</Button>
           )}
           <select className="tc-select" aria-label="Device" value={where} style={{ width: 180 }}
             onChange={(e) => {
@@ -101,11 +127,14 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
               set({ device: val.startsWith('d:') ? val.slice(2) : undefined, family: val.startsWith('f:') ? val.slice(2) : undefined });
             }}>
             <option value="">Every device</option>
+            {device && !devices.includes(device) && <option value={'d:' + device}>{device}</option>}
+            {family && !families.includes(family) && <option value={'f:' + family}>{family}</option>}
             <optgroup label="Device types">{families.map((f) => <option key={f} value={`f:${f}`}>{f}</option>)}</optgroup>
             <optgroup label="Devices">{devices.map((d) => <option key={d} value={`d:${d}`}>{d}</option>)}</optgroup>
           </select>
-          <select className="tc-select" aria-label="PIC" value={pic} style={{ width: 150 }} onChange={(e) => { setPic(e.target.value); setPage(0); }}>
+          <select className="tc-select" aria-label="PIC" value={tester} style={{ width: 150 }} onChange={(e) => { setPic(e.target.value); setPage(0); }}>
             <option value="">Every PIC</option>
+            {tester && !pics.includes(tester) && <option value={tester}>{tester}</option>}
             {pics.map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
           <DateRangeField size="sm" from={range.from} to={range.to} onChange={(r) => { setRange(r); setPage(0); }} />

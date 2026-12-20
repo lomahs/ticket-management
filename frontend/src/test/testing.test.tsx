@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as detailModel from '../features/testing/model/detail';
 import { toolIssue } from '../features/testing/model/toolIssue';
 import type { Schemas } from '../shared/api/types';
 import meBa from './fixtures/me-ba.json';
@@ -93,6 +94,28 @@ const asReader = () => server.use(http.get('*/api/v1/me', () => HttpResponse.jso
 const row = async (name: string) => screen.findByRole('row', { name: new RegExp(name.replace('.', '\\.')) });
 
 describe('Testing › Tool', () => {
+  it('uses the Source returned by Upload without fetching it twice', async () => {
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    fireEvent.click(button('Upload all results'));
+    await screen.findByText('Results uploaded');
+    expect(sourceReads).toBe(1);
+  });
+
+  it('keeps both Clear actions unavailable until configuration succeeds', async () => {
+    let fail!: () => void;
+    const config = new Promise<Response>((resolve) => { fail = () => resolve(HttpResponse.error()); });
+    server.use(http.get('*/api/v1/testing/config', () => config));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    expect(button('More actions').disabled).toBe(true);
+    fireEvent.click(button('Actions for TC_Sample_01.xlsx'));
+    expect(screen.queryByRole('menuitem', { name: 'Clear results' })).toBeNull();
+    fail();
+    await screen.findByRole('alert');
+    expect(button('More actions').disabled).toBe(true);
+  });
+
   it('shows whether a file has TOOL_DATA as an icon, with no Cases column, block count or upload line', async () => {
     renderApp('/testing/tool?anken=PAY-1100');
     const withTool = within(await row('TC_Sample_04.xlsx'));
@@ -669,7 +692,7 @@ describe('Testing › Tool', () => {
     expect(screen.getByText(/Load reads the workbooks/)).toBeTruthy();
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(sent).toEqual([{ call: 'PUT', body: { manage: false } }]);
-    expect(summaryReads).toBeGreaterThan(1);
+    expect(summaryReads).toBe(0);
     expect(button('Load').style.background).toBe('var(--button-primary-bg)');
     fireEvent.click(toggle);
     await screen.findByText(/Manage scope turned on/);
@@ -1076,7 +1099,7 @@ describe('Testing › Tool', () => {
     const ITB = '[BookUI][LocalTask] ITB Execute';
     server.use(
       http.get(`${API}/PAY-1100/functions`, () => HttpResponse.json([{ ...functions[1], task: ITB, phase: 'ITB' }, ...functions])),
-      http.get(`${API}/PAY-1100/source`, () => HttpResponse.json({ ...source, files: [...source.files,
+      http.get(`${API}/PAY-1100/source`, () => HttpResponse.json({ ...source, phases: ['ITB', 'ITA'], files: [...source.files,
         { ...source.files[3], id: 11, name: 'ITB-Execute_Checkout.xlsx', task_key: 'BARO-19', task: ITB, function: 'Checkout', phase: 'ITB' }] })),
       http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({ ...summary, phases: ['ITA', 'ITB'] })),
     );
@@ -1084,7 +1107,7 @@ describe('Testing › Tool', () => {
     const files = await screen.findByRole('region', { name: 'Test case files' });
     await within(files).findByRole('row', { name: /^ITB\b/ });
     await waitFor(() => expect(within(files).getAllByRole('row', { name: /^(ITA|ITB|No phase)\b/ }).map((r) => r.textContent?.slice(0, 3)))
-      .toEqual(['ITA', 'ITB', 'No ']));
+      .toEqual(['ITB', 'ITA', 'No ']));
   });
 
   it('deletes a linked workbook from tracking and tracks it again without restoring the upload', async () => {
@@ -1213,6 +1236,56 @@ describe('Testing › Tool', () => {
 });
 
 describe('Testing › Config', () => {
+  it('keeps status references on the original row when a rename passes through NG', async () => {
+    const data = JSON.parse(testingConfig.result_status);
+    data.statuses.push({ key: 'NGX', label: 'Extra' }, { key: 'Fixed', label: 'Fixed', derive: { from: 'NG', when: 'no_pic' } });
+    const config = { ...testingConfig, result_status: JSON.stringify(data) };
+    server.use(http.get('*/api/v1/testing/config', () => HttpResponse.json(config)));
+    renderApp('/testing/config?anken=PAY-1100');
+    const input = await screen.findByLabelText('Key of NGX');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'NG' } });
+    fireEvent.change(input, { target: { value: 'NGY' } });
+    fireEvent.blur(input);
+    expect((screen.getByLabelText('Fixed derived from') as HTMLSelectElement).value).toBe('NG');
+    expect((screen.getByLabelText('Needs a reason for NG') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('Needs a reason for NGY') as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('retains drafts across tabs and keeps derived statuses attached on rename', async () => {
+    renderApp('/testing/config?anken=PAY-1100');
+    fireEvent.change(await screen.findByLabelText('Key of Cancel'), { target: { value: 'Skipped' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Device families' }));
+    await screen.findByText('Words in the device name');
+    fireEvent.click(screen.getByRole('tab', { name: 'Result statuses' }));
+    await screen.findByLabelText('Key of Skipped');
+    expect((screen.getByLabelText('OOS derived from') as HTMLSelectElement).value).toBe('Skipped');
+  });
+
+  it('keeps edits made while a previous save is pending', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => { finish = resolve; });
+    let stored = testingConfig;
+    server.use(http.get('*/api/v1/testing/config', () => HttpResponse.json(stored)),
+      http.put('*/api/v1/testing/config/result_status', async ({ request }) => {
+        const json = await request.json();
+        await gate;
+        stored = { ...testingConfig, result_status: JSON.stringify(json) };
+        return HttpResponse.json(stored);
+      }));
+    renderApp('/testing/config?anken=PAY-1100');
+    const field = await screen.findByLabelText('Label of NG');
+    fireEvent.change(field, { target: { value: 'First' } });
+    fireEvent.click(button('Save'));
+    fireEvent.change(field, { target: { value: 'Second' } });
+    finish();
+    await screen.findByText('Result statuses saved');
+    expect((screen.getByLabelText('Label of NG') as HTMLInputElement).value).toBe('Second');
+    expect(screen.getByText('Unsaved')).toBeTruthy();
+    fireEvent.click(button('Revert'));
+    expect((screen.getByLabelText('Label of NG') as HTMLInputElement).value).toBe('First');
+  });
+
   it('edits a status, saves it and shows the server error on an invalid config', async () => {
     let stored = { ...testingConfig };
     const saved: unknown[] = [];
@@ -1273,6 +1346,29 @@ describe('Testing › File', () => {
       return HttpResponse.json(fileView.cases.filter((c) => !keys.length || keys.includes(c.status)));
     }),
   ));
+
+  it('returns to Tool after opening and closing a ticket', async () => {
+    server.use(http.get('*/api/v1/testing/PAY-1100/files/7', () => HttpResponse.json({ ...fileView,
+      cases: [{ ...fileView.cases[0], ticket_id: 'PAY-1213' }] })));
+    const { router } = renderApp('/testing/tool?anken=PAY-1100');
+    fireEvent.click(await screen.findByRole('link', { name: fileView.file.name }));
+    fireEvent.click(await screen.findByRole('button', { name: 'PAY-1213' }));
+    const panel = await screen.findByRole('complementary', { name: 'Ticket PAY-1213' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(router.state.location.search.ticket).toBeUndefined());
+    fireEvent.click(button('Back'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/testing/tool'));
+  });
+
+  it('keeps a long sheet selection accessible in a compact clear control', async () => {
+    const sheets = Array.from({ length: 25 }, (_, i) => 'Long sheet name number ' + i);
+    const { router } = renderApp('/testing/detail?anken=PAY-1100&file=7&sheet=' + encodeURIComponent(JSON.stringify(sheets)));
+    const clear = await screen.findByRole('button', { name: /Clear sheet filter/ });
+    expect(clear.textContent).toBe('25 sheets');
+    expect(clear.title).toBe(sheets.join(', '));
+    fireEvent.click(clear);
+    await waitFor(() => expect(router.state.location.search.sheet).toBeUndefined());
+  });
 
   it('opens an uploaded file by name and breaks down its counted cases by scope or device and sheet', async () => {
     const { router } = renderApp('/testing?anken=PAY-1100&phase=ITA&inRows=split');
@@ -1383,6 +1479,108 @@ describe('Testing › Summary and Detail', () => {
     expect(await screen.findByText('4 cases')).toBeTruthy();
     expect(screen.queryByRole('columnheader', { name: 'Scope' })).toBeNull();
     await waitFor(() => expect(router.state.location.search.scope).toBeUndefined());
+  });
+
+  it('requests only metadata for the Detail filters', async () => {
+    const asked: string[] = [];
+    server.use(http.get('*/api/v1/testing/PAY-1100/summary', ({ request }) => {
+      asked.push(new URL(request.url).searchParams.get('metadata') ?? '');
+      return HttpResponse.json({ ...summary, rows: [] });
+    }), http.get('*/api/v1/testing/PAY-1100/cases', () => HttpResponse.json(cases)));
+    renderApp('/testing/detail?anken=PAY-1100&file=7');
+    await screen.findByText('Button does nothing');
+    expect(asked).toEqual(['true']);
+  });
+
+  it('keeps the phase and requests only the selected file for a row count', async () => {
+    const asked: string[] = [];
+    server.use(http.get('*/api/v1/testing/PAY-1100/cases', ({ request }) => {
+      asked.push(new URL(request.url).searchParams.get('file') ?? '');
+      return HttpResponse.json(cases);
+    }));
+    const { router } = renderApp('/testing?anken=PAY-1100&phase=ITA');
+    fireEvent.click(await screen.findByRole('link', { name: '2 NG in TC_Sample_02.xlsx' }));
+    await screen.findByText('Button does nothing');
+    expect(asked).toEqual(['7']);
+    expect(router.state.location.search.phase).toBe('ITA');
+  });
+
+  it('ignores and removes obsolete Summary selections when scope is off', async () => {
+    server.use(http.get('*/api/v1/testing/PAY-1100/summary', () => HttpResponse.json({ ...summary, manage_scope: false,
+      scopes: [{ key: 'ALL', label: 'All', excluded: false }], rows: summary.rows.map((r) => ({ ...r, scope_group: 'ALL' })) })));
+    const { router } = renderApp('/testing?anken=PAY-1100&inScopes=["FPT"]');
+    await screen.findByRole('link', { name: fileView.file.name });
+    await waitFor(() => expect(router.state.location.search.inScopes).toBeUndefined());
+  });
+
+  it.each(['device', 'family'] as const)('keeps a valid %s and PIC through a status with no matching cases', async (filter) => {
+    const phone = cases[0];
+    const tablet = { ...phone, status: 'OK', device: 'iPad', family: 'iPad', pic: 'Bo', note: 'Tablet result' };
+    server.use(http.get('*/api/v1/testing/PAY-1100/cases', ({ request }) => {
+      const keys = new URL(request.url).searchParams.getAll('status');
+      return HttpResponse.json([phone, tablet].filter((r) => !keys.length || keys.includes(r.status)));
+    }));
+    const { router } = renderApp('/testing/detail?anken=PAY-1100&file=7&status=[]&' + filter + '=' + encodeURIComponent(phone[filter]));
+    await screen.findByText(phone.note);
+    fireEvent.change(screen.getByLabelText('PIC'), { target: { value: phone.pic } });
+    const chips = within(screen.getByRole('group', { name: 'Statuses' }));
+    fireEvent.click(chips.getByRole('button', { name: 'OK' }));
+    await screen.findByRole('option', { name: 'Bo' });
+    await waitFor(() => expect(chips.getByRole('button', { name: 'OK' }).getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
+    expect(router.state.location.search[filter]).toBe(phone[filter]);
+    expect((screen.getByLabelText('PIC') as HTMLSelectElement).value).toBe(phone.pic);
+    expect(screen.getByText('No case matches these filters.')).toBeTruthy();
+    fireEvent.click(chips.getByRole('button', { name: 'OK' }));
+    expect(await screen.findByText(phone.note)).toBeTruthy();
+    expect(screen.queryByText(tablet.note)).toBeNull();
+  });
+
+  it('clears a PIC and device absent from a new Detail phase', async () => {
+    server.use(http.get('*/api/v1/testing/PAY-1100/cases', () => HttpResponse.json([...cases,
+      { ...cases[0], file_id: 8, device: 'Other phone', pic: 'Bo' }])));
+    const { router } = renderApp('/testing/detail?anken=PAY-1100&device=Other%20phone');
+    await screen.findByRole('option', { name: 'Bo' });
+    fireEvent.change(screen.getByLabelText('PIC'), { target: { value: 'Bo' } });
+    fireEvent.change(screen.getByLabelText('Phase'), { target: { value: 'ITA' } });
+    await waitFor(() => expect(router.state.location.search.device).toBeUndefined());
+    expect(await screen.findByText('Button does nothing')).toBeTruthy();
+  });
+
+  it('hides previous cases until the new status is loaded', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => { finish = resolve; });
+    server.use(http.get('*/api/v1/testing/PAY-1100/cases', async ({ request }) => {
+      if (new URL(request.url).searchParams.has('status')) return HttpResponse.json(cases);
+      await gate;
+      return HttpResponse.json([]);
+    }));
+    renderApp('/testing/detail?anken=PAY-1100');
+    await screen.findByText('Button does nothing');
+    fireEvent.click(within(screen.getByRole('group', { name: 'Statuses' })).getByRole('button', { name: 'All' }));
+    await screen.findAllByText('Loading…');
+    expect(screen.queryByText('Button does nothing')).toBeNull();
+    finish();
+    await screen.findByText('No case matches these filters.');
+  });
+
+  it.each(['detail', 'file'])('does not sort again on page changes in %s', async (page) => {
+    const many = Array.from({ length: 55 }, (_, i) => ({ ...cases[0], row: i + 1, case_no: String(i + 1) }));
+    server.use(http.get('*/api/v1/testing/PAY-1100/cases', () => HttpResponse.json(many)),
+      http.get('*/api/v1/testing/PAY-1100/files/7', () => HttpResponse.json({ ...fileView, cases: many })));
+    const spy = vi.spyOn(detailModel, 'sortCases');
+    try {
+      renderApp('/testing/' + page + '?anken=PAY-1100&file=7');
+      const table = await screen.findByRole('table', { name: 'Cases' });
+      fireEvent.click(within(table).getByRole('button', { name: 'No.' }));
+      expect(spy).toHaveBeenCalled();
+      spy.mockClear();
+      fireEvent.click(button('Next'));
+      expect(within(table).getAllByRole('row')).toHaveLength(6);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('opens Detail on a count with its filters', async () => {
@@ -1687,6 +1885,16 @@ describe('Testing › Summary and Detail', () => {
 });
 
 describe('Testing › Daily', () => {
+  it('drops obsolete device and PIC and formats fractional plans in both views', async () => {
+    server.use(http.get('*/api/v1/testing/PAY-1100/daily', () => HttpResponse.json({ ...dailyView,
+      plan: [{ file_id: 7, date: '2026-10-05', cases: 10 / 3 }] })));
+    const { router } = renderApp('/testing/daily?anken=PAY-1100&device=Gone&pic=Gone');
+    await screen.findByText(/3.33 planned/);
+    expect(router.state.location.search.device).toBeUndefined();
+    expect(router.state.location.search.pic).toBeUndefined();
+    expect(screen.getByRole('img', { name: /Executed per day/ }).querySelector('[title*="plan 3.33"]')).toBeTruthy();
+  });
+
   it('lists each day by file, device and PIC, sorts and hides the plan for one PIC', async () => {
     server.use(
       http.get(`${API}/PAY-1100/daily`, () => HttpResponse.json(dailyView)),
@@ -1741,6 +1949,23 @@ describe('Testing › Daily by phase', () => {
 });
 
 describe('Testing › Summary burndown', () => {
+  it('does not display a previous phase chart while the selected phase loads', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => { finish = resolve; });
+    server.use(http.get('*/api/v1/testing/PAY-1100/burndown', async ({ request }) => {
+      if (new URL(request.url).searchParams.has('phase')) await gate;
+      return HttpResponse.json(burndownView);
+    }));
+    renderApp('/testing?anken=PAY-1100');
+    const chart = within(await screen.findByRole('region', { name: 'Burndown chart' }));
+    await chart.findByRole('img');
+    fireEvent.change(screen.getByLabelText('Phase'), { target: { value: 'ITA' } });
+    await chart.findByText('Loading…');
+    expect(chart.queryByRole('img')).toBeNull();
+    finish();
+    await chart.findByRole('img');
+  });
+
   it('draws the burndown chart on Summary for the phase and file it shows, and has no Burndown tab', async () => {
     const asked: { file: string | null; phase: string | null }[] = [];
     server.use(

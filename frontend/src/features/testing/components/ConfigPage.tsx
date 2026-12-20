@@ -28,14 +28,12 @@ export function ConfigPage() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%', minWidth: 0 }}>
       <TestingHead at="/testing/config" title="Config" />
       <Tabs tabs={TABS} value={tab} onChange={(t) => void navigate({ search: (s) => ({ ...s, tab: t === 'result_status' ? undefined : t }) })} />
-      {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : (() => {
-        const json = q.data[tab] ?? '{}';
-        // a saved setting comes back as new text: the card starts again from it
-        if (tab === 'result_status') return <StatusesCard key={json} json={json} editable={admin} />;
-        if (tab === 'scope_groups') return <ScopesCard key={json} json={json} editable={admin} />;
-        if (tab === 'device_groups') return <DevicesCard key={json} json={json} editable={admin} />;
-        return <LabelsCard key={json} json={json} editable={admin} />;
-      })()}
+      {q.isPending ? <Loading /> : q.isError ? <QueryError error={q.error} /> : <>
+        <div hidden={tab !== 'result_status'}><StatusesCard json={q.data.result_status} editable={admin} /></div>
+        <div hidden={tab !== 'scope_groups'}><ScopesCard json={q.data.scope_groups} editable={admin} /></div>
+        <div hidden={tab !== 'device_groups'}><DevicesCard json={q.data.device_groups} editable={admin} /></div>
+        <div hidden={tab !== 'sheet_labels'}><LabelsCard json={q.data.sheet_labels} editable={admin} /></div>
+      </>}
     </div>
   );
 }

@@ -985,6 +985,7 @@ a.tc-kpi:hover { text-decoration: none; }
 .tc-filter:enabled:hover { background: var(--surface-hover); }
 .tc-filter[aria-pressed="true"]:enabled:hover { filter: brightness(0.97); }
 .tc-sort { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.tc-daily-row { display: flex; align-items: center; gap: 8px; }
 .tc-bars { display: flex; align-items: stretch; gap: 4px; height: 180px; overflow: auto hidden; padding-top: 4px; }
 .tc-bar-col { flex: 1 0 28px; max-width: 56px; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 28px; }
 .tc-bar-track { position: relative; flex: 1; width: 100%; border-bottom: 1px solid var(--border-strong); }

@@ -4626,6 +4626,14 @@
               "type" : "string"
             }
           }
+        }, {
+          "in" : "query",
+          "name" : "file",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
         } ],
         "responses" : {
           "200" : {
@@ -5107,6 +5115,14 @@
           "required" : true,
           "schema" : {
             "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "metadata",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
           }
         } ],
         "responses" : {
@@ -11224,9 +11240,15 @@
           },
           "path" : {
             "type" : [ "string", "null" ]
+          },
+          "phases" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
           }
         },
-        "required" : [ "files", "loaded_at", "manage_scope", "path" ]
+        "required" : [ "files", "loaded_at", "manage_scope", "path", "phases" ]
       },
       "StartIn" : {
         "type" : "object",

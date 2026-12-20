@@ -9,6 +9,8 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import tracker.TrackerTest;
@@ -22,6 +24,7 @@ class TestingPersistenceTest {
     static final String AT = "2026-10-07T09:00:00Z";
 
     @Autowired TestingRepository repo;
+    @MockitoSpyBean JdbcTemplate template;
     @Autowired JdbcClient jdbc;
 
     @Test
@@ -30,7 +33,7 @@ class TestingPersistenceTest {
         repo.saveManageScope(EPIC, false);
         repo.saveFolder(EPIC, "/tmp/a");
         repo.saveFolder(EPIC, "/tmp/b");
-        assertThat(new JdbcTestingRepository(jdbc).manageScope(EPIC)).isFalse();
+        assertThat(new JdbcTestingRepository(jdbc, template).manageScope(EPIC)).isFalse();
         assertThat(repo.manageScope("PAY-2000")).isTrue();
         repo.saveManageScope(EPIC, true);
         assertThat(repo.manageScope(EPIC)).isTrue();
@@ -123,5 +126,14 @@ class TestingPersistenceTest {
         repo.saveConfig("result_status", "{\"a\":1}", "Minh", AT);
         repo.saveConfig("result_status", "{\"a\":2}", "Minh", AT);
         assertThat(repo.configs()).containsExactly(Map.entry("result_status", "{\"a\":2}"));
+    }
+
+    @Test
+    void uploadBatchesCasesInWorkbookOrder() {
+        var rows = java.util.stream.IntStream.range(3, 503).mapToObj(i -> tc(i, "OK")).toList();
+        long id = repo.upload(EPIC, "Many.xlsx", 1, rows, "Minh", AT);
+        assertThat(repo.cases(EPIC, id)).isEqualTo(rows);
+        org.mockito.Mockito.verify(template).batchUpdate(org.mockito.ArgumentMatchers.contains("INSERT INTO test_case"),
+                org.mockito.ArgumentMatchers.<Object[]>anyList());
     }
 }

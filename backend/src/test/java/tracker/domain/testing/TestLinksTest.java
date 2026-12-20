@@ -62,4 +62,20 @@ class TestLinksTest {
         Candidate noPhase = new Candidate("PAY-3", "UAT Execute", "Function 1", null);
         assertThat(TestLinks.suggest("ITA-Execute_Function 1.xlsx", List.of(ITA_LOGIN, noPhase))).isEqualTo(ITA_LOGIN);
     }
+
+    @Test
+    void suggestionUsesTheRelativePathForCreateAndPhaseWords() {
+        var ita = new Candidate("PAY-1", "ITA Execute", "Login", "ITA");
+        var itb = new Candidate("PAY-2", "ITB Execute", "Login", "ITB");
+        assertThat(TestLinks.suggest("ITA/Execute_Login.xlsx", List.of(ita, itb))).isEqualTo(ita);
+        assertThat(TestLinks.suggest("Create/Execute_Login.xlsx", List.of(ita))).isNull();
+    }
+
+    @Test
+    void suggestionIgnoresSpacingInTheFunctionSuffix() {
+        var book = new Candidate("PAY-1", "ITA Execute", "Book-Detail", "ITA");
+        assertThat(TestLinks.suggest("ITA/ITA-Execute_Book - Detail.xlsx", List.of(book))).isEqualTo(book);
+        assertThat(TestLinks.suggest("ITA-Execute_Function1.xlsx", List.of(ITA_LOGIN))).isEqualTo(ITA_LOGIN);
+        assertThat(TestLinks.suggest("ITA-Create_Function1.xlsx", List.of(ITA_LOGIN))).isNull();
+    }
 }

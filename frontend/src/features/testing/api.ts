@@ -39,6 +39,12 @@ export const summaryQuery = (epic: string) => ({
   queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/summary', path(epic))),
 });
 
+/** Filter options without computing the Summary rows. */
+export const testingMetadataQuery = (epic: string) => ({
+  queryKey: key(epic, 'metadata'),
+  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/summary', { params: { path: { epic }, query: { metadata: true } } })),
+});
+
 export const dailyQuery = (epic: string) => ({
   queryKey: key(epic, 'daily'),
   queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/daily', path(epic))),
@@ -49,19 +55,19 @@ export const burndownQuery = (epic: string, file?: number, phase?: string) => ({
   queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/burndown', { params: { path: { epic }, query: { ...(file ? { file } : {}), ...(phase ? { phase } : {}) } } })),
 });
 
-export const casesQuery = (epic: string, statuses: string[]) => ({
-  queryKey: key(epic, 'cases', statuses),
-  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/cases', { params: { path: { epic }, query: statuses.length ? { status: statuses } : {} } })),
+export const casesQuery = (epic: string, statuses: string[], file?: number) => ({
+  queryKey: key(epic, 'cases', statuses, file ?? null),
+  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/cases', { params: { path: { epic }, query: { file, status: statuses.length ? statuses : undefined } } })),
 });
 
-/** A write of the anken's test cases: the answer is the new Tool view, and every Testing query of the anken is read again. */
+/** A write of the anken's test cases: the answer is the new Tool view, and the anken's other Testing queries are invalidated. */
 function useTestingWrite<A>(epic: string, fn: (args: A) => Promise<Schemas['SourceView']>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
     onSuccess: (view) => {
       qc.setQueryData(key(epic, 'source'), view);
-      return qc.invalidateQueries({ queryKey: key(epic) });
+      return qc.invalidateQueries({ queryKey: key(epic), predicate: (q) => q.queryKey[2] !== 'source' });
     },
   });
 }
@@ -137,7 +143,7 @@ export function useAutoLink(epic: string) {
     mutationFn: (files: number[]) => unwrap(http.POST('/api/v1/testing/{epic}/auto-link', { ...path(epic), body: { files } })),
     onSuccess: (view) => {
       qc.setQueryData(key(epic, 'source'), view.source);
-      return qc.invalidateQueries({ queryKey: key(epic) });
+      return qc.invalidateQueries({ queryKey: key(epic), predicate: (q) => q.queryKey[2] !== 'source' });
     },
   });
 }

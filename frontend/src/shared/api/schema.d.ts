@@ -4223,6 +4223,7 @@ export interface components {
             loaded_at: string | null;
             manage_scope: boolean;
             path: string | null;
+            phases: string[];
         };
         StartIn: {
             key: string;
@@ -8245,6 +8246,7 @@ export interface operations {
         parameters: {
             query?: {
                 status?: string[];
+                file?: number;
             };
             header?: never;
             path: {
@@ -8609,7 +8611,9 @@ export interface operations {
     };
     summary: {
         parameters: {
-            query?: never;
+            query?: {
+                metadata?: boolean;
+            };
             header?: never;
             path: {
                 epic: string;

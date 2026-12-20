@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,8 +19,10 @@ import tracker.domain.testing.TestCase;
 @Repository
 class JdbcTestingRepository implements TestingRepository {
     private final JdbcClient jdbc;
+    private final JdbcTemplate template;
 
-    JdbcTestingRepository(JdbcClient jdbc) {
+    JdbcTestingRepository(JdbcClient jdbc, JdbcTemplate template) {
+        this.template = template;
         this.jdbc = jdbc;
     }
 
@@ -97,14 +100,13 @@ class JdbcTestingRepository implements TestingRepository {
         long id = jdbc.sql("SELECT id FROM test_file WHERE epic_key = :epic AND name = :name").param("epic", epic).param("name", name)
                 .query(Long.class).single();
         jdbc.sql("DELETE FROM test_case WHERE file_id = :id").param("id", id).update();
-        for (TestCase c : cases) {
-            jdbc.sql("""
+        if (!cases.isEmpty()) {
+            template.batchUpdate("""
                     INSERT INTO test_case (file_id, sheet, device, row_no, case_no, scope, result, test_date, pic, ticket_id, note)
-                    VALUES (:id, :sheet, :device, :row, :no, :scope, :result, :date, :pic, :ticket, :note)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (file_id, sheet, device, row_no) DO NOTHING
-                    """).param("id", id).param("sheet", c.sheet()).param("device", c.device()).param("row", c.row())
-                    .param("no", c.caseNo()).param("scope", c.scope()).param("result", c.result()).param("date", c.testDate())
-                    .param("pic", c.pic()).param("ticket", c.ticketId()).param("note", c.note()).update();
+                    """, cases.stream().map(c -> new Object[]{id, c.sheet(), c.device(), c.row(), c.caseNo(), c.scope(),
+                    c.result(), c.testDate(), c.pic(), c.ticketId(), c.note()}).toList());
         }
         return id;
     }
@@ -127,14 +129,24 @@ class JdbcTestingRepository implements TestingRepository {
 
     @Override
     public Map<Long, List<TestCase>> cases(String epic) {
+        return readCases(epic, null);
+    }
+
+    @Override
+    public Map<Long, List<TestCase>> casesForFiles(String epic, List<Long> ids) {
+        return ids.isEmpty() ? Map.of() : readCases(epic, ids);
+    }
+
+    private Map<Long, List<TestCase>> readCases(String epic, @Nullable List<Long> ids) {
         Map<Long, List<TestCase>> out = new LinkedHashMap<>();
-        jdbc.sql("""
+        var query = jdbc.sql("""
                 SELECT c.* FROM test_case c JOIN test_file f ON f.id = c.file_id WHERE f.epic_key = :epic
-                ORDER BY f.name, c.rowid
-                """).param("epic", epic)
-                .query((r, n) -> Map.entry(r.getLong("file_id"), readCase(r)))
-                .list().forEach(e -> out.computeIfAbsent(e.getKey(), k -> new java.util.ArrayList<>()).add(e.getValue()));
-        return out;
+                """ + (ids == null ? "" : " AND c.file_id IN (:ids)") + " ORDER BY f.name, c.rowid").param("epic", epic);
+        if (ids != null) query.param("ids", ids);
+        return query.query(rs -> {
+            while (rs.next()) out.computeIfAbsent(rs.getLong("file_id"), k -> new java.util.ArrayList<>()).add(readCase(rs));
+            return out;
+        });
     }
 
     @Override

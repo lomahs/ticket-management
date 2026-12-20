@@ -24,6 +24,8 @@ export function filterCases(cases: Case[], f: CaseFilter): Case[] {
 
 export type CaseKey = 'file_id' | 'sheet' | 'device' | 'case_no' | 'scope' | 'status' | 'test_date' | 'pic' | 'ticket_id' | 'note';
 
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 /** Sorted on one column, numbers in number order ("2" before "10"); blanks last either way; ties keep their order. */
 export function sortCases(cases: Case[], key: CaseKey, dir: 'asc' | 'desc'): Case[] {
   const text = (c: Case) => {
@@ -35,6 +37,6 @@ export function sortCases(cases: Case[], key: CaseKey, dir: 'asc' | 'desc'): Cas
     const x = text(a);
     const y = text(b);
     if (!x || !y) return x === y ? 0 : x ? -1 : 1;
-    return sign * x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' });
+    return sign * collator.compare(x, y);
   });
 }

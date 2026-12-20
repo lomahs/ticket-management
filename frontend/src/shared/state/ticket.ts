@@ -1,4 +1,4 @@
-import { getRouteApi, useNavigate } from '@tanstack/react-router';
+import { getRouteApi, useLocation, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 
 const root = getRouteApi('__root__');
@@ -12,7 +12,9 @@ export function useTicketKey(): string | undefined {
 export function useOpenTicket(): (key: string | null) => void {
   // Not root.useNavigate(): that resolves '.' from '/', which redirects to /my-work and drops ?ticket.
   const navigate = useNavigate();
-  return (key) => navigate({ to: '.', search: (prev) => ({ ...prev, ticket: key ?? undefined }) });
+  // Keep the File page's return entry directly behind it while the ticket panel opens and closes.
+  const fromFile = useLocation({ select: (l) => l.pathname === '/testing/file' });
+  return (key) => navigate({ to: '.', ...(fromFile && { replace: true, state: true }), search: (prev) => ({ ...prev, ticket: key ?? undefined }) });
 }
 
 /** A way back from the ticket panel to the panel it was opened from (Planning's function panel). */

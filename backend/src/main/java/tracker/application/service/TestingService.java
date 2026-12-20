@@ -30,10 +30,8 @@ import tracker.application.service.TestingRuns.RunView;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
-import tracker.domain.Numbers;
 import tracker.application.AppError.Invalid;
 import tracker.application.AppError.NotFound;
-import tracker.application.TrackerContext;
 import tracker.application.TrackerContextLoader;
 import tracker.application.ports.FolderDialog;
 import tracker.application.ports.TestWorkbooks;
@@ -162,7 +160,7 @@ public class TestingService {
     }
 
     /** @param loadedAt when the folder was last loaded; null when it was not since the app started */
-    public record SourceView(boolean manageScope, @Nullable String path, @Nullable String loadedAt, List<FileRow> files) {
+    public record SourceView(boolean manageScope, @Nullable String path, @Nullable String loadedAt, List<FileRow> files, List<String> phases) {
     }
 
     public record ClearResult(String file, List<ClearBlock> blocks, int rows, @Nullable String error) {
@@ -215,14 +213,17 @@ public class TestingService {
     // ---- Source: folder, Load, Upload ----
 
     public SourceView source(AnkenScope scope, String epic) {
+        return source(epic, repo.files(epic), jira(epic));
+    }
+
+    private SourceView source(String epic, List<TestFile> files, Jira j) {
         String path = repo.folder(epic);
         Preview p = preview(epic, path);
         TestingConfig c = config(epic);
         Map<String, TestFile> stored = new TreeMap<>(TestingWorkspace.NAME_ORDER);
-        repo.files(epic).forEach(f -> stored.put(f.name(), f));
+        files.forEach(f -> stored.put(f.name(), f));
         Map<Long, List<TestCase>> storedCases = repo.cases(epic);
         Set<String> untracked = repo.untracked(epic);
-        Jira j = jira(epic);
         Map<String, String> phases = j.phases();
         Set<List<String>> held = new HashSet<>();
         stored.values().forEach(f -> {
@@ -271,7 +272,7 @@ public class TestingService {
                     f == null ? null : f.uploadedAt(), f == null ? null : f.uploadedBy(), f == null ? null : phaseOf(phases, f),
                     suggestion(name, f, free)));
         }
-        return new SourceView(c.manageScope(), path, p == null ? null : p.loadedAt(), rows);
+        return new SourceView(c.manageScope(), path, p == null ? null : p.loadedAt(), rows, j.phaseOrder());
     }
 
     private static @Nullable Suggestion suggestion(String name, @Nullable TestFile f, List<TestLinks.Candidate> free) {
@@ -418,15 +419,22 @@ public class TestingService {
      */
     public SourceView setTask(AnkenScope scope, String epic, List<Long> fileIds, @Nullable String taskKey) {
         if (fileIds == null || fileIds.isEmpty()) throw new Invalid("Choose at least one file", "files");
-        List<TestFile> files = fileIds.stream().map(id -> fileOf(epic, id)).toList();
-        String name = null;
-        if (!blank(taskKey)) {
-            name = PhaseGroups.taskName(executeTask(epic, taskKey).summary());
+        List<TestFile> files = repo.files(epic);
+        List<TestFile> targets = selectedFiles(files, fileIds);
+        Jira jira = jira(epic);
+        String key = blank(taskKey) ? null : taskKey;
+        String name = key == null ? null : PhaseGroups.taskName(executeTask(jira, key).summary());
+        Map<Long, TestFile> changed = new HashMap<>();
+        for (TestFile f : targets) {
+            if (Objects.equals(f.taskKey(), key)) continue;
+            repo.setTask(f.id(), key, name);
+            changed.put(f.id(), f.withLink(key, name, null));
         }
-        for (TestFile f : files) {
-            if (!Objects.equals(f.taskKey(), blank(taskKey) ? null : taskKey)) repo.setTask(f.id(), blank(taskKey) ? null : taskKey, name);
-        }
-        return source(scope, epic);
+        return updatedSource(epic, files, jira, changed);
+    }
+
+    private SourceView updatedSource(String epic, List<TestFile> files, Jira jira, Map<Long, TestFile> changed) {
+        return source(epic, files.stream().map(f -> changed.getOrDefault(f.id(), f)).toList(), jira);
     }
 
     /** Links a file to a function of its Task (spec 2026-12-18, rules 3, 4); null unlinks it. */
@@ -451,10 +459,16 @@ public class TestingService {
      * every file with a Task and no function. Several matches or none: the file is left for the user.
      */
     public AutoLinkView autoLink(AnkenScope scope, String epic, List<Long> fileIds) {
+        List<TestFile> files = repo.files(epic);
         List<TestFile> targets = fileIds == null || fileIds.isEmpty()
-                ? repo.files(epic).stream().filter(f -> f.taskKey() != null && f.functionName() == null).toList()
-                : fileIds.stream().map(id -> fileOf(epic, id)).toList();
+                ? files.stream().filter(f -> f.taskKey() != null && f.functionName() == null).toList()
+                : selectedFiles(files, fileIds);
+        Set<List<String>> held = new HashSet<>();
+        for (TestFile file : files) {
+            if (file.taskName() != null && file.functionName() != null) held.add(List.of(file.taskName(), file.functionName()));
+        }
         Jira j = jira(epic);
+        Map<Long, TestFile> changed = new HashMap<>();
         List<AutoLink> out = new ArrayList<>();
         for (TestFile f : targets.stream().sorted(java.util.Comparator.comparing(TestFile::name, TestingWorkspace.NAME_ORDER)).toList()) {
             if (f.taskKey() == null) {
@@ -471,19 +485,20 @@ public class TestingService {
                 continue;
             }
             String fn = found.get(0);
-            if (holder(epic, f, fn) != null) {
+            if (!held.add(List.of(f.taskName(), fn))) {
                 out.add(new AutoLink(f.id(), f.name(), fn, "taken"));
                 continue;
             }
             repo.link(f.id(), fn);
+            changed.put(f.id(), f.withLink(f.taskKey(), f.taskName(), fn));
             out.add(new AutoLink(f.id(), f.name(), fn, "linked"));
         }
-        return new AutoLinkView(out, source(scope, epic));
+        return new AutoLinkView(out, updatedSource(epic, files, j, changed));
     }
 
     /** The Execute Task of the anken in Jira with this key; Invalid when there is none. */
-    private Issue executeTask(String epic, String taskKey) {
-        Issue task = jira(epic).parents().get(taskKey);
+    private static Issue executeTask(Jira jira, String taskKey) {
+        Issue task = jira.parents().get(taskKey);
         if (task == null) throw new Invalid(taskKey + " is not a Task of the anken in Jira", "task");
         if (!TestLinks.isExecute(task.summary())) {
             throw new Invalid(task.summary() + " is not an Execute Task: link the file to the Execute Task of its phase", "task");
@@ -502,7 +517,7 @@ public class TestingService {
      * sub-tasks, and each Execute Task's phase (spec 2026-12-18): read from every synced issue, declared in Phase & Task or not.
      */
     private record Jira(Map<String, Issue> parents, List<Issue> tasks, Map<String, List<String>> functions,
-                        Map<List<String>, Issue> creates, Map<String, String> phases) {
+                        Map<List<String>, Issue> creates, Map<String, String> phases, List<String> phaseOrder) {
         List<String> functionsOf(String taskKey) {
             return functions.getOrDefault(taskKey, List.of());
         }
@@ -531,7 +546,7 @@ public class TestingService {
             String phase = st.trackedPhase(t.summary());
             if (phase != null) phases.put(t.key(), phase);
         });
-        return new Jira(parents, tasks, functions, creates, phases);
+        return new Jira(parents, tasks, functions, creates, phases, st.phases());
     }
 
     // ---- Tool: TOOL_DATA and Clear results ----
@@ -625,18 +640,23 @@ public class TestingService {
 
     /** The functions files are linked to, with their Create Plan Estimation and the file's counts (spec 2026-12-18, rule 10). */
     public List<FunctionOption> functions(AnkenScope scope, String epic) {
-        return options(scope, epic, config(epic));
-    }
-
-    private List<FunctionOption> options(AnkenScope scope, String epic, TestingConfig c) {
         List<TestFile> linked = linkedFiles(epic);
         if (linked.isEmpty()) return List.of();
-        Map<Long, List<TestCase>> cases = repo.cases(epic);
         Jira j = jira(epic);
+        TestingConfig c = config(epic);
+        Map<Long, List<TestCase>> cases = linkedCases(epic, linked);
         Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
-        WorkCalendar cal = context.load(scope).cal;
-        return linked.stream().map(f -> new FunctionOption(f.taskName(), f.functionName(), phaseOf(j.phases(), f),
-                createPlan(f, lines, j, cal).estimateH(), f.id(), TestFigures.functionCounts(cases.getOrDefault(f.id(), List.of()), c))).toList();
+        return linked.stream().map(f -> {
+            var fn = lines.getOrDefault(List.of(f.taskName(), f.functionName()), List.of());
+            Issue create = j.creates().get(List.of(f.taskKey(), f.functionName()));
+            double estimate = !fn.isEmpty() ? createEstimate(fn) : create == null ? 0 : create.estimateH();
+            return new FunctionOption(f.taskName(), f.functionName(), phaseOf(j.phases(), f), estimate, f.id(),
+                    TestFigures.functionCounts(cases.getOrDefault(f.id(), List.of()), c));
+        }).toList();
+    }
+
+    private Map<Long, List<TestCase>> linkedCases(String epic, List<TestFile> files) {
+        return repo.casesForFiles(epic, files.stream().map(TestFile::id).toList());
     }
 
     /** The files linked to a function of a Task. */
@@ -675,13 +695,18 @@ public class TestingService {
     }
 
     public SummaryView summary(AnkenScope scope, String epic) {
+        return summary(scope, epic, false);
+    }
+
+    public SummaryView summary(AnkenScope scope, String epic, boolean metadata) {
         TestingConfig c = config(epic);
-        List<FileInfo> files = fileInfos(scope, epic);
+        Jira j = jira(epic);
+        List<FileInfo> files = repo.files(epic).stream().map(f -> fileInfo(f, j.phases())).toList();
         Set<String> used = new HashSet<>();
         files.forEach(f -> { if (f.phase() != null) used.add(f.phase()); });
-        List<String> phases = context.load(scope).settings.structureOf(epic).phases().stream().filter(used::contains).toList();
+        List<String> phases = j.phaseOrder().stream().filter(used::contains).toList();
         return new SummaryView(c.manageScope(), c.statuses().statuses(), c.scopes().groups(), files,
-                TestFigures.summary(repo.cases(epic), c), phases);
+                metadata ? List.of() : TestFigures.summary(repo.cases(epic), c), phases);
     }
 
     /** Executed cases per file, device, day and PIC, with each linked file's plan of the day (R19). */
@@ -689,8 +714,8 @@ public class TestingService {
         TestingConfig c = config(epic);
         Map<Long, List<TestCase>> cases = repo.cases(epic);
         List<PlanCell> plan = new ArrayList<>();
-        for (FunctionTests f : functionTests(scope, epic, c, cases, null, null)) {
-            f.planPerDay().forEach((d, n) -> plan.add(new PlanCell(f.fileId(), d, Numbers.round(n, 2))));
+        for (FunctionTests f : functionTests(scope, epic, c, cases, null, null).tests()) {
+            f.planPerDay().forEach((d, n) -> plan.add(new PlanCell(f.fileId(), d, n)));
         }
         return new TestDailyView(TestFigures.daily(cases, c), plan);
     }
@@ -698,21 +723,21 @@ public class TestingService {
     /** The burndown in cases of every linked file, of one, or of one phase's (R14–R17; spec 2026-12-13, rule 11). */
     public TestBurndownView burndown(AnkenScope scope, String epic, @Nullable Long fileId, @Nullable String phase) {
         TestingConfig c = config(epic);
-        Map<Long, List<TestCase>> cases = repo.cases(epic);
-        List<FunctionTests> fns = functionTests(scope, epic, c, cases, fileId, phase);
-        TrackerContext ctx = context.load(scope);
-        Set<Long> ids = new HashSet<>();
-        fns.forEach(f -> ids.add(f.fileId()));
-        List<FunctionOption> linked = options(scope, epic, c).stream().filter(o -> o.fileId() != null && ids.contains(o.fileId())).toList();
-        return new TestBurndownView(TestPlan.burndown(fns, ctx.today, ctx.cal::visible), linked);
+        var data = functionTests(scope, epic, c, null, fileId, phase);
+        return new TestBurndownView(TestPlan.burndown(data.tests(), context.today(), data.visible()), data.options());
     }
 
     /** The cases whose status is one of {@code statuses} (all when none is given), classified by the config now. */
     public List<CaseRow> cases(AnkenScope scope, String epic, List<String> statuses) {
+        return cases(scope, epic, statuses, null);
+    }
+
+    public List<CaseRow> cases(AnkenScope scope, String epic, List<String> statuses, @Nullable Long file) {
         TestingConfig c = config(epic);
         Set<String> wanted = statuses == null ? Set.of() : new HashSet<>(statuses);
         List<CaseRow> out = new ArrayList<>();
-        repo.cases(epic).forEach((id, list) -> {
+        Map<Long, List<TestCase>> cases = file == null ? repo.cases(epic) : Map.of(file, repo.cases(epic, file));
+        cases.forEach((id, list) -> {
             for (TestCase tc : list) {
                 String status = c.statuses().classify(tc.result(), tc.pic());
                 if (!wanted.isEmpty() && !wanted.contains(status)) continue;
@@ -866,14 +891,19 @@ public class TestingService {
         }
     }
 
+    private static List<TestFile> selectedFiles(List<TestFile> files, List<Long> ids) {
+        Map<Long, TestFile> byId = new HashMap<>();
+        files.forEach(f -> byId.put(f.id(), f));
+        return ids.stream().distinct().map(id -> {
+            TestFile file = byId.get(id);
+            if (file == null) throw new NotFound("Test case file " + id + " is not in the anken", "id");
+            return file;
+        }).toList();
+    }
+
     private TestFile fileOf(String epic, long fileId) {
         return repo.files(epic).stream().filter(f -> f.id() == fileId).findFirst()
                 .orElseThrow(() -> new NotFound("Test case file " + fileId + " is not in the anken", "id"));
-    }
-
-    private List<FileInfo> fileInfos(AnkenScope scope, String epic) {
-        Map<String, String> phases = jira(epic).phases();
-        return repo.files(epic).stream().map(f -> fileInfo(f, phases)).toList();
     }
 
     private static FileInfo fileInfo(TestFile f, Map<String, String> phases) {
@@ -913,35 +943,45 @@ public class TestingService {
         return lines.stream().filter(l -> CREATE.equals(l.step())).mapToDouble(MatrixLine::planEstimateH).sum();
     }
 
-    /** The linked files (or one) as the burndown needs them: In Scope cases, plan per day, worked per Test Date. */
-    private List<FunctionTests> functionTests(AnkenScope scope, String epic, TestingConfig c, Map<Long, List<TestCase>> cases,
-                                              @Nullable Long only, @Nullable String phase) {
+    private record LinkedFigures(List<FunctionTests> tests, List<FunctionOption> options, java.util.function.Predicate<String> visible) {}
+
+    /** Daily already has all cases. Burndown needs only the selected linked files. */
+    private LinkedFigures functionTests(AnkenScope scope, String epic, TestingConfig c, @Nullable Map<Long, List<TestCase>> all,
+                                        @Nullable Long only, @Nullable String phase) {
+        List<TestFile> candidates = linkedFiles(epic);
+        if (candidates.isEmpty()) return new LinkedFigures(List.of(), List.of(), d -> true);
         Jira j = jira(epic);
-        List<TestFile> linked = linkedFiles(epic).stream().filter(f -> (only == null || f.id() == only)
+        List<TestFile> linked = candidates.stream().filter(f -> (only == null || f.id() == only)
                 && (blank(phase) || phase.equals(phaseOf(j.phases(), f)))).toList();
-        if (linked.isEmpty()) {
-            return List.of();
-        }
-        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
+        if (linked.isEmpty()) return new LinkedFigures(List.of(), List.of(), d -> true);
         WorkCalendar cal = context.load(scope).cal;
+        var cases = all == null ? linkedCases(epic, linked) : all;
+        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic);
         List<FunctionTests> out = new ArrayList<>();
+        List<FunctionOption> options = new ArrayList<>();
         for (TestFile f : linked) {
             CreatePlan plan = createPlan(f, lines, j, cal);
             int total = 0;
             int undated = 0;
+            int done = 0;
+            int issues = 0;
             Map<String, Integer> worked = new TreeMap<>();
             for (TestCase tc : cases.getOrDefault(f.id(), List.of())) {
                 String key = c.statuses().classify(tc.result(), tc.pic());
                 if (!c.inScope(key, tc.scope())) continue;
                 total++;
+                if (c.statuses().issue(key)) issues++;
                 if (!c.statuses().worked(key)) continue;
+                done++;
                 if (tc.testDate() == null) undated++;
                 else worked.merge(tc.testDate(), 1, Integer::sum);
             }
             out.add(new FunctionTests(f.taskName(), f.functionName(), f.id(), total, TestPlan.casesPerDay(total, plan.estimateH(), plan.hours()),
                     worked, undated));
+            options.add(new FunctionOption(f.taskName(), f.functionName(), phaseOf(j.phases(), f), plan.estimateH(), f.id(),
+                    new FileCounts(total, done, issues)));
         }
-        return out;
+        return new LinkedFigures(out, options, cal::visible);
     }
 
     private static boolean blank(@Nullable String s) {

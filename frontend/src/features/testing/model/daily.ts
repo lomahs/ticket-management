@@ -4,7 +4,7 @@ import { sortBy, type SortBy } from './sort';
 /** Daily's filters; unset: no filter. Dates are ISO and inclusive. */
 export interface DailyFilter { phase?: string; file?: number; device?: string; pic?: string; from?: string; to?: string }
 
-/** Cases of a row by status, all of them (total) and those executed (OK, NG, NG-OK). */
+/** Cases of a row by status, counted total and executions (OK, NG, NG-OK). */
 export interface DailyCounts { counts: Record<string, number>; total: number; executed: number }
 /** One device and PIC of a file on a day. */
 export interface DailyLeaf extends DailyCounts { device: string; pic: string }
@@ -22,12 +22,16 @@ const take = (to: DailyCounts, from: DailyCounts) => {
 };
 const byText = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
 
+/** Group with raw values first. A plan smaller than half a hundredth has no visible target. */
+export const roundedPlan = (n: number) => Math.round(n * 100) / 100;
+
 /**
  * Daily's figures: per day, per file, per device and PIC, with each file's plan of the day. The plan is kept except for one
  * PIC or one device, since the plan is per file. Days (the bars): every day with a count or a plan, in the range, oldest first.
  * Dates (the table and its totals): the same, less the days after today that have only a plan.
  */
-export function pivot(rows: Schemas['DailyRow'][], plan: Schemas['PlanCell'][], f: DailyFilter, today?: string) {
+export function pivot(rows: Schemas['DailyRow'][], plan: Schemas['PlanCell'][], f: DailyFilter, today?: string, statuses: Schemas['Status'][] = []) {
+  const excluded = new Set(statuses.filter((s) => s.excluded).map((s) => s.key));
   const inRange = (d: string) => (!f.from || d >= f.from) && (!f.to || d <= f.to);
   const shownPlan = !f.pic && !f.device;
   const kept = rows.filter((r) => (f.file == null || r.file_id === f.file) && (!f.device || r.device === f.device) && (!f.pic || r.pic === f.pic) && inRange(r.date));
@@ -44,7 +48,8 @@ export function pivot(rows: Schemas['DailyRow'][], plan: Schemas['PlanCell'][], 
   const byDay: Record<string, number> = {};
   for (const r of kept) {
     const x = file(r.date, r.file_id);
-    const leaf: DailyLeaf = { device: r.device, pic: r.pic, counts: { ...r.counts }, total: Object.values(r.counts).reduce((a, n) => a + n, 0), executed: r.executed };
+    const leaf: DailyLeaf = { device: r.device, pic: r.pic, counts: { ...r.counts }, executed: r.executed,
+      total: Object.entries(r.counts).reduce((a, [k, n]) => excluded.has(k) ? a : a + n, 0) };
     x.rows.push(leaf);
     take(x, leaf);
     add(byDay, r.date, r.executed);
@@ -54,6 +59,17 @@ export function pivot(rows: Schemas['DailyRow'][], plan: Schemas['PlanCell'][], 
     const x = file(p.date, p.file_id);
     x.plan = (x.plan ?? 0) + p.cases;
     add(planByDay, p.date, p.cases);
+  }
+
+  for (const [date, files] of days) {
+    if (!roundedPlan(planByDay[date] ?? 0)) delete planByDay[date];
+    for (const [id, x] of files) {
+      if (x.plan != null && !roundedPlan(x.plan)) {
+        delete x.plan;
+        if (!x.rows.length) files.delete(id);
+      }
+    }
+    if (!files.size && !planByDay[date]) days.delete(date);
   }
 
   let cumulative = 0;
@@ -66,8 +82,8 @@ export function pivot(rows: Schemas['DailyRow'][], plan: Schemas['PlanCell'][], 
       x.rows.sort((a, b) => byText(a.device, b.device) || byText(a.pic, b.pic));
       x.rows.forEach((r) => { if (r.pic) pics.add(r.pic); });
       take(day, x);
-      if (x.plan != null) day.plan = (day.plan ?? 0) + x.plan;
     }
+    day.plan = planByDay[date];
     day.pics = pics.size;
     cumulative += day.executed;
     day.cumulative = cumulative;

@@ -34,13 +34,12 @@ public final class TestLinks {
      * ({@code _Book-Detail} matches {@code Book-Detail}; {@code Partial refund} does not match {@code Refund}).
      */
     public static List<String> detect(String fileName, List<String> functions) {
-        String base = squeeze(fileName.substring(fileName.lastIndexOf('/') + 1).replaceFirst("(?i)\\.xlsx?$", ""));
-        return functions.stream().filter(f -> {
-            String fn = squeeze(f);
-            if (fn.isEmpty() || !base.endsWith(fn)) return false;
-            int at = base.length() - fn.length();
-            return at == 0 || !Character.isLetterOrDigit(base.charAt(at - 1));
-        }).toList();
+        String base = squeeze(basename(fileName));
+        return functions.stream().filter(f -> endsWithWord(base, squeeze(f))).toList();
+    }
+
+    private static String basename(String fileName) {
+        return fileName.substring(fileName.lastIndexOf('/') + 1).replaceFirst("(?i)\\.xlsx?$", "").toLowerCase(Locale.ROOT);
     }
 
     private static String squeeze(String s) {
@@ -53,13 +52,14 @@ public final class TestLinks {
      * {@code Create} in its name).
      */
     public static @Nullable Candidate suggest(String fileName, List<Candidate> free) {
-        String base = WorkStructure.normalise(fileName.replaceFirst("(?i)\\.xlsx?$", ""));
-        if (hasWord(base, "create")) {
+        String path = WorkStructure.normalise(fileName.replaceFirst("(?i)\\.xlsx?$", ""));
+        if (hasWord(path, "create")) {
             return null;
         }
-        List<Candidate> ends = free.stream().filter(c -> endsWithWord(base, WorkStructure.normalise(c.function()))).toList();
+        String suffix = squeeze(basename(fileName));
+        List<Candidate> ends = free.stream().filter(c -> endsWithWord(suffix, squeeze(c.function()))).toList();
         if (ends.size() > 1) {
-            ends = ends.stream().filter(c -> c.phase() != null && hasWord(base, c.phase().toLowerCase(Locale.ROOT))).toList();
+            ends = ends.stream().filter(c -> c.phase() != null && hasWord(path, c.phase().toLowerCase(Locale.ROOT))).toList();
         }
         return ends.size() == 1 ? ends.get(0) : null;
     }

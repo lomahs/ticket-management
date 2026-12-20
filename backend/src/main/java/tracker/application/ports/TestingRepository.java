@@ -17,6 +17,9 @@ public interface TestingRepository {
      */
     record TestFile(long id, String epic, String name, @Nullable String taskKey, @Nullable String taskName, @Nullable String functionName,
                     int blocks, String uploadedAt, String uploadedBy) {
+        public TestFile withLink(@Nullable String key, @Nullable String task, @Nullable String function) {
+            return new TestFile(id, epic, name, key, task, function, blocks, uploadedAt, uploadedBy);
+        }
     }
 
     boolean manageScope(String epic);
@@ -51,6 +54,9 @@ public interface TestingRepository {
 
     /** The cases of every file of the anken, by file id, in sheet order. */
     Map<Long, List<TestCase>> cases(String epic);
+
+    /** Cases for just the selected uploads of this anken. */
+    Map<Long, List<TestCase>> casesForFiles(String epic, List<Long> ids);
 
     /** One upload's cases in source order. */
     List<TestCase> cases(String epic, long fileId);

@@ -1,15 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi } from '@tanstack/react-router';
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, DateRangeField, Icon, IconButton } from '../../../shared/ds';
 import { D, dm, WDN, ymd } from '../../../shared/format/dates';
 import { Legend } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { useMeta } from '../../../shared/api/queries';
-import { dailyQuery, summaryQuery } from '../api';
+import { dailyQuery, testingMetadataQuery } from '../api';
 import { filesOfPhase } from '../model/summary';
-import { attain, pivot, sortDaily, type DailyCounts, type DailyFilter, type DailyKey } from '../model/daily';
+import { attain, pivot, roundedPlan, sortDaily, type DailyCounts, type DailyFilter, type DailyKey } from '../model/daily';
 import type { SortBy } from '../model/sort';
 import { functionLabel } from '../model/tone';
 import { countColor, SortTh, PhasePicker } from './TableBits';
@@ -34,19 +34,27 @@ function Daily({ epic }: { epic: string }) {
   const f = route.useSearch();
   const navigate = route.useNavigate();
   const daily = useQuery(dailyQuery(epic));
-  const meta = useQuery(summaryQuery(epic));
+  const meta = useQuery(testingMetadataQuery(epic));
   const today = useMeta().data?.today;
+  const ids = filesOfPhase(meta.data?.files ?? [], f.phase);
+  const rows = (daily.data?.rows ?? []).filter((r) => ids == null || ids.has(r.file_id));
+  const devices = [...new Set(rows.map((r) => r.device))].sort();
+  const pics = [...new Set(rows.map((r) => r.pic).filter(Boolean))].sort();
+  const ready = daily.isSuccess && meta.isSuccess;
+  const device = f.device && devices.includes(f.device) ? f.device : undefined;
+  const pic = f.pic && pics.includes(f.pic) ? f.pic : undefined;
+  useEffect(() => {
+    if (ready && (device !== f.device || pic !== f.pic)) {
+      void navigate({ replace: true, search: (s) => ({ ...s, device, pic }) });
+    }
+  }, [ready, device, pic, f.device, f.pic, navigate]);
   if (daily.isPending || meta.isPending) return <Loading />;
   if (daily.isError) return <QueryError error={daily.error} />;
   if (meta.isError) return <QueryError error={meta.error} />;
   const set = (patch: Partial<DailyFilter>) => void navigate({ search: (s) => ({ ...s, ...patch }) });
-  const ids = filesOfPhase(meta.data.files, f.phase);
-  const rows = daily.data.rows.filter((r) => ids == null || ids.has(r.file_id));
   const plan = daily.data.plan.filter((c) => ids == null || ids.has(c.file_id));
   const files = meta.data.files.filter((x) => ids == null || ids.has(x.id));
-  const devices = [...new Set(rows.map((r) => r.device))].sort();
-  const pics = [...new Set(rows.map((r) => r.pic).filter(Boolean))].sort();
-  const p = pivot(rows, plan, f, today);
+  const p = pivot(rows, plan, { ...f, device, pic }, today, meta.data.statuses);
   return (
     <>
       <section className="card" aria-label="Filters" style={{ padding: '12px 16px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -55,16 +63,16 @@ function Daily({ epic }: { epic: string }) {
           <option value="">Every file</option>
           {files.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
         </select>
-        <select className="tc-select" aria-label="Device" value={f.device ?? ''} style={{ width: 180 }} onChange={(e) => set({ device: e.target.value || undefined })}>
+        <select className="tc-select" aria-label="Device" value={device ?? ''} style={{ width: 180 }} onChange={(e) => set({ device: e.target.value || undefined })}>
           <option value="">Every device</option>
           {devices.map((d) => <option key={d} value={d}>{d}</option>)}
         </select>
-        <select className="tc-select" aria-label="PIC" value={f.pic ?? ''} style={{ width: 150 }} onChange={(e) => set({ pic: e.target.value || undefined })}>
+        <select className="tc-select" aria-label="PIC" value={pic ?? ''} style={{ width: 150 }} onChange={(e) => set({ pic: e.target.value || undefined })}>
           <option value="">Every PIC</option>
           {pics.map((x) => <option key={x} value={x}>{x}</option>)}
         </select>
         <DateRangeField size="sm" from={f.from ?? ''} to={f.to ?? ''} onChange={(r) => set({ from: r.from || undefined, to: r.to || undefined })} />
-        {(f.pic || f.device) && <span className="eyebrow" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon name="info" size={12} />The plan is for each whole file, so it is hidden for one {f.pic ? 'PIC' : 'device'}.</span>}
+        {(pic || device) && <span className="eyebrow tc-daily-row"><Icon name="info" size={12} />The plan is for each whole file, so it is hidden for one {pic ? 'PIC' : 'device'}.</span>}
       </section>
       {!p.days.length ? (
         <div className="card" style={{ padding: 20, color: 'var(--text-muted)' }}>No case was executed on a dated day{f.file || f.device || f.pic || f.from || f.to ? ' with these filters' : ' yet'}.</div>
@@ -86,16 +94,16 @@ function Bars({ days, byDay, planByDay, plan }: { days: string[]; byDay: Record<
     <section className="card" aria-label="Executed per day" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
         <span className="title">Executed per day</span>
-        <span className="eyebrow">{sum} executed{plan && planned ? ` · ${Math.round(planned)} planned` : ''}</span>
+        <span className="eyebrow">{sum} executed{plan && planned ? ` · ${planText(planned)} planned` : ''}</span>
         <span className="spacer" />
         <Legend items={[{ label: 'Executed (OK, NG, NG-OK)', bg: 'var(--st-wip)' }, ...(plan ? [{ label: 'Plan of the day', bg: 'var(--text-heading)' }] : [])]} />
       </div>
-      <div role="img" aria-label={`Executed per day: ${sum} cases over ${days.length} days${plan && planned ? `, ${Math.round(planned)} planned` : ''}`} className="tc-bars">
+      <div role="img" aria-label={`Executed per day: ${sum} cases over ${days.length} days${plan && planned ? `, ${planText(planned)} planned` : ''}`} className="tc-bars">
         {days.map((d) => {
           const n = byDay[d] ?? 0;
           const pl = plan ? planByDay[d] : undefined;
           return (
-            <div key={d} className="tc-bar-col" title={`${WDN[D(d).getUTCDay()]} ${dm(d)}: ${n} executed${pl ? `, plan ${pl}` : ''}`}>
+            <div key={d} className="tc-bar-col" title={`${WDN[D(d).getUTCDay()]} ${dm(d)}: ${n} executed${pl ? `, plan ${planText(pl)}` : ''}`}>
               <div className="tc-bar-track">
                 <div className="tc-bar-fill" style={{ height: `${(n / top) * 100}%` }} />
                 {pl ? <div data-plan={pl} className="tc-bar-plan" style={{ bottom: `${(pl / top) * 100}%` }} /> : null}
@@ -111,7 +119,7 @@ function Bars({ days, byDay, planByDay, plan }: { days: string[]; byDay: Record<
 }
 
 /** Planned cases, to two decimals at most. */
-const planText = (n: number) => String(Math.round(n * 100) / 100);
+const planText = (n: number) => String(roundedPlan(n));
 
 /** Each day, then its files, then each device and PIC of a file, with the results by status, the plan and how far it got. */
 function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files: Schemas['FileInfo'][]; statuses: Schemas['Status'][] }) {
@@ -168,7 +176,7 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
                 <Fragment key={d.date}>
                   <tr className="tc-day">
                     <td colSpan={4}>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span className="tc-daily-row">
                         <IconButton icon={dayOpen ? 'chevron-down' : 'chevron-right'} size="sm" label={`${dayOpen ? 'Hide' : 'Show'} the files of ${ymd(d.date)}`}
                           aria-expanded={dayOpen} onClick={() => setClosedDays((c) => (dayOpen ? [...c, d.date] : c.filter((x) => x !== d.date)))} />
                         <span className="mono">{ymd(d.date)}</span><span className="muted">{WDN[D(d.date).getUTCDay()]}</span>
@@ -188,7 +196,7 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
                         <tr className="tc-group">
                           <td />
                           <td colSpan={3}>
-                            <span style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 280 }}>
+                            <span className="tc-daily-row" style={{ minWidth: 280 }}>
                               {x.rows.length > 0 && (
                                 <IconButton icon={fileOpen ? 'chevron-down' : 'chevron-right'} size="sm" label={`${fileOpen ? 'Hide' : 'Show'} the devices of ${name} on ${ymd(d.date)}`}
                                   aria-expanded={fileOpen} onClick={() => setClosedFiles((c) => (fileOpen ? [...c, key] : c.filter((y) => y !== key)))} />

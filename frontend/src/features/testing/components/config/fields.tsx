@@ -14,8 +14,8 @@ export function WordsField({ label, words, onChange, wide, placeholder = 'word, 
   );
 }
 
-export function TextCell({ label, value, onChange, mono }: { label: string; value: string; onChange: (v: string) => void; mono?: boolean }) {
-  return <input className={'tc-input' + (mono ? ' mono' : '')} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />;
+export function TextCell({ label, value, onChange, mono, onBlur }: { label: string; value: string; onChange: (v: string) => void; mono?: boolean; onBlur?: () => void }) {
+  return <input className={'tc-input' + (mono ? ' mono' : '')} aria-label={label} value={value} onBlur={onBlur} onChange={(e) => onChange(e.target.value)} />;
 }
 
 /** Up, down and delete for a row of an ordered list (the order is the order rules are tried). */
