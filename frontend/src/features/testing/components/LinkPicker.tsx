@@ -4,6 +4,11 @@ import { Button, IconButton } from '../../../shared/ds';
 
 type TaskOption = Schemas['ExecuteTask'];
 
+function taskLabel(task: TaskOption, tasks: TaskOption[]) {
+  return tasks.some((other) => other.key !== task.key && other.name === task.name)
+    ? task.name + ' (' + task.key + ')' : task.name;
+}
+
 /**
  * What a test case file is linked to (spec 2026-12-18): an Execute Task in Jira, then one function of the Task's sub-tasks
  * (one function ↔ one file); a function linked to another file cannot be picked. A new Task drops the function.
@@ -19,7 +24,7 @@ export function LinkPicker({ file, tasks, busy, onTask, onFunction, close }: {
       <select autoFocus={!task} className="tc-select" onKeyDown={escape} aria-label={`Task of ${file.name}`} value={file.task_key ?? ''}
         disabled={busy} onChange={(e) => onTask(e.target.value || null)}>
         <option value="">Not linked</option>
-        {tasks.map((t) => <option key={t.key} value={t.key} title={t.summary}>{t.name}</option>)}
+        {tasks.map((t) => <option key={t.key} value={t.key} title={t.summary}>{taskLabel(t, tasks)}</option>)}
       </select>
       <select autoFocus={!!task} className="tc-select" onKeyDown={escape} aria-label={`Function of ${file.name}`}
         value={file.function ?? ''} disabled={busy || !task} title={task ? undefined : 'Pick the Task first'}
@@ -45,7 +50,7 @@ export function TaskQuestion({ count, tasks, busy, link, close }: {
       <select autoFocus className="tc-select" aria-label="Execute Task of the files just uploaded" value={task}
         onChange={(e) => setTask(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
         <option value="">Pick a Task</option>
-        {tasks.map((t) => <option key={t.key} value={t.key} title={t.summary}>{t.name}</option>)}
+        {tasks.map((t) => <option key={t.key} value={t.key} title={t.summary}>{taskLabel(t, tasks)}</option>)}
       </select>
       <Button size="sm" disabled={busy || !task} onClick={() => link(task)}>Link</Button>
       <Button appearance="subtle" size="sm" onClick={close}>Not now</Button>

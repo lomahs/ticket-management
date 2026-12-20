@@ -8,11 +8,14 @@ import { functionsQuery } from '../api';
  * A function's test progress on the Function matrix, when a test case file is linked to it: worked of In Scope cases and the
  * issues; it opens the file's Summary. The Detail plan names the Task by its summary or its name, so both are matched.
  */
-export function TestChip({ task, fn }: { task: { name?: string | null; summary: string }; fn: string }) {
+export function TestChip({ task, fn }: { task: { key: string; name?: string | null; summary: string }; fn: string }) {
   const epic = useParams({ strict: false, select: (p) => (p as { epic?: string }).epic });
   const can = useCan('testing');
   const q = useQuery({ ...functionsQuery(epic ?? ''), enabled: can && !!epic, staleTime: 60_000 });
-  const o = q.data?.find((x) => x.file_id != null && x.counts && x.function === fn && (x.task === task.summary || (!!task.name && x.task === task.name)));
+  const matches = q.data?.filter((x) => x.file_id != null && x.counts && x.function === fn && (x.task === task.summary || (!!task.name && x.task === task.name)));
+  // A title can be shared by multiple Tasks. Never borrow another Task's chip.
+  const o = matches?.find((x) => x.task_key === task.key)
+    ?? (matches?.length === 1 && !matches[0].task_key ? matches[0] : undefined);
   if (!o?.counts || o.file_id == null) return null;
   const { worked, total, issues } = o.counts;
   return (

@@ -6,7 +6,8 @@ import java.util.Set;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 
-import tracker.domain.testing.ResultStatuses;
+import org.jspecify.annotations.Nullable;
+import tracker.domain.testing.TestingConfig;
 import tracker.domain.testing.SheetConfig;
 import tracker.domain.testing.SheetReport;
 import tracker.domain.testing.SheetLabels;
@@ -23,14 +24,22 @@ public interface TestWorkbooks {
     }
 
     /** @param blocks the TOOL_DATA rows (none without the sheet); @param cases every case of every block */
-    record Read(boolean hasToolData, List<SheetConfig> blocks, List<TestCase> cases) {
+    record Read(boolean hasToolData, List<SheetConfig> blocks, List<TestCase> cases, @Nullable String error) {
+        public Read(boolean hasToolData, List<SheetConfig> blocks, List<TestCase> cases) {
+            this(hasToolData, blocks, cases, null);
+        }
+
+        public Read {
+            blocks = List.copyOf(blocks);
+            cases = List.copyOf(cases);
+        }
     }
 
     record ClearBlock(String sheet, String device, int rows) {
     }
 
     /** The rows Clear results would empty, per block. */
-    record ClearPlan(List<ClearBlock> blocks) {
+    record ClearPlan(List<ClearBlock> blocks, String token) {
         public int rows() {
             return blocks.stream().mapToInt(ClearBlock::rows).sum();
         }
@@ -88,17 +97,9 @@ public interface TestWorkbooks {
 
     Detection toolData(Path file, SheetLabels labels, Operation operation, boolean manageScope);
 
-    /** The rows whose result cells Clear results would empty: rows with a result cell filled and a status not in {@code keep}. */
-    default ClearPlan planClear(Path file, ResultStatuses statuses, Set<String> keep) {
-        return planClear(file, statuses, keep, true);
-    }
+    /** A preview is specific to a workbook, its configuration, kept statuses and the loaded revision. */
+    ClearPlan planClear(Path file, TestingConfig config, Set<String> keep, String revision);
 
-    ClearPlan planClear(Path file, ResultStatuses statuses, Set<String> keep, boolean manageScope);
-
-    /** Empties result, test date, PIC, ticket and note of the rows {@link #planClear} names. */
-    default void applyClear(Path file, ResultStatuses statuses, Set<String> keep) {
-        applyClear(file, statuses, keep, true);
-    }
-
-    void applyClear(Path file, ResultStatuses statuses, Set<String> keep, boolean manageScope);
+    /** Verify the token before writing and return the plan actually applied. */
+    ClearPlan applyClear(Path file, TestingConfig config, Set<String> keep, String revision, String token);
 }

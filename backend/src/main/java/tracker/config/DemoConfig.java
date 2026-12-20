@@ -64,6 +64,8 @@ import tracker.domain.IssueKind;
 import tracker.domain.Member;
 import tracker.domain.Role;
 import tracker.domain.Status;
+import tracker.domain.StepKind;
+import tracker.domain.TicketField;
 import tracker.domain.TaskTemplate;
 import tracker.domain.WorkStructure;
 import tracker.domain.devices.Borrowing;
@@ -122,12 +124,23 @@ public class DemoConfig {
     @Order(Ordered.LOWEST_PRECEDENCE)
     public ApplicationRunner demoTestCases(TestingRepository testing, SeedRepository seeds, DataSourceProperties db, Clock clock,
                                            SettingsStore store, TicketService tickets, EstimationService estimation,
-                                           EstimationRepository estimationRows, PlanCellRepository cells,
+                                           EstimationRepository estimationRows, PlanCellRepository cells, IssueRepository issues,
+                                           FakeJira jira, SyncService sync,
                                            @Value("${tracker.demo.test-phase:true}") boolean testPhase) {
         return args -> {
             if (testPhase && !seeds.done("demo_testing_phase")) {
                 demoTestPhase(store, tickets, estimation, estimationRows, cells);
                 seeds.markDone("demo_testing_phase", Instant.now(clock).toString());
+            }
+            if (testPhase && !seeds.done("demo_testing_execute_worklogs")) {
+                if (seeds.done("demo_testing_execute_steps")) {
+                    backfillExecuteWorklogs(issues, jira, sync);
+                } else if (seedExecuteSteps(issues, tickets, estimationRows, clock, jira)) {
+                    seeds.markDone("demo_testing_execute_steps", Instant.now(clock).toString());
+                }
+                if (seeds.done("demo_testing_execute_steps")) {
+                    seeds.markDone("demo_testing_execute_worklogs", Instant.now(clock).toString());
+                }
             }
             String saved = testing.folder("PAY-1100");
             if (seeds.done("demo_testing_folder") && saved != null && Files.isDirectory(Path.of(saved))) {
@@ -186,6 +199,52 @@ public class DemoConfig {
         estimationRows.findByEpic(epic).stream().filter(r -> created.get("execute").equals(r.taskKey()))
                 .forEach(r -> DEMO_EXECUTE_DAYS.forEach(d -> typed.add(new PlanCellRepository.Cell(r.id() + ":create", d, 4, false))));
         cells.saveRowCells(typed);
+    }
+
+    /** Only the previous seed's closed, untouched sample steps need historical time. */
+    private static void backfillExecuteWorklogs(IssueRepository issues, FakeJira jira, SyncService sync) {
+        var all = issues.findByEpics(List.of("PAY-1100"));
+        var tasks = all.stream().filter(i -> i.kind() == IssueKind.PARENT && "[PAY] ITA Execute".equals(i.summary())).toList();
+        if (tasks.size() != 1) return;
+        var keys = all.stream().filter(i -> tasks.getFirst().key().equals(i.parentKey()) && i.step() == StepKind.CREATE
+                && i.status() == Status.CLOSED && i.worklogs().isEmpty() && i.estimateH() == 24 && i.remainingH() == 24
+                && "minh".equals(i.assigneeId()) && DEMO_EXECUTE_DAYS.getFirst().equals(i.plannedStart())
+                && DEMO_EXECUTE_DAYS.getLast().equals(i.plannedEnd()) && DEMO_FUNCTIONS.contains(i.functionName())
+                && i.summary().equals("[PAY] " + i.functionName() + " – Create")).map(Issue::key).toList();
+        if (keys.isEmpty()) return;
+        jira.seedWorklogs(keys, DEMO_EXECUTE_DAYS, 4);
+        sync.refresh(keys);
+    }
+
+    /** Older demo databases already have the three estimation rows, but no Jira functions to link to. */
+    private static boolean seedExecuteSteps(IssueRepository issues, TicketService tickets, EstimationRepository rows, Clock clock, FakeJira jira) {
+        String epic = "PAY-1100";
+        List<Issue> all = issues.findByEpics(List.of(epic));
+        var tasks = all.stream().filter(i -> i.kind() == IssueKind.PARENT && "[PAY] ITA Execute".equals(i.summary())).toList();
+        if (tasks.size() != 1) return false;
+        String task = tasks.getFirst().key();
+        List<NewTicket> missing = new java.util.ArrayList<>();
+        for (String fn : DEMO_FUNCTIONS) {
+            if (all.stream().anyMatch(i -> task.equals(i.parentKey()) && fn.equals(i.functionName())
+                    && i.step() == StepKind.CREATE)) continue;
+            missing.add(new NewTicket("step" + missing.size(), true, task, null, "[PAY] " + fn + " – Create",
+                    "minh", null, DEMO_EXECUTE_DAYS.getFirst(), DEMO_EXECUTE_DAYS.getLast(), 24.0, List.of()));
+        }
+        if (!missing.isEmpty()) {
+            Viewer admin = new Viewer("minh.hoang@acme.vn", "Minh", "minh", Role.BAL, true, AccessStatus.ACTIVE, Permissions.defaults(Role.BAL));
+            var scope = new AnkenScope(Set.of(epic));
+            var created = tickets.applyBatch(admin, scope, epic, List.of(), missing).created();
+            jira.seedWorklogs(List.copyOf(created.values()), DEMO_EXECUTE_DAYS, 4);
+            // The sample results and their plan are historical. Close only the steps we just created.
+            var close = new TicketService.ExpectedChange(TicketField.STATUS, Status.NYS.value(), Status.CLOSED.value());
+            var updates = created.values().stream().map(key -> new TicketService.ExpectedUpdate(key, List.of(close))).toList();
+            tickets.applyBatch(admin, scope, epic, updates, List.of());
+        }
+        var pushed = rows.findByEpic(epic).stream()
+                .filter(r -> !r.pushed() && task.equals(r.taskKey()) && DEMO_FUNCTIONS.contains(r.functionName()))
+                .map(EstimationRow::id).toList();
+        if (!pushed.isEmpty()) rows.markPushed(pushed, Instant.now(clock).toString());
+        return true;
     }
 
     /** Kept in {@code <database file>-jira.json}, so each database has its own site; an in-memory database keeps it in memory. */

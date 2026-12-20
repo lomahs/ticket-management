@@ -16,15 +16,12 @@ import tracker.application.ports.TestWorkbooks.Read;
 public class TestingWorkspace {
     /** @param read null on read failure; @param error a read failure or a missing mapping requiring Check */
     public record Loaded(@Nullable Read read, @Nullable String error) {
-        public Loaded {
-            if (read != null) read = new Read(read.hasToolData(), java.util.List.copyOf(read.blocks()), java.util.List.copyOf(read.cases()));
-        }
     }
 
     /** @param files by name (the path inside the folder, "/"-separated) */
-    public record Preview(String path, String loadedAt, Map<String, Loaded> files, UUID generation) {
+    public record Preview(String path, String loadedAt, Map<String, Loaded> files, UUID generation, String revision) {
         public Preview(String path, String loadedAt, Map<String, Loaded> files) {
-            this(path, loadedAt, files, UUID.randomUUID());
+            this(path, loadedAt, files, UUID.randomUUID(), UUID.randomUUID().toString());
         }
 
         public Preview {
@@ -57,7 +54,7 @@ public class TestingWorkspace {
             if (!p.generation().equals(expected.generation())) return p;
             Map<String, Loaded> files = new java.util.HashMap<>(p.files());
             files.put(name, loaded);
-            return new Preview(p.path(), p.loadedAt(), files, p.generation());
+            return new Preview(p.path(), p.loadedAt(), files, p.generation(), UUID.randomUUID().toString());
         });
     }
 }

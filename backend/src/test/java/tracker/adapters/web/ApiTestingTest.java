@@ -81,24 +81,26 @@ class ApiTestingTest extends ApiTestSupport {
     @Test
     void trackingRequiresWriteAndScopeAndExcludedFilesAreRejectedBeforeWork() throws Exception {
         String path = BASE + "/PAY-1100";
-        JsonNode files = call(post(path + "/load").with(as(PIM))).json().get("files");
+        JsonNode source = call(post(path + "/load").with(as(PIM))).json();
+        JsonNode files = source.get("files");
+        String revision = source.path("revision").asText();
         String name = files.get(1).get("name").asText();
-        var body = Map.of("name", name);
+        var body = Map.of("name", name, "revision", revision);
         for (String action : List.of("/untrack", "/track")) {
             problem(call(json(post(path + action), body).with(as(AN))), 403, "forbidden");
             problem(call(json(post(BASE + "/PAY-1300" + action), body).with(as(PIM))), 404, "not_found");
-            problem(call(json(post(path + action), Map.of("name", "./" + name)).with(as(PIM))), 422, "invalid");
+            problem(call(json(post(path + action), Map.of("name", "./" + name, "revision", revision)).with(as(PIM))), 422, "invalid");
         }
         Res deleted = call(json(post(path + "/untrack"), body).with(as(PIM)));
         assertThat(deleted.json().at("/files/1/state").asText()).isEqualTo("untracked");
         var mixed = List.of(files.get(0).get("name").asText(), name);
-        problem(call(json(post(path + "/upload"), Map.of("files", mixed)).with(as(PIM))), 422, "invalid");
+        problem(call(json(post(path + "/upload"), Map.of("revision", revision, "files", mixed)).with(as(PIM))), 422, "invalid");
         for (boolean apply : List.of(false, true)) {
-            problem(call(json(post(path + "/clear"), Map.of("files", mixed, "apply", apply)).with(as(PIM))), 422, "invalid");
+            problem(call(json(post(path + "/clear"), Map.of("revision", revision, "files", mixed, "apply", apply)).with(as(PIM))), 422, "invalid");
         }
         for (String route : List.of("/tool-data", "/runs/tool-data")) {
             for (String op : List.of("create", "check", "update")) {
-                Res r = call(json(post(path + route), Map.of("files", mixed, "operation", op)).with(as(PIM)));
+                Res r = call(json(post(path + route), Map.of("revision", revision, "files", mixed, "operation", op)).with(as(PIM)));
                 assertThat(problem(r, 422, "invalid").get("detail").asText()).contains(name + " is not tracked");
             }
         }
@@ -127,7 +129,8 @@ class ApiTestingTest extends ApiTestSupport {
         });
         var file = java.util.stream.StreamSupport.stream(call(get(path + "/current").with(as(PIM))).json().path("files").spliterator(), false)
                 .map(f -> f.path("file").asText()).filter(f -> f.startsWith("ITA/")).findFirst().orElseThrow();
-        var request = Map.of("files", List.of(file), "operation", "check");
+        String revision = call(get(BASE + "/PAY-1100/source").with(as(PIM))).json().path("revision").asText();
+        var request = Map.of("files", List.of(file), "operation", "check", "revision", revision);
         problem(call(json(post(path + "/tool-data"), request).with(as(AN))), 403, "forbidden");
         problem(call(json(post(path + "/tool-data"), Map.of("files", List.of(), "operation", "check")).with(as(PIM))), 400, "invalid");
         problem(call(json(post(path + "/tool-data"), Map.of("files", List.of(file), "apply", true)).with(as(PIM))), 400, "invalid");
@@ -201,7 +204,7 @@ class ApiTestingTest extends ApiTestSupport {
             assertThat(f.get("cases").asInt() > 0).as(f.toString()).isEqualTo(sample);
         });
 
-        Res up = call(json(post(BASE + "/PAY-1100/upload"), Map.of("files", List.of())).with(as(PIM)));
+        Res up = call(json(post(BASE + "/PAY-1100/upload"), Map.of("files", List.of(), "revision", loaded.json().path("revision").asText())).with(as(PIM)));
         assertThat(up.status()).as(up.text()).isEqualTo(200);
         assertThat(call(get(BASE + "/PAY-1100/summary").with(as(AN))).json().get("rows")).isNotEmpty();
         assertThat(call(get(BASE + "/PAY-1100/daily").with(as(AN))).json().get("rows")).isNotEmpty();
@@ -219,5 +222,22 @@ class ApiTestingTest extends ApiTestSupport {
     @Test
     void anAnkenTheViewerDoesNotSeeIs404() throws Exception {
         problem(call(get(BASE + "/PAY-1300/summary").with(as(PIM))), 404, "not_found");
+    }
+
+    @Test
+    void staleLoadsCannotUploadOrOperateOnTheReplacement() throws Exception {
+        String path = BASE + "/PAY-1100";
+        var first = call(post(path + "/load")).json();
+        String revision = first.path("revision").asText();
+        String name = first.path("files").get(0).path("name").asText();
+        var next = call(post(path + "/load")).json();
+        for (String op : List.of("upload", "clear", "tool-data", "runs/tool-data", "untrack")) {
+            var body = Map.of("revision", revision, "files", List.of(name), "name", name, "operation", "check");
+            var response = call(json(post(path + "/" + op), body));
+            assertThat(response.status()).as(op).isEqualTo(409);
+            assertThat(response.json().path("detail").asText()).containsIgnoringCase("reload");
+        }
+        assertThat(next.path("revision").asText()).isNotBlank().isNotEqualTo(revision);
+        assertThat(call(json(post(path + "/upload"), Map.of("files", List.of()))).status()).isEqualTo(409);
     }
 }

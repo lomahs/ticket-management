@@ -104,7 +104,6 @@ class JdbcTestingRepository implements TestingRepository {
             template.batchUpdate("""
                     INSERT INTO test_case (file_id, sheet, device, row_no, case_no, scope, result, test_date, pic, ticket_id, note)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT (file_id, sheet, device, row_no) DO NOTHING
                     """, cases.stream().map(c -> new Object[]{id, c.sheet(), c.device(), c.row(), c.caseNo(), c.scope(),
                     c.result(), c.testDate(), c.pic(), c.ticketId(), c.note()}).toList());
         }

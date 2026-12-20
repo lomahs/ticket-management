@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import { useCan } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
@@ -24,7 +24,7 @@ import { TestingHead, WithAnken } from './TestingTabs';
 type FileRow = Schemas['FileRow'];
 type ClearResult = Schemas['ClearResult'];
 
-type Preview = { keep: string[]; results: ClearResult[] };
+type Preview = { revision: string; keep: string[]; results: ClearResult[] };
 
 /** The last statuses kept by Clear results, in this browser. */
 const KEEP_PREF = 'testing.keep';
@@ -115,15 +115,15 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
   const { run, current, start } = useTestingRun(epic, write);
   const setFolder = useSetFolder(epic);
   const setManageScope = useSetManageScope(epic);
-  const upload = useUpload(epic);
+  const upload = useUpload(epic, view.revision);
   const link = useLinkFunction(epic);
   const setTask = useSetTask(epic);
   const autoLink = useAutoLink(epic);
   /** The files just uploaded that have no Task yet: asked for one (spec 2026-12-18, rule 1). */
   const [asking, setAsking] = useState<number[] | null>(null);
   const remove = useRemoveFile(epic);
-  const untrack = useUntrackFile(epic);
-  const track = useTrackFile(epic);
+  const untrack = useUntrackFile(epic, view.revision);
+  const track = useTrackFile(epic, view.revision);
   const [picked, setPicked] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
   const resultKey = `testing.result.${epic}`;
@@ -176,7 +176,17 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
   const missing = targets.filter(needsTool).map((f) => f.name);
   const lastUpload = files.filter((f) => f.uploaded_at).sort((a, b) => (b.uploaded_at ?? '').localeCompare(a.uploaded_at ?? ''))[0];
   const fail = (e: unknown) => toast(errorMessage(e), true);
-  const busy = !!run?.running || start.isPending || setFolder.isPending || upload.isPending || (write && current.isPending)
+  // Only a write we followed needs a fresh revision. Focus refetches must leave Clear alone.
+  const [awaitingRevision, setAwaitingRevision] = useState(false);
+  const refreshAfterWrite = useCallback(async () => {
+    setAwaitingRevision(true);
+    try {
+      await qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey });
+    } finally {
+      setAwaitingRevision(false);
+    }
+  }, [epic, qc]);
+  const busy = awaitingRevision || !!run?.running || start.isPending || setFolder.isPending || upload.isPending || (write && current.isPending)
     || untrack.isPending || track.isPending || setManageScope.isPending;
   const toggleScope = async () => {
     const next = await setManageScope.mutateAsync(!view.manage_scope);
@@ -204,13 +214,12 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
     }
     setRemoving(null);
   };
-  const refresh = () => qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey });
   const load = async (path: string) => {
     if (path !== (view.path ?? '')) await setFolder.mutateAsync(path);
     await start.mutateAsync(undefined);
   };
   const tool = (operation: Schemas['ToolDataIn']['operation'], names: string[]) => {
-    if (names.length && !busy) void start.mutateAsync({ operation, files: names }).catch(fail);
+    if (names.length && !busy && view.revision) void start.mutateAsync({ operation, files: names, revision: view.revision }).catch(fail);
   };
   useEffect(() => {
     if (!run || current.isFetching || current.isError) return;
@@ -235,8 +244,8 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
       sessionStorage.setItem(resultKey, run.run_id);
       setResultId(run.run_id);
     }
-    if (run.kind !== 'check') void qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey });
-  }, [run, current.isFetching, current.isError, epic, resultKey, qc, toast]);
+    if (run.kind !== 'check') void refreshAfterWrite();
+  }, [run, current.isFetching, current.isError, epic, resultKey, refreshAfterWrite, toast]);
 
   const send = (target: string | string[]) => {
     const names = typeof target === 'string' ? [target] : target.length ? target : files.filter(usable).map((f) => f.name);
@@ -260,7 +269,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
   const columns = 2 + (write ? 1 : 0) + (showWorkbookControls ? 2 : 0);
   const panel = preview && !run?.running && (
     <PreviewPanel visible={tab === 'folder'} epic={epic} preview={preview} close={() => setPreview(null)} blocked={busy}
-      applied={() => { setPreview(null); void refresh(); }} />
+      applied={() => { setPreview(null); void refreshAfterWrite(); }} />
   );
   return (
     <>
@@ -332,8 +341,8 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
             viewFailures={() => show('folder', true)}
             dismiss={() => feedback.kind === 'load' ? setDismissedLoad(feedback.run_id) : dismissResult()} />
         )}
-        {canClear && clearing && clearFiles.length > 0 && !busy && (
-          <ClearPanel visible={tab === 'folder'} epic={epic} statuses={statuses} files={clearFiles} close={() => setClearing(null)}
+        {canClear && view.revision && clearing && clearFiles.length > 0 && (
+          <ClearPanel blocked={busy} revision={view.revision} visible={tab === 'folder'} epic={epic} statuses={statuses} files={clearFiles} close={() => setClearing(null)}
             onPreview={(p) => { setClearing(null); setPreview(p); }} />
         )}
         {asking && write && (
@@ -602,7 +611,9 @@ function initialKeep(statuses: StatusDef[]): string[] {
   return statuses.some((s) => s.key === 'Cancel') ? ['Cancel'] : [];
 }
 
-function ClearPanel({ visible, epic, statuses, files, close, onPreview }: {
+function ClearPanel({ blocked, revision, visible, epic, statuses, files, close, onPreview }: {
+  blocked: boolean;
+  revision: string;
   visible: boolean; epic: string; statuses: StatusDef[]; files: string[]; close: () => void; onPreview: (p: Preview) => void;
 }) {
   const toast = useToast();
@@ -613,8 +624,8 @@ function ClearPanel({ visible, epic, statuses, files, close, onPreview }: {
   const ordered = options.map((s) => s.key).filter((k) => keep.includes(k));
   const run = () => {
     writePref(KEEP_PREF, JSON.stringify(ordered));
-    clear.mutateAsync({ files, keep: ordered, apply: false })
-      .then((results) => onPreview({ keep: ordered, results }), (e: unknown) => toast(errorMessage(e), true));
+    clear.mutateAsync({ files, keep: ordered, apply: false, revision })
+      .then((results) => onPreview({ keep: ordered, results, revision }), (e: unknown) => toast(errorMessage(e), true));
   };
   return (
     <div className="tc-panel">
@@ -631,7 +642,7 @@ function ClearPanel({ visible, epic, statuses, files, close, onPreview }: {
       </div>
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
         <Button appearance="subtle" size="sm" onClick={close}>Cancel</Button>
-        <Button size="sm" disabled={clear.isPending} onClick={run}>Preview</Button>
+        <Button size="sm" disabled={blocked || clear.isPending} onClick={run}>Preview</Button>
       </div>
     </div>
   );
@@ -646,10 +657,11 @@ function PreviewPanel({ visible, epic, preview, close, applied, blocked }: {
   if (!visible) return null;
   const busy = blocked || clear.isPending;
   const title = 'Clear results';
-  const toApply = preview.results.filter((r) => !r.error && r.rows > 0).map((r) => r.file);
+  const tokens = Object.fromEntries(preview.results.flatMap((r) => !r.error && r.rows > 0 && r.token ? [[r.file, r.token]] : []));
+  const toApply = Object.keys(tokens);
   const apply = () => {
     if (!toApply.length || busy) return;
-    clear.mutateAsync({ files: toApply, keep: preview.keep, apply: true }).then((results) => {
+    clear.mutateAsync({ files: toApply, keep: preview.keep, apply: true, revision: preview.revision, tokens }).then((results) => {
       reportWrites(toast, 'Results cleared', results);
       applied();
     }, (e: unknown) => toast(errorMessage(e), true));

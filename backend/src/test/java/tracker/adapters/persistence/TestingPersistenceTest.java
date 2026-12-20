@@ -136,4 +136,13 @@ class TestingPersistenceTest {
         org.mockito.Mockito.verify(template).batchUpdate(org.mockito.ArgumentMatchers.contains("INSERT INTO test_case"),
                 org.mockito.ArgumentMatchers.<Object[]>anyList());
     }
+
+    @Test
+    void duplicateRowsRollBackTheWholeReplacement() {
+        long id = repo.upload(EPIC, "A.xlsx", 1, List.of(tc(3, "OK")), "Minh", AT);
+        assertThatThrownBy(() -> repo.upload(EPIC, "A.xlsx", 2, List.of(tc(3, "NG"), tc(3, "OK")), "Lan", AT))
+                .isInstanceOf(DataAccessException.class);
+        assertThat(repo.cases(EPIC, id)).containsExactly(tc(3, "OK"));
+        assertThat(repo.files(EPIC).getFirst().uploadedBy()).isEqualTo("Minh");
+    }
 }

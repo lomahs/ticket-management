@@ -389,7 +389,7 @@ function OverBadge() {
 
 const FS: Record<string, [string, string]> = { done: ['Done', 'clo'], nys: ['NYS', 'nys'], delay: ['Delay', 'delay'], ontime: ['On schedule', 'ontime'] };
 
-function FnRow({ r, task }: { r: Schemas['FunctionRow']; task: { name?: string | null; summary: string } }) {
+function FnRow({ r, task }: { r: Schemas['FunctionRow']; task: { key: string; name?: string | null; summary: string } }) {
   const members = useMemberMap();
   const [fl, ft] = FS[r.state] ?? FS.ontime;
   const ba = av(members[r.ba_id ?? ''], r.ba_id ?? '–');

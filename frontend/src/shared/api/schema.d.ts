@@ -2814,6 +2814,10 @@ export interface components {
             apply?: boolean;
             files?: string[] | null;
             keep?: string[] | null;
+            revision?: string;
+            tokens?: {
+                [key: string]: string;
+            } | null;
         };
         ClearResult: {
             blocks: components["schemas"]["ClearBlock"][];
@@ -2821,6 +2825,7 @@ export interface components {
             file: string;
             /** Format: int32 */
             rows: number;
+            token: string | null;
         };
         CopyIn: {
             from: string;
@@ -3361,6 +3366,7 @@ export interface components {
         };
         FilesIn: {
             files?: string[] | null;
+            revision?: string;
         };
         FunctionCreateIn: {
             ba: string;
@@ -3395,6 +3401,7 @@ export interface components {
             function: string;
             phase: string | null;
             task: string;
+            task_key: string;
         };
         FunctionPreview: {
             phase: string;
@@ -4224,6 +4231,7 @@ export interface components {
             manage_scope: boolean;
             path: string | null;
             phases: string[];
+            revision: string | null;
         };
         StartIn: {
             key: string;
@@ -4556,6 +4564,7 @@ export interface components {
             files: string[];
             /** @enum {string} */
             operation: "create" | "check" | "update";
+            revision?: string;
         };
         ToolIssue: {
             cells: components["schemas"]["SheetCell"][] | null;
@@ -4578,6 +4587,7 @@ export interface components {
         };
         TrackingIn: {
             name: string;
+            revision?: string | null;
         };
         TypeIn: {
             /** @enum {string} */

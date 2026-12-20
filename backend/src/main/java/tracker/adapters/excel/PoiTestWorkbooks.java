@@ -5,18 +5,26 @@ import static tracker.adapters.excel.LayoutDetection.MAX_ROW_SPAN;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.TreeMap;
-import java.util.TreeSet;
+import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 
+import org.apache.poi.ss.SpreadsheetVersion;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
@@ -27,7 +35,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Component;
 
 import tracker.application.ports.TestWorkbooks;
-import tracker.domain.testing.ResultStatuses;
+import tracker.domain.testing.TestingConfig;
 import tracker.domain.testing.SheetConfig;
 import tracker.domain.testing.SheetReport;
 import tracker.domain.testing.SheetLabels;
@@ -53,10 +61,19 @@ public class PoiTestWorkbooks implements TestWorkbooks {
             }
             List<SheetConfig> blocks = toolData(tool, manageScope);
             List<TestCase> cases = new ArrayList<>();
+            record Identity(String sheet, String device, int row) {}
+            Set<Identity> seen = new HashSet<>();
             for (SheetConfig b : blocks) {
                 Sheet sheet = wb.getSheet(b.sheet());
-                if (sheet != null) {
-                    cases.addAll(cases(sheet, b, manageScope));
+                if (sheet == null) {
+                    return new Read(true, blocks, List.of(), "Sheet " + b.sheet() + " is missing. Run Check TOOL_DATA, then Update.");
+                }
+                for (TestCase tc : cases(sheet, b, manageScope)) {
+                    if (!seen.add(new Identity(sheet.getSheetName(), b.device(), tc.row()))) {
+                        return new Read(true, blocks, List.of(), "Duplicate case on " + b.sheet() + " · " + b.device()
+                                + " · row " + tc.row() + ". Run Check TOOL_DATA and remove the duplicate mapping.");
+                    }
+                    cases.add(tc);
                 }
             }
             return new Read(true, blocks, cases);
@@ -160,16 +177,50 @@ public class PoiTestWorkbooks implements TestWorkbooks {
         }
     }
 
-    @Override
-    public ClearPlan planClear(Path file, ResultStatuses statuses, Set<String> keep, boolean manageScope) {
-        return withWorkbook(file, wb -> plan(wb, statuses, keep, manageScope).plan());
+    private static final String CHANGED = "The workbook, configuration or kept statuses changed. Preview Clear results again.";
+
+    /** Include the complete workbook, even cells outside the displayed counts. */
+    private static String clearToken(Path file, TestingConfig config, Set<String> keep, String revision) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            for (String part : List.of(revision, file.toString(), config.statuses().json(), config.labels().json(),
+                    config.devices().json(), config.scopes().json(), Boolean.toString(config.manageScope()))) {
+                digest.update(part.getBytes(StandardCharsets.UTF_8));
+                digest.update((byte) 0);
+            }
+            for (String key : new TreeSet<>(keep)) {
+                digest.update(key.getBytes(StandardCharsets.UTF_8));
+                digest.update((byte) 0);
+            }
+            try (InputStream in = new DigestInputStream(Files.newInputStream(file), digest)) {
+                in.transferTo(OutputStream.nullOutputStream());
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (IOException | NoSuchAlgorithmException e) {
+            throw failed(file, e);
+        }
+    }
+
+    private static void verifyClear(Path file, TestingConfig config, Set<String> keep, String revision, String token) {
+        if (!clearToken(file, config, keep, revision).equals(token)) throw new Failed(file.getFileName() + ": " + CHANGED);
     }
 
     @Override
-    public void applyClear(Path file, ResultStatuses statuses, Set<String> keep, boolean manageScope) {
+    public ClearPlan planClear(Path file, TestingConfig config, Set<String> keep, String revision) {
+        String token = clearToken(file, config, keep, revision);
+        ClearPlan plan = withWorkbook(file, wb -> plan(wb, config, keep, token).plan());
+        verifyClear(file, config, keep, revision, token);
+        return plan;
+    }
+
+    @Override
+    public ClearPlan applyClear(Path file, TestingConfig config, Set<String> keep, String revision, String token) {
         requireClosed(file);
-        rewrite(file, wb -> {
-            for (Clearing c : plan(wb, statuses, keep, manageScope).rows()) {
+        Runnable verify = () -> verifyClear(file, config, keep, revision, token);
+        verify.run();
+        return rewrite(file, wb -> {
+            Planned planned = plan(wb, config, keep, token);
+            for (Clearing c : planned.rows()) {
                 Sheet sheet = wb.getSheet(c.block().sheet());
                 Row row = sheet.getRow(c.row() - 1);
                 if (row == null) continue;
@@ -182,8 +233,8 @@ public class PoiTestWorkbooks implements TestWorkbooks {
                     }
                 }
             }
-            return true;
-        }, save -> save);
+            return planned.plan();
+        }, result -> result.rows() > 0, verify);
     }
 
     private record Clearing(SheetConfig block, int row) {
@@ -192,22 +243,60 @@ public class PoiTestWorkbooks implements TestWorkbooks {
     private record Planned(ClearPlan plan, List<Clearing> rows) {
     }
 
-    /** As the old clearing: every row of a block with one of its five result cells filled, unless its status is kept. */
-    private Planned plan(Workbook wb, ResultStatuses statuses, Set<String> keep, boolean manageScope) {
+    private static IllegalArgumentException mappingError(SheetConfig b, String reason) {
+        return new IllegalArgumentException(b.sheet() + " · " + b.device() + ": " + reason
+                + ". Run Check TOOL_DATA before clearing results.");
+    }
+
+    /** Check the actual mapped cells even if an unrelated block prevents a complete Check report. */
+    private static void verifyColumns(Sheet sheet, SheetConfig block, LayoutDetection.Layout layout, TestingConfig config) {
+        var report = layout.report();
+        if (report == null || report.testNo() == null || report.result() == null || report.result().row() == null) {
+            throw mappingError(block, "Test case header missing");
+        }
+        if (!report.testNo().ref().equals(block.testNoCol() + report.testNo().row())) {
+            throw mappingError(block, "Test No. column changed");
+        }
+        if (config.manageScope() && (report.scope() == null || !report.scope().ref().equals(block.scopeCol() + report.scope().row()))) {
+            throw mappingError(block, "Scope column changed");
+        }
+        Row header = sheet.getRow(report.result().row() - 1);
+        for (String field : SheetLabels.RESULT_FIELDS) {
+            String letter = block.get(field);
+            if (!config.labels().matchesResultColumn(field, ExcelCells.text(header, ExcelCells.column(letter)))) {
+                throw mappingError(block, field + " does not match " + letter + report.result().row());
+            }
+        }
+        for (SheetConfig detected : layout.blocks()) {
+            if (!detected.device().equals(block.device())) continue;
+            for (String field : SheetLabels.RESULT_FIELDS) {
+                if (!block.get(field).equals(detected.get(field))) {
+                    throw mappingError(block, field + " mapped to " + block.get(field) + ", found " + detected.get(field));
+                }
+            }
+        }
+    }
+
+    private Planned plan(Workbook wb, TestingConfig config, Set<String> keep, String token) {
+        boolean manageScope = config.manageScope();
+        var statuses = config.statuses();
         Sheet tool = toolSheet(wb);
         if (tool == null) {
             throw new IllegalArgumentException("Sheet '" + TOOL_DATA + "' not found");
         }
         Map<List<String>, Integer> counts = new LinkedHashMap<>();
         List<Clearing> rows = new ArrayList<>();
+        Map<Sheet, LayoutDetection.Layout> layouts = new LinkedHashMap<>();
         for (SheetConfig b : toolData(tool, manageScope)) {
-            if (manageScope && b.scopeCol().isEmpty()) throw new IllegalArgumentException("Run Check TOOL_DATA to restore Scope");
             Sheet sheet = wb.getSheet(b.sheet());
-            if (sheet == null) continue;
+            if (sheet == null) throw mappingError(b, "Sheet missing");
+            var layout = layouts.computeIfAbsent(sheet, s -> LayoutDetection.detect(s.getSheetName(), grid(s), config.labels(), manageScope));
+            verifyColumns(sheet, b, layout, config);
             int no = ExcelCells.column(b.testNoCol());
+            int scope = ExcelCells.column(b.scopeCol());
             for (int r = b.startRow(); r <= b.endRow(); r++) {
                 Row row = sheet.getRow(r - 1);
-                if (!manageScope && ExcelCells.text(row, no).isEmpty()) continue;
+                if (!isCase(manageScope, ExcelCells.text(row, scope), ExcelCells.text(row, no))) continue;
                 String result = ExcelCells.text(row, ExcelCells.column(b.resultCol()));
                 String pic = ExcelCells.text(row, ExcelCells.column(b.picCol()));
                 boolean blank = result.isEmpty() && pic.isEmpty()
@@ -221,7 +310,7 @@ public class PoiTestWorkbooks implements TestWorkbooks {
         }
         List<ClearBlock> blocks = new ArrayList<>();
         counts.forEach((k, n) -> blocks.add(new ClearBlock(k.get(0), k.get(1), n)));
-        return new Planned(new ClearPlan(blocks), rows);
+        return new Planned(new ClearPlan(blocks, token), rows);
     }
 
     private static boolean insideMerge(Sheet sheet, int row, int col) {
@@ -265,9 +354,6 @@ public class PoiTestWorkbooks implements TestWorkbooks {
             int excelRow = r + 1;
             int start = number(row, at.get("start_row"), "start_row", excelRow);
             int end = number(row, at.get("end_row"), "end_row", excelRow);
-            if (start < 1) {
-                throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": 'start_row' must be >= 1, got " + start);
-            }
             if (end < start) {
                 throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": 'end_row' (" + end + ") is before 'start_row' ("
                         + start + ")");
@@ -293,7 +379,7 @@ public class PoiTestWorkbooks implements TestWorkbooks {
         if (value.isEmpty()) return "";
         if (manageScope) return letter(row, col, "scope_col", excelRow);
         int index = ExcelCells.column(value);
-        return index >= 0 && index < org.apache.poi.ss.SpreadsheetVersion.EXCEL2007.getMaxColumns() ? value : "";
+        return index >= 0 && index < SpreadsheetVersion.EXCEL2007.getMaxColumns() ? value : "";
     }
 
     private static int number(Row row, int col, String name, int excelRow) {
@@ -302,21 +388,29 @@ public class PoiTestWorkbooks implements TestWorkbooks {
             throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": '" + name + "' is empty");
         }
         try {
-            return (int) Double.parseDouble(text);
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": '" + name + "' must be a number, got '" + text + "'");
+            int value = new BigDecimal(text).intValueExact();
+            if (value >= 1 && value <= SpreadsheetVersion.EXCEL2007.getMaxRows()) return value;
+        } catch (NumberFormatException | ArithmeticException ignored) {
+            // Report the original value, including any fractional digits.
         }
+        throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": '" + name
+                + "' must be a whole row from 1 to 1048576, got '" + text + "'");
     }
 
     private static String letter(Row row, int col, String name, int excelRow) {
-        String text = ExcelCells.text(row, col).toUpperCase();
+        String text = ExcelCells.text(row, col).toUpperCase(java.util.Locale.ROOT);
         if (text.isEmpty()) {
             throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": '" + name + "' is empty");
         }
-        if (ExcelCells.column(text) < 0) {
-            throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": '" + name + "' is not a column letter, got '" + text + "'");
+        int index = ExcelCells.column(text);
+        if (index < 0 || index >= SpreadsheetVersion.EXCEL2007.getMaxColumns()) {
+            throw new IllegalArgumentException(TOOL_DATA + " row " + excelRow + ": '" + name + "' must be a column from A to XFD, got '" + text + "'");
         }
         return text;
+    }
+
+    private static boolean isCase(boolean manageScope, String scope, String caseNo) {
+        return manageScope ? !scope.isEmpty() : !caseNo.isEmpty();
     }
 
     /** The cases of one block: require Scope when managed, otherwise require No. and retain any mapped Scope. */
@@ -334,7 +428,7 @@ public class PoiTestWorkbooks implements TestWorkbooks {
             Row row = sheet.getRow(r - 1);
             String s = ExcelCells.text(row, scope);
             String caseNo = ExcelCells.text(row, no);
-            if (manageScope ? s.isEmpty() : caseNo.isEmpty()) continue;
+            if (!isCase(manageScope, s, caseNo)) continue;
             out.add(new TestCase(b.sheet(), b.device(), r, caseNo, s, ExcelCells.text(row, result),
                     ExcelCells.date(row, date), ExcelCells.text(row, pic), ExcelCells.text(row, ticket), ExcelCells.text(row, note)));
         }
@@ -400,6 +494,10 @@ public class PoiTestWorkbooks implements TestWorkbooks {
 
     /** Loads the file, changes it, saves to a temp file beside it, then moves that over the file. */
     private static <T> T rewrite(Path file, WorkbookFn<T> change, Predicate<T> save) {
+        return rewrite(file, change, save, () -> {});
+    }
+
+    private static <T> T rewrite(Path file, WorkbookFn<T> change, Predicate<T> save, Runnable beforeReplace) {
         Path tmp = null;
         T result;
         try {
@@ -416,6 +514,7 @@ public class PoiTestWorkbooks implements TestWorkbooks {
                     wb.write(out);
                 }
             }
+            beforeReplace.run();
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             tmp = null;
             return result;

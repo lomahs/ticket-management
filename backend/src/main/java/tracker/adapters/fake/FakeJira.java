@@ -90,6 +90,17 @@ public final class FakeJira implements JiraReader, JiraWriter {
         save();
     }
 
+    /** Fill missing assignee worklogs on demo tickets, preserving any existing time. */
+    public synchronized void seedWorklogs(List<String> keys, List<String> days, double hoursPerDay) {
+        for (String key : keys) {
+            FakeIssue i = issue(key);
+            if (!i.worklogs.isEmpty()) continue;
+            for (String day : days) i.worklogs.add(new FakeIssue.Log(day, i.assignee, hoursPerDay, ""));
+            touch(i);
+        }
+        save();
+    }
+
     // --- Store ------------------------------------------------------------------------------------------------------
 
     record StoredIssue(String key, String summary, String parent, String status, String assignee, String reporter, String ps,

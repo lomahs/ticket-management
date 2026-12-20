@@ -7026,6 +7026,15 @@
             "items" : {
               "type" : "string"
             }
+          },
+          "revision" : {
+            "type" : "string"
+          },
+          "tokens" : {
+            "type" : [ "object", "null" ],
+            "additionalProperties" : {
+              "type" : "string"
+            }
           }
         }
       },
@@ -7047,9 +7056,12 @@
           "rows" : {
             "type" : "integer",
             "format" : "int32"
+          },
+          "token" : {
+            "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "blocks", "error", "file", "rows" ]
+        "required" : [ "blocks", "error", "file", "rows", "token" ]
       },
       "CopyIn" : {
         "type" : "object",
@@ -8664,6 +8676,9 @@
             "items" : {
               "type" : "string"
             }
+          },
+          "revision" : {
+            "type" : "string"
           }
         }
       },
@@ -8780,9 +8795,12 @@
           },
           "task" : {
             "type" : "string"
+          },
+          "task_key" : {
+            "type" : "string"
           }
         },
-        "required" : [ "counts", "create_plan_estimate_h", "file_id", "function", "phase", "task" ]
+        "required" : [ "counts", "create_plan_estimate_h", "file_id", "function", "phase", "task", "task_key" ]
       },
       "FunctionPreview" : {
         "type" : "object",
@@ -11246,9 +11264,12 @@
             "items" : {
               "type" : "string"
             }
+          },
+          "revision" : {
+            "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "files", "loaded_at", "manage_scope", "path", "phases" ]
+        "required" : [ "files", "loaded_at", "manage_scope", "path", "phases", "revision" ]
       },
       "StartIn" : {
         "type" : "object",
@@ -12262,6 +12283,9 @@
           "operation" : {
             "type" : "string",
             "enum" : [ "create", "check", "update" ]
+          },
+          "revision" : {
+            "type" : "string"
           }
         },
         "required" : [ "files", "operation" ]
@@ -12329,6 +12353,9 @@
           "name" : {
             "type" : "string",
             "minLength" : 1
+          },
+          "revision" : {
+            "type" : [ "string", "null" ]
           }
         },
         "required" : [ "name" ]
