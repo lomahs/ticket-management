@@ -40,6 +40,7 @@ import tracker.application.ports.AnkenMemberRepository;
 import tracker.application.ports.AnkenRepository;
 import tracker.application.ports.IssueRepository;
 import tracker.application.ports.MemberRepository;
+import tracker.application.ports.TestingRepository;
 import tracker.domain.AccessStatus;
 import tracker.domain.Anken;
 import tracker.domain.AnkenScopeSetting;
@@ -67,6 +68,7 @@ class AnkenScopeApiTest extends ApiTestSupport {
     /** A PIM whose anken scope is limited to their membership (PAY-1100); see {@link #pimOfPay1100Only()}. */
     static final String PIM = "pia@acme.vn";
     static final String CURRENT_RUN = "/api/v1/testing/{epic}/runs/current";
+    static final String FILE_DETAIL = "/api/v1/testing/{epic}/files/{id}";
     /** A sub-task of PAY-1100. */
     static final String PAY_1100_SUBTASK = "PAY-1213";
 
@@ -83,6 +85,8 @@ class AnkenScopeApiTest extends ApiTestSupport {
     IssueRepository issues;
     @Autowired
     MemberRepository members;
+    @Autowired
+    TestingRepository testing;
 
     @BeforeEach
     void anInPay1100OnlyAndZoeInPay1300Only() {
@@ -264,6 +268,7 @@ class AnkenScopeApiTest extends ApiTestSupport {
                 Arguments.of("/api/v1/testing/{epic}/source", List.of("/api/v1/testing/PAY-1300/source"), "/api/v1/testing/PAY-1100/source"),
                 Arguments.of("/api/v1/testing/{epic}/functions", List.of("/api/v1/testing/PAY-1300/functions"), "/api/v1/testing/PAY-1100/functions"),
                 Arguments.of("/api/v1/testing/{epic}/summary", List.of("/api/v1/testing/PAY-1300/summary"), "/api/v1/testing/PAY-1100/summary"),
+                Arguments.of(FILE_DETAIL, List.of("/api/v1/testing/PAY-1300/files/{id}"), "/api/v1/testing/PAY-1100/files/{id}"),
                 Arguments.of("/api/v1/testing/{epic}/daily", List.of("/api/v1/testing/PAY-1300/daily"), "/api/v1/testing/PAY-1100/daily"),
                 Arguments.of("/api/v1/testing/{epic}/burndown", List.of("/api/v1/testing/PAY-1300/burndown"), "/api/v1/testing/PAY-1100/burndown"),
                 Arguments.of("/api/v1/testing/{epic}/cases", List.of("/api/v1/testing/PAY-1300/cases"), "/api/v1/testing/PAY-1100/cases"),
@@ -323,10 +328,17 @@ class AnkenScopeApiTest extends ApiTestSupport {
             pimOfPay1100Only();
             viewer = PIM;
             assertThat(call(post("/api/v1/testing/PAY-1100/runs/load").with(as(viewer))).status()).isEqualTo(202);
+        } else if (pattern.equals(FILE_DETAIL)) {
+            // Both uploads exist, so a missing file cannot mask a missing anken check.
+            String at = Instant.now().toString();
+            long hidden = testing.upload("PAY-1300", "Hidden.xlsx", 0, List.of(), "test", at);
+            long visible = testing.upload("PAY-1100", "Visible.xlsx", 0, List.of(), "test", at);
+            probes = probes.stream().map(url -> url.replace("{id}", Long.toString(hidden))).toList();
+            plain = plain.replace("{id}", Long.toString(visible));
         }
         for (String url : probes) {
             Res r = call(get(url).with(as(viewer)));
-            if (pattern.equals(CURRENT_RUN)) assertThat(r.status()).as(url).isEqualTo(404);
+            if (pattern.equals(CURRENT_RUN) || pattern.equals(FILE_DETAIL)) assertThat(r.status()).as(url).isEqualTo(404);
             if (r.status() != 404) {
                 assertThat(r.status()).as(url + " " + r.text()).isEqualTo(200);
                 assertThat(r.text()).as(url).doesNotContain("PAY-13").doesNotContain("\"" + OUTSIDER + "\"").doesNotContain("Zoe Outsider");

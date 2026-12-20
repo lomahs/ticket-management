@@ -42,6 +42,23 @@ class TestFiguresTest {
     }
 
     @Test
+    void fileRowsKeepSourceSheetOrderAndReconcileWithSummary() {
+        var cases = List.of(tc(3, "JP", "NG", null, "an"), tc(4, "FPT", "対象外", null, ""),
+                tc(5, "FPT", "OK", null, "an"), new TestCase("Account", "iPhone Max", 3, "1", "FPT", "NG", null, "an", "", ""));
+        var rows = TestFigures.fileRows(cases, config);
+        assertThat(rows).extracting(TestFigures.FileSheetRow::sheet).containsExactly("Login", "Login", "Account");
+        assertThat(rows).extracting(TestFigures.FileSheetRow::scopeGroup).containsExactly("FPT", "JP", "FPT");
+        assertThat(rows.getFirst().counts()).containsEntry("OOS", 1).containsEntry("NG", 0);
+        assertThat(rows.getFirst().total()).isOne();
+        for (var summary : TestFigures.summary(Map.of(1L, cases), config)) {
+            var matching = rows.stream().filter(r -> r.scopeGroup().equals(summary.scopeGroup()) && r.device().equals(summary.device())).toList();
+            assertThat(matching.stream().mapToInt(TestFigures.FileSheetRow::total).sum()).isEqualTo(summary.total());
+            summary.counts().forEach((key, count) ->
+                    assertThat(matching.stream().mapToInt(r -> r.counts().get(key)).sum()).isEqualTo(count));
+        }
+    }
+
+    @Test
     void dailyCountsExecutedPerDateAndPic() {
         List<DailyRow> rows = TestFigures.daily(Map.of(1L, List.of(
                 tc(3, "FPT", "OK", "2026-10-05", "an"), tc(4, "FPT", "OK", "2026-10-05", "an"),

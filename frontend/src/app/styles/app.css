@@ -1026,6 +1026,22 @@ a.tc-kpi:hover { text-decoration: none; }
 .dv-list > li { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--border-subtle); }
 .dv-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; align-items: start; }
 
+/* Testing › File */
+.tc-workbook { display: flex; flex-direction: column; gap: 16px; width: 100%; min-width: 0; }
+.tc-workbook > .card { min-width: 0; }
+.tc-file-heading, .tc-file-pager { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.tc-file-heading .h1 { margin: 0; overflow-wrap: anywhere; }
+.tc-file-pager { justify-content: flex-end; padding: 8px 16px; border-top: 1px solid var(--border-subtle); }
+.tc-file-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; }
+.tc-file-stats .card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px;
+  text-align: start; color: var(--text-heading); font: inherit; font-weight: 600; overflow-wrap: anywhere;
+}
+.tc-file-stats b { font: 700 20px/1.2 var(--font-mono); }
+.tc-file-stats .muted { font-size: 11px; font-weight: 400; }
+.tc-file-stats .tc-filter { height: auto; border-radius: var(--radius-md); }
+.tc-reason { display: inline-flex; align-items: center; gap: 4px; color: var(--hl-red-fg); font-weight: 600; }
+
 /* Testing › Tool: what Create, Check or Update read on each sheet with an error (SheetReports) */
 .sr { width: min(1180px, 100%); color: var(--text-body); overflow-wrap: anywhere; }
 .sr .pp-general { flex-wrap: wrap; }

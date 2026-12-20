@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { toolIssue } from '../features/testing/model/toolIssue';
 import type { Schemas } from '../shared/api/types';
 import meBa from './fixtures/me-ba.json';
-import { burndownView, cases, dailyView, day, functions, source, summary, tasks, testingConfig } from './fixtures/testing';
+import { burndownView, cases, dailyView, day, fileView, functions, source, summary, tasks, testingConfig } from './fixtures/testing';
 import { pickAnken } from './ankenSwitcher';
 import { renderApp, server } from './renderApp';
 
@@ -1262,6 +1262,100 @@ describe('Testing › Config', () => {
     expect(within(card).getByRole('textbox', { name: 'Label of NG' }).matches(':disabled')).toBe(true);
     expect(within(card).queryByRole('button', { name: 'Save' })).toBeNull();
     expect(within(card).getByText('Only admins change these settings.')).toBeTruthy();
+  });
+});
+
+describe('Testing › File', () => {
+  beforeEach(() => server.use(
+    http.get(`${API}/PAY-1100/files/7`, () => HttpResponse.json(fileView)),
+    http.get(`${API}/PAY-1100/cases`, ({ request }) => {
+      const keys = new URL(request.url).searchParams.getAll('status');
+      return HttpResponse.json(fileView.cases.filter((c) => !keys.length || keys.includes(c.status)));
+    }),
+  ));
+
+  it('opens an uploaded file by name and breaks down its counted cases by scope or device and sheet', async () => {
+    const { router } = renderApp('/testing?anken=PAY-1100&phase=ITA&inRows=split');
+    const table = await screen.findByRole('region', { name: 'In scope' });
+    fireEvent.click(within(table).getAllByRole('link', { name: fileView.file.name })[0]);
+    const counts = within(await screen.findByRole('region', { name: 'Case count' }));
+    expect(router.state.location.search).toMatchObject({ file: 7, phase: 'ITA', anken: 'PAY-1100' });
+    expect(button('Cases 4')).toBeTruthy();
+    expect(counts.getByRole('row', { name: /Login JP.*1/ })).toBeTruthy();
+    expect(counts.getByRole('row', { name: 'Total 4' })).toBeTruthy();
+    fireEvent.click(button('By device'));
+    expect(await counts.findByText('iPad Air')).toBeTruthy();
+    fireEvent.change(counts.getByLabelText('Sheet'), { target: { value: 'Login extra' } });
+    expect(await counts.findByRole('row', { name: 'Total 2' })).toBeTruthy();
+    expect(counts.queryByText('iPad Air')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Scope'), { target: { value: 'JP' } });
+    await screen.findByRole('button', { name: 'Cases 1' });
+    expect(counts.getByRole('row', { name: 'Total 1' })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Open work' })).queryByText('L1')).toBeNull();
+    fireEvent.click(button(/Back/));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/testing'));
+    expect(router.state.location.search).toMatchObject({ inRows: 'split', phase: 'ITA' });
+  });
+
+  it('filters sheets and open work by status while Case count stays independent', async () => {
+    renderApp('/testing/file?anken=PAY-1100&file=7');
+    const work = within(await screen.findByRole('region', { name: 'Open work' }));
+    const sheets = within(screen.getByRole('region', { name: 'By sheet' }));
+    expect(work.getByText('E1')).toBeTruthy();
+    expect(work.queryByText('E2')).toBeNull();
+    fireEvent.click(button('NG 2'));
+    await waitFor(() => expect(sheets.queryByText('Login extra')).toBeNull());
+    expect(sheets.getByRole('link', { name: '1 Out Of Scope in Login' })).toBeTruthy();
+    expect(work.queryByText('E1')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Case count' })).getByRole('cell', { name: 'Login extra' })).toBeTruthy();
+    fireEvent.click(button(/Missing reason.*1/));
+    await waitFor(() => expect(work.queryByText('L1')).toBeNull());
+    expect(work.getByText('L3')).toBeTruthy();
+    fireEvent.click(button(/Missing reason.*1/));
+    await work.findByText('L1');
+    fireEvent.click(button('NG 2'));
+    expect(await work.findByText('E1')).toBeTruthy();
+  });
+
+  it('keeps a filtered footer on the matching sheets when opening Detail', async () => {
+    const { router } = renderApp('/testing/file?anken=PAY-1100&file=7&status=NG');
+    const sheets = within(await screen.findByRole('region', { name: 'By sheet' }));
+    fireEvent.click(sheets.getByRole('link', { name: '2 cases in shown sheets' }));
+    await screen.findByText('2 cases');
+    expect(router.state.location.search).toMatchObject({ sheet: ['Login'] });
+    expect(screen.queryByText('E1')).toBeNull();
+  });
+
+  it('links only uploaded Tool files and forces the device breakdown without managed scope', async () => {
+    server.use(http.get(`${API}/PAY-1100/files/7`, () => HttpResponse.json({ ...fileView, manage_scope: false,
+      scopes: [{ key: 'ALL', label: 'All', match: [], excluded: false, fallback: false }],
+      rows: fileView.rows.map((r) => ({ ...r, scope_group: 'ALL' })),
+      cases: fileView.cases.map((c) => ({ ...c, scope: '', scope_group: 'ALL' })),
+    })));
+    const { router } = renderApp('/testing/tool?anken=PAY-1100');
+    const link = await screen.findByRole('link', { name: fileView.file.name });
+    expect(screen.queryByRole('link', { name: 'TC_Sample_01.xlsx' })).toBeNull();
+    fireEvent.click(link);
+    const counts = within(await screen.findByRole('region', { name: 'Case count' }));
+    expect(counts.getByText('iPad Air')).toBeTruthy();
+    expect(screen.queryByLabelText('Scope')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'By scope' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'Scope' })).toBeNull();
+    fireEvent.click(button('Back'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/testing/tool'));
+  });
+
+  it('drills into a sheet total including excluded groups, with an exact clearable sheet filter', async () => {
+    const { router } = renderApp('/testing/file?anken=PAY-1100&file=7');
+    const sheets = within(await screen.findByRole('region', { name: 'By sheet' }));
+    fireEvent.click(sheets.getByRole('link', { name: '2 cases in Login' }));
+    await screen.findByText('2 cases');
+    expect(router.state.location.search).toMatchObject({ file: 7, sheet: 'Login', scope: summary.scopes.map((g) => g.key),
+      status: summary.statuses.filter((s) => !s.excluded).map((s) => s.key) });
+    expect(screen.getByText('L3')).toBeTruthy();
+    expect(screen.queryByText('E1')).toBeNull();
+    fireEvent.click(button(/Clear sheet.*Login/));
+    expect(await screen.findByText('4 cases')).toBeTruthy();
   });
 });
 

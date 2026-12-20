@@ -1979,7 +1979,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["file"];
         put?: never;
         post?: never;
         delete: operations["remove"];
@@ -3338,6 +3338,26 @@ export interface components {
             task_key: string | null;
             uploaded_at: string | null;
             uploaded_by: string | null;
+        };
+        FileSheetRow: {
+            counts: {
+                [key: string]: number;
+            };
+            device: string;
+            family: string;
+            scope_group: string;
+            sheet: string;
+            /** Format: int32 */
+            total: number;
+        };
+        FileView: {
+            cases: components["schemas"]["CaseRow"][];
+            file: components["schemas"]["FileInfo"];
+            manage_scope: boolean;
+            needs_reason: string[];
+            rows: components["schemas"]["FileSheetRow"][];
+            scopes: components["schemas"]["Group"][];
+            statuses: components["schemas"]["Status"][];
         };
         FilesIn: {
             files?: string[] | null;
@@ -8315,6 +8335,29 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SourceView"];
+                };
+            };
+        };
+    };
+    file: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileView"];
                 };
             };
         };

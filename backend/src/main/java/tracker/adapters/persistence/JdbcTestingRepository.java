@@ -1,5 +1,7 @@
 package tracker.adapters.persistence;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -130,11 +132,23 @@ class JdbcTestingRepository implements TestingRepository {
                 SELECT c.* FROM test_case c JOIN test_file f ON f.id = c.file_id WHERE f.epic_key = :epic
                 ORDER BY f.name, c.rowid
                 """).param("epic", epic)
-                .query((r, n) -> Map.entry(r.getLong("file_id"), new TestCase(r.getString("sheet"), r.getString("device"),
-                        r.getInt("row_no"), r.getString("case_no"), r.getString("scope"), r.getString("result"), r.getString("test_date"),
-                        r.getString("pic"), r.getString("ticket_id"), r.getString("note"))))
+                .query((r, n) -> Map.entry(r.getLong("file_id"), readCase(r)))
                 .list().forEach(e -> out.computeIfAbsent(e.getKey(), k -> new java.util.ArrayList<>()).add(e.getValue()));
         return out;
+    }
+
+    @Override
+    public List<TestCase> cases(String epic, long fileId) {
+        return jdbc.sql("""
+                SELECT c.* FROM test_case c JOIN test_file f ON f.id = c.file_id
+                WHERE f.epic_key = :epic AND c.file_id = :id ORDER BY c.rowid
+                """).param("epic", epic).param("id", fileId).query((r, n) -> readCase(r)).list();
+    }
+
+    private static TestCase readCase(ResultSet r) throws SQLException {
+        return new TestCase(r.getString("sheet"), r.getString("device"), r.getInt("row_no"), r.getString("case_no"),
+                r.getString("scope"), r.getString("result"), r.getString("test_date"), r.getString("pic"),
+                r.getString("ticket_id"), r.getString("note"));
     }
 
     @Override

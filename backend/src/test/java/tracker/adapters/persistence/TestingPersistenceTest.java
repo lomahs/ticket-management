@@ -41,6 +41,16 @@ class TestingPersistenceTest {
     }
 
     @Test
+    void oneFileKeepsUploadOrderAndBelongsToItsAnken() {
+        var cases = List.of(tc(9, "NG"), tc(3, "OK"));
+        long id = repo.upload(EPIC, "A.xlsx", 1, cases, "Minh", AT);
+        repo.upload(EPIC, "B.xlsx", 1, List.of(tc(4, "OK")), "Minh", AT);
+        repo.upload("PAY-2000", "A.xlsx", 1, List.of(tc(5, "NG")), "Minh", AT);
+        assertThat(repo.cases(EPIC, id)).containsExactlyElementsOf(cases);
+        assertThat(repo.cases("PAY-2000", id)).isEmpty();
+    }
+
+    @Test
     void uploadReplacesTheCasesAndKeepsTheLink() {
         long id = repo.upload(EPIC, "TC_A.xlsx", 1, List.of(tc(3, "OK"), tc(4, "NG"), tc(5, "")), "Minh", AT);
         repo.setTask(id, "PAY-9101", "ITA Execute");

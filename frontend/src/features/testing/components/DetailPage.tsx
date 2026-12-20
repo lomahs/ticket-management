@@ -3,23 +3,18 @@ import { getRouteApi } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, DateRangeField, TextField } from '../../../shared/ds';
-import { ymd } from '../../../shared/format/dates';
-import { useMeta } from '../../../shared/api/queries';
-import { useOpenTicket } from '../../../shared/state/ticket';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { casesQuery, summaryQuery } from '../api';
-import { PhasePicker, SortTh } from './TableBits';
+import { PhasePicker } from './TableBits';
 import type { SortBy } from '../model/sort';
 import { filesOfPhase, ofPhase } from '../model/summary';
 import { filterCases, sortCases, type CaseKey } from '../model/detail';
-import { FilterChip, StatusChip } from './StatusCells';
+import { CaseTable } from './CaseTable';
+import { FilterChip } from './StatusCells';
 import { TestingHead, WithAnken } from './TestingTabs';
 
 const route = getRouteApi('/app/testing/detail');
 const PAGE = 50;
-/** A ticket id that is a Jira key of a synced project opens the ticket (a bug tracker's own ids look the same). */
-const JIRA_KEY = /^([A-Z][A-Z0-9]+)-\d+$/;
-
 export function DetailPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%', minWidth: 0 }}>
@@ -39,11 +34,6 @@ function Meta({ epic }: { epic: string }) {
 
 /** Detail's normal order: by file, each file's cases as the tool lists them. */
 const BY_FILE: SortBy<CaseKey> = { key: 'file_id', dir: 'asc' };
-
-const COLUMNS: [CaseKey, string][] = [
-  ['file_id', 'File'], ['sheet', 'Sheet · row'], ['device', 'Device'], ['case_no', 'No.'], ['scope', 'Scope'], ['status', 'Status'],
-  ['test_date', 'Date'], ['pic', 'PIC'], ['ticket_id', 'Ticket'], ['note', 'Note'],
-];
 
 function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] }) {
   const search = route.useSearch();
@@ -76,11 +66,10 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
   const families = [...new Set(all.map((c) => c.family))].sort();
   const pics = [...new Set(all.map((c) => c.pic).filter(Boolean))].sort();
   const shown = sortCases(filterCases(all, {
-    scopes, file: search.file, device: search.device, family: search.family, pic: pic || undefined, from: range.from || undefined, to: range.to || undefined, q,
+    scopes, file: search.file, sheet: search.sheet, device: search.device, family: search.family, pic: pic || undefined, from: range.from || undefined, to: range.to || undefined, q,
   }), (sort ?? BY_FILE).key, (sort ?? BY_FILE).dir);
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const at = Math.min(page, pages - 1);
-  const byKey = new Map(v.statuses.map((s) => [s.key, s]));
   const where = search.device ? `d:${search.device}` : search.family ? `f:${search.family}` : '';
 
   return (
@@ -96,12 +85,16 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
           {v.scopes.map((g) => <FilterChip key={g.key} label={g.excluded ? `${g.label} (not counted)` : g.label} disabled={!v.manage_scope} pressed={scopes.includes(g.key)} onClick={() => set({ scope: toggle(scopes, g.key) })} />)}
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <PhasePicker phases={whole.phases} value={search.phase} onChange={(p) => set({ phase: p, file: undefined })} />
+          <PhasePicker phases={whole.phases} value={search.phase} onChange={(p) => set({ phase: p, file: undefined, sheet: undefined })} />
           <select className="tc-select" aria-label="File" value={search.file ?? ''} style={{ width: 200 }}
-            onChange={(e) => set({ file: e.target.value ? Number(e.target.value) : undefined })}>
+            onChange={(e) => set({ sheet: undefined, file: e.target.value ? Number(e.target.value) : undefined })}>
             <option value="">Every file</option>
             {v.files.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
           </select>
+          {search.sheet && (
+            <Button appearance="secondary" size="sm" iconAfter="x" aria-label={`Clear sheet filter for ${[search.sheet].flat().join(', ')}`}
+              onClick={() => set({ sheet: undefined })}>Sheet · {[search.sheet].flat().join(', ')}</Button>
+          )}
           <select className="tc-select" aria-label="Device" value={where} style={{ width: 180 }}
             onChange={(e) => {
               const val = e.target.value;
@@ -134,53 +127,10 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
           )}
         </div>
         {cases.isError ? <QueryError error={cases.error} /> : cases.isPending ? <Loading /> : (
-          <div style={{ overflowX: 'auto' }}>
-            <table className="tc-table" aria-label="Cases">
-              <thead>
-                <tr>
-                  {COLUMNS.filter(([k]) => v.manage_scope || k !== 'scope').map(([k, l]) => <SortTh key={k} k={k} label={l} sort={sort} onSort={(x) => { setPage(0); setSort(x); }} />)}
-                </tr>
-              </thead>
-              <tbody>
-                {shown.slice(at * PAGE, (at + 1) * PAGE).map((c) => (
-                  <tr key={`${c.file_id}|${c.sheet}|${c.device}|${c.row}`}>
-                    <td className="ellipsis" style={{ maxWidth: 200 }} title={files.get(c.file_id)}>{files.get(c.file_id) ?? c.file_id}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{c.sheet} <span className="muted mono">· {c.row}</span></td>
-                    <td>{c.device}</td>
-                    <td className="mono">{c.case_no}</td>
-                    {v.manage_scope && <td>{c.scope}</td>}
-                    <td><StatusChip status={byKey.get(c.status)} fallback={c.status} /></td>
-                    <td className="mono">{c.test_date ? ymd(c.test_date) : <span className="muted">—</span>}</td>
-                    <td>{c.pic || <span className="muted">—</span>}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}><TicketIds text={c.ticket_id} /></td>
-                    <td style={{ minWidth: 200, overflowWrap: 'anywhere' }}>{c.note}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {!shown.length && <div className="empty-row">No case matches these filters.</div>}
-          </div>
+          <CaseTable rows={shown.slice(at * PAGE, (at + 1) * PAGE)} files={files} statuses={v.statuses} manageScope={v.manage_scope}
+            sort={sort} onSort={(x) => { setPage(0); setSort(x); }} empty="No case matches these filters." />
         )}
       </section>
-    </>
-  );
-}
-
-/** The ticket cell: each Jira key of a synced project in it opens the ticket; anything else stays text. */
-function TicketIds({ text }: { text: string }) {
-  const open = useOpenTicket();
-  const projects = useMeta().data?.projects ?? [];
-  const isKey = (p: string) => {
-    const m = JIRA_KEY.exec(p);
-    return !!m && projects.includes(m[1]);
-  };
-  const parts = text.split(/([\s,、;]+)/);
-  if (!parts.some(isKey)) return <>{text}</>;
-  return (
-    <>
-      {parts.map((p, i) => (isKey(p)
-        ? <button key={i} type="button" className="key hv-underline row-btn" onClick={() => open(p)}>{p}</button>
-        : <span key={i}>{p}</span>))}
     </>
   );
 }

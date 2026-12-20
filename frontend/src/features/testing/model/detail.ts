@@ -4,14 +4,16 @@ type Case = Schemas['CaseRow'];
 
 /** The Detail filters besides the statuses (those are asked of the server). Unset: no filter. `scopes`: the groups shown. */
 export interface CaseFilter {
-  scopes?: string[] | null; file?: number; device?: string; family?: string; pic?: string; from?: string; to?: string; q?: string;
+  scopes?: string[] | null; file?: number; sheet?: string | string[]; device?: string; family?: string; pic?: string; from?: string; to?: string; q?: string;
 }
 
 export function filterCases(cases: Case[], f: CaseFilter): Case[] {
   const q = f.q?.trim().toLowerCase();
+  const sheets = Array.isArray(f.sheet) ? new Set(f.sheet) : undefined;
   return cases.filter((c) =>
     (!f.scopes || f.scopes.includes(c.scope_group))
     && (f.file == null || c.file_id === f.file)
+    && (!f.sheet || (sheets ? sheets.has(c.sheet) : c.sheet === f.sheet))
     && (!f.device || c.device === f.device)
     && (!f.family || c.family === f.family)
     && (!f.pic || c.pic === f.pic)

@@ -15,7 +15,7 @@ import { myWorkSearch } from '../features/my-work/search';
 import { UsersPage } from '../features/users';
 import { detailSearch, planningSearch } from '../features/planning/search';
 import { isSettingsTab, settingsSearch } from '../features/settings/search';
-import { summarySearch, testConfigSearch, testDailySearch, testDetailSearch, testToolSearch } from '../features/testing/search';
+import { summarySearch, testConfigSearch, testDailySearch, testDetailSearch, testFileSearch, testToolSearch } from '../features/testing/search';
 import { ApiError } from '../shared/api/errors';
 import { SelectMenus } from '../shared/ui/SelectMenus';
 import { can, meQuery, visibleAnkenQuery } from '../shared/api/queries';
@@ -224,8 +224,10 @@ const testing = createRoute({ getParentRoute: () => app, path: 'testing', ...nee
   search: { middlewares: [dropCarriedOnAnkenChange('file', 'phase')] }, component: lazyRouteComponent(testingPages, 'TestSummaryPage') });
 const testingDaily = createRoute({ getParentRoute: () => app, path: 'testing/daily', ...needsAnken('testing'), validateSearch: testDailySearch,
   search: { middlewares: [dropCarriedOnAnkenChange('file', 'phase', 'pic')] }, component: lazyRouteComponent(testingPages, 'TestDailyPage') });
+const testingFile = createRoute({ getParentRoute: () => app, path: 'testing/file', ...needsAnken('testing'), validateSearch: testFileSearch,
+  search: { middlewares: [dropCarriedOnAnkenChange('file', 'phase', 'scope', 'status', 'sheet', 'missing', 'by')] }, component: lazyRouteComponent(testingPages, 'TestFilePage') });
 const testingDetail = createRoute({ getParentRoute: () => app, path: 'testing/detail', ...needsAnken('testing'), validateSearch: testDetailSearch,
-  search: { middlewares: [dropCarriedOnAnkenChange('file', 'phase')] }, component: lazyRouteComponent(testingPages, 'TestDetailPage') });
+  search: { middlewares: [dropCarriedOnAnkenChange('file', 'phase', 'sheet')] }, component: lazyRouteComponent(testingPages, 'TestDetailPage') });
 const testingTool = createRoute({
   getParentRoute: () => app, path: 'testing/tool', ...needsAnken('testing'), validateSearch: testToolSearch,
   search: { middlewares: [dropOnAnkenChange('view', 'attention')] },
@@ -280,7 +282,7 @@ const routeTree = root.addChildren([
   login, noAccess,
   app.addChildren([
   index, myWork, matrixEntry, ticketsEntry, tickets, overview, ankenDetail, ticketList, matrix, addFunction, phaseSettings, daily, ticketCheck, planning, planningSchedule, planningDetail, onboarding, onboardingNew, onboardingStep, effort, timesheet, analysis, burndown,
-  testing, testingDaily, testingDetail, testingTool, testingConfig,
+  testing, testingDaily, testingDetail, testingFile, testingTool, testingConfig,
   calendar.addChildren([newLeave, editLeave, importLeave]), devices, deviceRequests, deviceHistory, deviceSettings, settings, settingsTab, adminUsers,
   ]),
 ]);

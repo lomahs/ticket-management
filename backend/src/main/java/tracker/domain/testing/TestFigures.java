@@ -40,12 +40,39 @@ public final class TestFigures {
         List<String> order = c.scopes().groups().stream().map(ScopeGroups.Group::key).toList();
         List<SummaryRow> out = new ArrayList<>();
         rows.forEach((k, counts) -> {
-            int total = counts.entrySet().stream().filter(x -> st.counted(x.getKey())).mapToInt(Map.Entry::getValue).sum();
+            int total = countedTotal(counts, st);
             String device = (String) k.get(2);
             out.add(new SummaryRow((String) k.get(0), (Long) k.get(1), device, c.devices().familyOf(device), counts, total));
         });
         out.sort(Comparator.comparingInt((SummaryRow r) -> order.indexOf(r.scopeGroup())).thenComparingLong(SummaryRow::fileId));
         return out;
+    }
+
+    public record FileSheetRow(String sheet, String scopeGroup, String device, String family, Map<String, Integer> counts, int total) {
+    }
+
+    /** Keep every group, including excluded ones. Sheets follow first appearance in the upload. */
+    public static List<FileSheetRow> fileRows(List<TestCase> cases, TestingConfig c) {
+        record Key(String sheet, String group, String device) {}
+        var sheets = new LinkedHashMap<String, Integer>();
+        var rows = new LinkedHashMap<Key, Map<String, Integer>>();
+        ResultStatuses st = c.statuses();
+        for (TestCase tc : cases) {
+            sheets.putIfAbsent(tc.sheet(), sheets.size());
+            Key key = new Key(tc.sheet(), c.scopes().groupOf(tc.scope()), tc.device());
+            rows.computeIfAbsent(key, k -> zeros(st)).merge(st.classify(tc.result(), tc.pic()), 1, Integer::sum);
+        }
+        var order = c.scopes().groups().stream().map(ScopeGroups.Group::key).toList();
+        var out = new ArrayList<FileSheetRow>();
+        rows.forEach((k, counts) -> out.add(new FileSheetRow(k.sheet(), k.group(), k.device(),
+                c.devices().familyOf(k.device()), counts, countedTotal(counts, st))));
+        out.sort(Comparator.comparingInt((FileSheetRow r) -> sheets.get(r.sheet()))
+                .thenComparingInt(r -> order.indexOf(r.scopeGroup())).thenComparing(FileSheetRow::device));
+        return out;
+    }
+
+    private static int countedTotal(Map<String, Integer> counts, ResultStatuses st) {
+        return counts.entrySet().stream().filter(x -> st.counted(x.getKey())).mapToInt(Map.Entry::getValue).sum();
     }
 
     /** A row per (file, device, date, PIC) of the dated cases of groups that are not excluded. */

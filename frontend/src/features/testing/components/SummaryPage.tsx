@@ -97,7 +97,7 @@ function Summary({ epic, file, phase, views, setView, clearFile, setPhase }: {
         const groups = v.scopes.filter((g) => g.excluded === (side === 'out'));
         const keys = new Set(groups.map((g) => g.key));
         const rows = shown.filter((r) => keys.has(r.scope_group));
-        return rows.length ? <ScopeTable key={side} epic={epic} v={v} side={side} groups={groups} rows={rows} view={views[side]} setView={(n) => setView(side, n)} /> : null;
+        return rows.length ? <ScopeTable phase={phase} key={side} epic={epic} v={v} side={side} groups={groups} rows={rows} view={views[side]} setView={(n) => setView(side, n)} /> : null;
       })}
     </>
   );
@@ -163,8 +163,8 @@ function SummaryCard({ v, file, phase, epic, controls }: {
  * The In scope or Out scope table: the rows of the scope groups ticked in its header, added up per file (and device or device
  * type); its Rows mode, rows per page and ticks are its own.
  */
-function ScopeTable({ epic, v, side, groups, rows: every, view, setView }: {
-  epic: string; v: Schemas['SummaryView']; side: Side; groups: Schemas['Group'][]; rows: Schemas['SummaryRow'][];
+function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }: {
+  epic: string; phase?: string; v: Schemas['SummaryView']; side: Side; groups: Schemas['Group'][]; rows: Schemas['SummaryRow'][];
   view: TableView; setView: (next: Partial<TableView>) => void;
 }) {
   const { mode, per } = view;
@@ -218,7 +218,8 @@ function ScopeTable({ epic, v, side, groups, rows: every, view, setView }: {
     const search = (status: string[]) => ({ anken: epic, status, file: r.file_id, scope: scopeOf, ...where });
     return (
       <tr key={`${r.file_id}|${r.device}`}>
-        <td><span className="heading" style={{ fontWeight: 600, overflowWrap: 'anywhere', minWidth: 0 }}>{name}</span></td>
+        <td><Link to="/testing/file" search={{ anken: epic, phase, file: r.file_id }} state={{ testingOrigin: 'summary' }}
+          className="tc-count" style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</Link></td>
         {mode === 'combined' ? <td className="num mono">{devicesIn(r.file_id)}</td> : <td>{r.device}</td>}
         <td className="num mono" style={{ fontWeight: 700 }}>
           <Link to="/testing/detail" search={search(counted)} aria-label={`${r.total} cases in ${name}${on}`} className="tc-count" style={{ color: 'var(--text-heading)' }}>{r.total}</Link>
@@ -266,7 +267,7 @@ function ScopeTable({ epic, v, side, groups, rows: every, view, setView }: {
       {!rows.length ? (
         <div style={{ padding: 20, color: 'var(--text-muted)' }}>{!picked.length ? 'Tick a scope group to see its files.' : view.state ? `No ${view.state === 'nys' ? 'NYS' : view.state === 'wip' ? 'WIP' : 'Done'} files.` : 'No cases in the ticked scope groups.'}</div>
       ) : <>
-      <div style={{ overflowX: 'auto' }}>
+      <div className="tc-tool-scroll">
         <table className="tc-table tc-sum">
           <colgroup>
             <col /><col />

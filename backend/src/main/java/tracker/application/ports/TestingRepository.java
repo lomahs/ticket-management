@@ -52,6 +52,9 @@ public interface TestingRepository {
     /** The cases of every file of the anken, by file id, in sheet order. */
     Map<Long, List<TestCase>> cases(String epic);
 
+    /** One upload's cases in source order. */
+    List<TestCase> cases(String epic, long fileId);
+
     /** The stored configs by name. */
     Map<String, String> configs();
 

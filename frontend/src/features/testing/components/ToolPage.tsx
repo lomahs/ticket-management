@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getRouteApi } from '@tanstack/react-router';
+import { getRouteApi, Link } from '@tanstack/react-router';
 import { Fragment, useEffect, useState } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import { useCan } from '../../../shared/api/queries';
@@ -375,7 +375,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
                     </td>
                   </tr>
                   {g.files.map((f) => (
-                    <Workbook key={f.name} file={f} tasks={tasks} write={write} showWorkbookControls={showWorkbookControls}
+                    <Workbook epic={epic} key={f.name} file={f} tasks={tasks} write={write} showWorkbookControls={showWorkbookControls}
                       busy={busy} linking={linking}
                       run={feedback} result={results.get(f.name)} canUpdate={updates.includes(f.name)}
                       selected={selected.includes(f.name)} select={(on) => setPicked((p) => on ? [...p, f.name] : p.filter((n) => n !== f.name))}
@@ -481,8 +481,8 @@ function fileStatus(f: FileRow, run: Run | null, result: Result | undefined, can
   return chip('Up to date', 'ok', 'circle-check', '');
 }
 
-function Workbook({ file: f, tasks, write, showWorkbookControls, busy, linking, run, result, canUpdate, selected, select, onTask, onFunction, onSuggestion, detect, process, upload, clear, track, remove }: {
-  file: FileRow; tasks: Schemas['ExecuteTask'][]; write: boolean; showWorkbookControls: boolean; busy: boolean; linking: boolean;
+function Workbook({ epic, file: f, tasks, write, showWorkbookControls, busy, linking, run, result, canUpdate, selected, select, onTask, onFunction, onSuggestion, detect, process, upload, clear, track, remove }: {
+  epic: string; file: FileRow; tasks: Schemas['ExecuteTask'][]; write: boolean; showWorkbookControls: boolean; busy: boolean; linking: boolean;
   run: Run | null; result?: Result; canUpdate: boolean; selected: boolean; select: (on: boolean) => void;
   onTask: (task: string | null) => void; onFunction: (fn: string | null) => void; detect: () => void;
   onSuggestion: (s: Schemas['Suggestion']) => void;
@@ -518,7 +518,10 @@ function Workbook({ file: f, tasks, write, showWorkbookControls, busy, linking, 
           onChange={(e) => select(e.target.checked)} />
       </td>}
       <td className="tc-file">
-        <div className={f.state === 'untracked' ? 'muted' : 'heading'}>{f.name}</div>
+        <div className={f.state === 'untracked' ? 'muted' : 'heading'}>
+          {f.id == null ? f.name : <Link className="tc-count" to="/testing/file" state={{ testingOrigin: 'tool' }}
+            search={{ anken: epic, file: f.id, phase: f.phase ?? undefined }}>{f.name}</Link>}
+        </div>
         {f.id != null && f.state !== 'untracked' && (
           editing && write ? <LinkPicker file={f} tasks={tasks} busy={linking} onTask={onTask} onFunction={onFunction} close={() => setPicker('closed')} />
             : <div className="tc-tool-line">

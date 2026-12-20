@@ -1,0 +1,45 @@
+import type { Schemas } from '../../../shared/api/types';
+
+type Row = Schemas['FileSheetRow'];
+type Figures = Pick<Row, 'total' | 'counts'>;
+export type SheetFigures = Figures & { sheet: string };
+export type Breakdown = 'scope' | 'device';
+
+/** Add the supplied totals so excluded statuses keep their own columns without entering Total. */
+function add(sum: Figures, row: Figures) {
+  sum.total += row.total;
+  for (const [key, count] of Object.entries(row.counts)) sum.counts[key] = (sum.counts[key] ?? 0) + count;
+}
+
+export function sumRows(rows: Figures[]) {
+  const sum: Figures = { total: 0, counts: {} };
+  for (const row of rows) add(sum, row);
+  return sum;
+}
+
+export function bySheet(rows: Row[]) {
+  const sheets = new Map<string, SheetFigures>();
+  for (const row of rows) {
+    const sum = sheets.get(row.sheet) ?? { sheet: row.sheet, total: 0, counts: {} };
+    add(sum, row);
+    sheets.set(row.sheet, sum);
+  }
+  return [...sheets.values()];
+}
+
+export function caseCounts(rows: Row[], by: Breakdown, sheet?: string) {
+  const groups = new Map<string, { sheet: string; value: string; total: number }>();
+  for (const row of rows) {
+    if (sheet && sheet !== row.sheet) continue;
+    const value = by === 'scope' ? row.scope_group : row.device;
+    const key = JSON.stringify([row.sheet, value]);
+    const group = groups.get(key) ?? { sheet: row.sheet, value, total: 0 };
+    group.total += row.total;
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}
+
+export function lacksReason(c: Schemas['CaseRow'], needsReason: string[]) {
+  return needsReason.includes(c.status) && !c.ticket_id.trim() && !c.note.trim();
+}

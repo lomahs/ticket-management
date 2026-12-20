@@ -29,6 +29,11 @@ export const tasksQuery = (epic: string) => ({
   queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/tasks', path(epic))),
 });
 
+export const fileQuery = (epic: string, id: number) => ({
+  queryKey: key(epic, 'file', id),
+  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/files/{id}', { params: { path: { epic, id } } })),
+});
+
 export const summaryQuery = (epic: string) => ({
   queryKey: key(epic, 'summary'),
   queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/summary', path(epic))),

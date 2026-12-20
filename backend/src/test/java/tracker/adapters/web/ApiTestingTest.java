@@ -22,6 +22,8 @@ import tracker.DemoTest;
 import tracker.application.ports.AccessRepository;
 import tracker.application.ports.AnkenMemberRepository;
 import tracker.application.ports.MemberRepository;
+import tracker.application.ports.TestingRepository;
+import tracker.domain.testing.TestCase;
 import tracker.domain.AccessStatus;
 import tracker.domain.AnkenScopeSetting;
 import tracker.domain.Member;
@@ -150,6 +152,30 @@ class ApiTestingTest extends ApiTestSupport {
         Res ok = call(json(put(BASE + "/config/result_status"), body));
         assertThat(ok.status()).as(ok.text()).isEqualTo(200);
         problem(call(json(put(BASE + "/config/result_status"), Map.of("statuses", List.of()))), 422, "invalid");
+    }
+
+    @Test
+    void fileShowsOnlyItsUploadedCasesWithinTheAnken(@Autowired TestingRepository repo) throws Exception {
+        String path = BASE + "/PAY-1100/files/";
+        String at = Instant.now().toString();
+        var cases = List.of(new TestCase("Login", "Phone", 3, "1", "FPT", "NG", null, "an", "", ""));
+        long id = repo.upload("PAY-1100", "A.xlsx", 1, cases, "Pia", at);
+        repo.upload("PAY-1100", "B.xlsx", 1, cases, "Pia", at);
+        long other = repo.upload("PAY-1300", "A.xlsx", 1, cases, "Pia", at);
+        long empty = repo.upload("PAY-1100", "Empty.xlsx", 0, List.of(), "Pia", at);
+        Res response = call(get(path + id).with(as(AN)));
+        assertThat(response.status()).as(response.text()).isEqualTo(200);
+        JsonNode view = response.json();
+        assertThat(view.at("/file/id").asLong()).isEqualTo(id);
+        assertThat(view.get("cases")).hasSize(1);
+        assertThat(view.at("/cases/0/file_id").asLong()).isEqualTo(id);
+        assertThat(view.at("/rows/0/counts/NG").asInt()).isOne();
+        assertThat(view.get("needs_reason")).isNotEmpty();
+        JsonNode blank = call(get(path + empty).with(as(AN))).json();
+        assertThat(blank.get("cases")).isEmpty();
+        assertThat(blank.get("rows")).isEmpty();
+        problem(call(get(path + other).with(as(AN))), 404, "not_found");
+        problem(call(get(path + (empty + 1)).with(as(AN))), 404, "not_found");
     }
 
     @Test

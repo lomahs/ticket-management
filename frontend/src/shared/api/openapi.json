@@ -4778,6 +4778,38 @@
           }
         },
         "tags" : [ "testing-api" ]
+      },
+      "get" : {
+        "operationId" : "file",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/FileView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
       }
     },
     "/api/v1/testing/{epic}/files/{id}/function" : {
@@ -8536,6 +8568,77 @@
           }
         },
         "required" : [ "blocks", "cases", "changed", "error", "function", "has_tool_data", "id", "name", "phase", "state", "suggestion", "task", "task_key", "uploaded_at", "uploaded_by" ]
+      },
+      "FileSheetRow" : {
+        "type" : "object",
+        "properties" : {
+          "counts" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          },
+          "device" : {
+            "type" : "string"
+          },
+          "family" : {
+            "type" : "string"
+          },
+          "scope_group" : {
+            "type" : "string"
+          },
+          "sheet" : {
+            "type" : "string"
+          },
+          "total" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "counts", "device", "family", "scope_group", "sheet", "total" ]
+      },
+      "FileView" : {
+        "type" : "object",
+        "properties" : {
+          "cases" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CaseRow"
+            }
+          },
+          "file" : {
+            "$ref" : "#/components/schemas/FileInfo"
+          },
+          "manage_scope" : {
+            "type" : "boolean"
+          },
+          "needs_reason" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "rows" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/FileSheetRow"
+            }
+          },
+          "scopes" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Group"
+            }
+          },
+          "statuses" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/Status"
+            }
+          }
+        },
+        "required" : [ "cases", "file", "manage_scope", "needs_reason", "rows", "scopes", "statuses" ]
       },
       "FilesIn" : {
         "type" : "object",

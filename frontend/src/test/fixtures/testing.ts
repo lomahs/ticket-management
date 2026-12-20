@@ -96,3 +96,19 @@ export const burndownView = {
   },
   linked: [functions[0]],
 };
+
+export const fileView = {
+  file: summary.files[0], manage_scope: true, statuses, scopes, needs_reason: resultStatus.needs_reason,
+  rows: [
+    { sheet: 'Login', scope_group: 'FPT', device: 'iPhone 15', family: 'iPhone', counts: counts({ NG: 1, OOS: 1 }), total: 1 },
+    { sheet: 'Login', scope_group: 'JP', device: 'iPad Air', family: 'iPad', counts: counts({ NG: 1 }), total: 1 },
+    { sheet: 'Login extra', scope_group: 'FPT', device: 'iPhone 15', family: 'iPhone', counts: counts({ Pending: 1, OK: 1 }), total: 2 },
+  ],
+  cases: [
+    kase({ case_no: 'L1', note: 'Known issue' }),
+    kase({ case_no: 'L2', row: 4, status: 'OOS', result: '対象外', pic: '' }),
+    kase({ case_no: 'L3', device: 'iPad Air', family: 'iPad', scope: 'JP', scope_group: 'JP' }),
+    kase({ case_no: 'E1', sheet: 'Login extra', status: 'Pending', result: '保留', ticket_id: 'BUG-7' }),
+    kase({ case_no: 'E2', sheet: 'Login extra', row: 4, status: 'OK', result: 'OK' }),
+  ],
+};

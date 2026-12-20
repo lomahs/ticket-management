@@ -28,8 +28,17 @@ export const testDailySearch = z.object({
  * groups that count), of one file, device or device type.
  */
 export const testDetailSearch = z.object({
+  sheet: z.union([z.string().min(1), z.array(z.string()).min(1)]).optional().catch(undefined),
   phase, status: words, scope: words, file: fileId, device: z.string().optional().catch(undefined), family: z.string().optional().catch(undefined),
 });
+const choice = z.string().min(1).optional().catch(undefined);
+/** Scope applies to the whole file. Sheet and grouping belong to Case count alone. */
+export const testFileSearch = z.object({
+  phase, file: fileId, scope: choice, status: choice, sheet: choice,
+  by: z.enum(['scope', 'device']).optional().catch(undefined),
+  missing: z.boolean().optional().catch(undefined),
+});
+
 /** Config: which of the four settings is open. */
 export const testConfigSearch = z.object({
   tab: z.enum(['result_status', 'scope_groups', 'device_groups', 'sheet_labels']).optional().catch(undefined),

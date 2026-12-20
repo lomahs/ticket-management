@@ -66,6 +66,7 @@ import tracker.domain.testing.TestCase;
 import tracker.domain.testing.TestFigures;
 import tracker.domain.testing.TestFigures.DailyRow;
 import tracker.domain.testing.TestFigures.FileCounts;
+import tracker.domain.testing.TestFigures.FileSheetRow;
 import tracker.domain.testing.TestFigures.SummaryRow;
 import tracker.domain.testing.TestPlan;
 import tracker.domain.testing.TestPlan.Burndown;
@@ -188,6 +189,10 @@ public class TestingService {
     /** @param phases the anken's declared phases that have a linked file, in their order (spec 2026-12-13, rule 12) */
     public record SummaryView(boolean manageScope, List<Status> statuses, List<Group> scopes, List<FileInfo> files,
                               List<SummaryRow> rows, List<String> phases) {
+    }
+
+    public record FileView(FileInfo file, boolean manageScope, List<Status> statuses, List<Group> scopes,
+                           List<String> needsReason, List<FileSheetRow> rows, List<CaseRow> cases) {
     }
 
     /** The cases a linked file plans for a day (R14, R19). */
@@ -660,6 +665,15 @@ public class TestingService {
         return new CreatePlan(create.estimateH(), PlanDays.of(create, Text.orElse(create.assigneeId(), ""), null, cal));
     }
 
+    public FileView file(AnkenScope scope, String epic, long id) {
+        TestFile f = fileOf(epic, id);
+        TestingConfig c = config(epic);
+        List<TestCase> cases = repo.cases(epic, id);
+        return new FileView(fileInfo(f, jira(epic).phases()), c.manageScope(), c.statuses().statuses(), c.scopes().groups(),
+                c.statuses().needsReason(), TestFigures.fileRows(cases, c),
+                cases.stream().map(tc -> caseRow(id, tc, c, c.statuses().classify(tc.result(), tc.pic()))).toList());
+    }
+
     public SummaryView summary(AnkenScope scope, String epic) {
         TestingConfig c = config(epic);
         List<FileInfo> files = fileInfos(scope, epic);
@@ -702,12 +716,16 @@ public class TestingService {
             for (TestCase tc : list) {
                 String status = c.statuses().classify(tc.result(), tc.pic());
                 if (!wanted.isEmpty() && !wanted.contains(status)) continue;
-                out.add(new CaseRow(id, tc.sheet(), tc.device(), tc.row(), tc.caseNo(), c.manageScope() ? tc.scope() : "",
-                        c.scopes().groupOf(tc.scope()), c.devices().familyOf(tc.device()), status, tc.result(), tc.testDate(),
-                        tc.pic(), tc.ticketId(), tc.note()));
+                out.add(caseRow(id, tc, c, status));
             }
         });
         return out;
+    }
+
+    private static CaseRow caseRow(long id, TestCase tc, TestingConfig c, String status) {
+        return new CaseRow(id, tc.sheet(), tc.device(), tc.row(), tc.caseNo(), c.manageScope() ? tc.scope() : "",
+                c.scopes().groupOf(tc.scope()), c.devices().familyOf(tc.device()), status, tc.result(), tc.testDate(),
+                tc.pic(), tc.ticketId(), tc.note());
     }
 
     // ---- Config (R8, R9) ----
@@ -855,7 +873,11 @@ public class TestingService {
 
     private List<FileInfo> fileInfos(AnkenScope scope, String epic) {
         Map<String, String> phases = jira(epic).phases();
-        return repo.files(epic).stream().map(f -> new FileInfo(f.id(), f.name(), f.taskName(), f.functionName(), phaseOf(phases, f))).toList();
+        return repo.files(epic).stream().map(f -> fileInfo(f, phases)).toList();
+    }
+
+    private static FileInfo fileInfo(TestFile f, Map<String, String> phases) {
+        return new FileInfo(f.id(), f.name(), f.taskName(), f.functionName(), phaseOf(phases, f));
     }
 
     /** The phase of the Task a file is linked to (spec 2026-12-18, rule 9); null when it has none. */

@@ -36,6 +36,7 @@ import tracker.application.service.TestingService.TestBurndownView;
 import tracker.application.service.TestingService.CaseRow;
 import tracker.application.service.TestingService.ClearResult;
 import tracker.application.service.TestingService.TestDailyView;
+import tracker.application.service.TestingService.FileView;
 import tracker.application.service.TestingService.FunctionOption;
 import tracker.application.service.TestingService.SourceView;
 import tracker.application.service.TestingService.SummaryView;
@@ -195,6 +196,12 @@ public class TestingApi {
     @PostMapping("/{epic}/track")
     public SourceView track(@PathVariable String epic, @Valid @RequestBody TrackingIn body, Viewer viewer) {
         return testing.track(scope(viewer, epic), epic, body.name());
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.READ)
+    @GetMapping("/{epic}/files/{id}")
+    public FileView file(@PathVariable String epic, @PathVariable long id, Viewer viewer) {
+        return testing.file(scope(viewer, epic), epic, id);
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
