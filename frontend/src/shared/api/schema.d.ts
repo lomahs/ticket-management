@@ -2565,6 +2565,7 @@ export interface components {
             from: string | null;
             /** Format: int32 */
             no: number | null;
+            order: components["schemas"]["Check"] | null;
             rows: components["schemas"]["Check"] | null;
             to: string | null;
         };
@@ -2786,7 +2787,7 @@ export interface components {
             differences: components["schemas"]["Difference"][];
             expected: string[] | null;
             /** @enum {string|null} */
-            reason: "MISSING" | "INVALID" | "MANY" | "DUPLICATE" | "DUPLICATE_IN_TOOL_DATA" | "RANGE" | "CHANGED" | "NOT_IN_TOOL_DATA" | "NOT_ON_SHEET" | null;
+            reason: "MISSING" | "INVALID" | "MANY" | "DUPLICATE" | "DUPLICATE_IN_TOOL_DATA" | "RANGE" | "WRONG_ORDER" | "CHANGED" | "NOT_IN_TOOL_DATA" | "NOT_ON_SHEET" | null;
             ref: string | null;
             /** Format: int32 */
             row: number | null;
@@ -4562,13 +4563,14 @@ export interface components {
         };
         ToolDataIn: {
             files: string[];
+            force?: boolean | null;
             /** @enum {string} */
             operation: "create" | "check" | "update";
         };
         ToolIssue: {
             cells: components["schemas"]["SheetCell"][] | null;
             /** @enum {string} */
-            code: "NO_TEST_SHEET" | "HEADER_NOT_FOUND" | "DEVICE_MISSING" | "DEVICE_INVALID" | "DEVICE_MANY" | "RESULT_COLUMNS_MISSING" | "DUPLICATE_BLOCK" | "INVALID_DETECTED_RANGE" | "BLOCK_ADDED" | "SHEET_REMOVED" | "BLOCK_REMOVED" | "FIELD_CHANGED" | "TOOL_DATA_INVALID" | "FILE_ERROR" | "REREAD_FAILED" | "TOOL_DATA_EXISTS" | "TOOL_DATA_MISSING";
+            code: "NO_TEST_SHEET" | "HEADER_NOT_FOUND" | "DEVICE_MISSING" | "DEVICE_INVALID" | "DEVICE_MANY" | "RESULT_COLUMNS_MISSING" | "RESULT_COLUMNS_ORDER" | "DUPLICATE_BLOCK" | "INVALID_DETECTED_RANGE" | "BLOCK_ADDED" | "SHEET_REMOVED" | "BLOCK_REMOVED" | "FIELD_CHANGED" | "TOOL_DATA_INVALID" | "FILE_ERROR" | "REREAD_FAILED" | "TOOL_DATA_EXISTS" | "TOOL_DATA_MISSING";
             device: string | null;
             field: string | null;
             /** Format: int32 */

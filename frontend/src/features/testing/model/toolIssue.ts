@@ -1,8 +1,17 @@
 import type { Schemas } from '../../../shared/api/types';
 
+export const resultColumns = [
+  ['result_col', 'Result'], ['test_date_col', 'Test date'], ['pic_col', 'PIC'], ['ticket_id_col', 'Ticket ID'], ['note_col', 'Note'],
+] as const;
+
+export function wrongOrder(cells: Schemas['Check']['cells']) {
+  const expected = resultColumns.map(([, label]) => label).join(' → ');
+  const actual = (cells ?? []).map((cell) => `${cell.ref} “${cell.text}”`).join(' → ');
+  return `Wrong order\nExpected ${expected}\nFound ${actual}`;
+}
+
 const fields: Record<string, string> = {
-  test_no_col: 'Test No.', scope_col: 'Scope', result_col: 'Result', test_date_col: 'Test date',
-  pic_col: 'PIC', ticket_id_col: 'Ticket ID', note_col: 'Note', start_row: 'Start row', end_row: 'End row',
+  test_no_col: 'Test No.', scope_col: 'Scope', ...Object.fromEntries(resultColumns), start_row: 'Start row', end_row: 'End row',
 };
 
 const words = (values: string[] = []) => values.map((v) => `“${v}”`).join(' or ');
@@ -35,6 +44,7 @@ export function toolIssue(issue: Schemas['ToolIssue']): string {
     case 'DEVICE_MANY':
       return `Sheet ${sheet} · Header row ${row} · Many device names in the same result block: ${cellList(issue)}. `
         + 'Keep one device name over each set of result columns.';
+    case 'RESULT_COLUMNS_ORDER': return `${block} · ${wrongOrder(issue.cells)}`;
     case 'RESULT_COLUMNS_MISSING': {
       const missing = Object.entries(labels ?? {}).map(([key, values]) => `${fields[key]} (${words(values)})`);
       return `${block} · Missing ${missing.length === 1 ? 'column' : 'columns'} on rows ${row}–${row + 1} · ${missing.join(', ')}.`;

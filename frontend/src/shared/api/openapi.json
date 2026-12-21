@@ -6275,6 +6275,13 @@
             "type" : [ "integer", "null" ],
             "format" : "int32"
           },
+          "order" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Check"
+            }, {
+              "type" : "null"
+            } ]
+          },
           "rows" : {
             "anyOf" : [ {
               "$ref" : "#/components/schemas/Check"
@@ -6286,7 +6293,7 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "columns", "device", "from", "no", "rows", "to" ]
+        "required" : [ "columns", "device", "from", "no", "order", "rows", "to" ]
       },
       "BoardRow" : {
         "type" : "object",
@@ -6944,7 +6951,7 @@
           },
           "reason" : {
             "type" : [ "string", "null" ],
-            "enum" : [ "MISSING", "INVALID", "MANY", "DUPLICATE", "DUPLICATE_IN_TOOL_DATA", "RANGE", "CHANGED", "NOT_IN_TOOL_DATA", "NOT_ON_SHEET" ]
+            "enum" : [ "MISSING", "INVALID", "MANY", "DUPLICATE", "DUPLICATE_IN_TOOL_DATA", "RANGE", "WRONG_ORDER", "CHANGED", "NOT_IN_TOOL_DATA", "NOT_ON_SHEET" ]
           },
           "ref" : {
             "type" : [ "string", "null" ]
@@ -12281,6 +12288,9 @@
             },
             "minItems" : 1
           },
+          "force" : {
+            "type" : [ "boolean", "null" ]
+          },
           "operation" : {
             "type" : "string",
             "enum" : [ "create", "check", "update" ]
@@ -12299,7 +12309,7 @@
           },
           "code" : {
             "type" : "string",
-            "enum" : [ "NO_TEST_SHEET", "HEADER_NOT_FOUND", "DEVICE_MISSING", "DEVICE_INVALID", "DEVICE_MANY", "RESULT_COLUMNS_MISSING", "DUPLICATE_BLOCK", "INVALID_DETECTED_RANGE", "BLOCK_ADDED", "SHEET_REMOVED", "BLOCK_REMOVED", "FIELD_CHANGED", "TOOL_DATA_INVALID", "FILE_ERROR", "REREAD_FAILED", "TOOL_DATA_EXISTS", "TOOL_DATA_MISSING" ]
+            "enum" : [ "NO_TEST_SHEET", "HEADER_NOT_FOUND", "DEVICE_MISSING", "DEVICE_INVALID", "DEVICE_MANY", "RESULT_COLUMNS_MISSING", "RESULT_COLUMNS_ORDER", "DUPLICATE_BLOCK", "INVALID_DETECTED_RANGE", "BLOCK_ADDED", "SHEET_REMOVED", "BLOCK_REMOVED", "FIELD_CHANGED", "TOOL_DATA_INVALID", "FILE_ERROR", "REREAD_FAILED", "TOOL_DATA_EXISTS", "TOOL_DATA_MISSING" ]
           },
           "device" : {
             "type" : [ "string", "null" ]

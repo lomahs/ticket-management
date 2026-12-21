@@ -287,6 +287,39 @@ class TestingServiceTest {
     }
 
     @Test
+    void checkOffersUpdateForWrongOrderOnlyWhenMappingsDiffer() throws Exception {
+        var names = List.of("order.xlsx");
+        Path file = workbook().sheet("Login", List.of(row(null, null, "iPhone"),
+                        row("No.", "担当者", "結果", "確認者", "確認日", "Ticket", "Note"),
+                        row(1, "FPT", "OK", "an", "2026-12-20")))
+                .toolData(List.of(row("Login", "iPhone", 3, 3, "A", "B", "C", "D", "E", "F", "G")))
+                .write(dir, names.getFirst());
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        testing.load(SCOPE, EPIC);
+        byte[] before = Files.readAllBytes(file);
+        var check = testing.toolData(SCOPE, EPIC, names, Operation.CHECK, true).getFirst();
+        assertThat(check.state()).isEqualTo(State.FAILED);
+        assertThat(check.canUpdate()).isTrue();
+        assertThat(check.issues()).extracting(ToolIssue::code).containsExactly(Code.RESULT_COLUMNS_ORDER);
+        assertThat(check.sheets().getFirst().errors()).isEqualTo(3);
+        assertThat(Files.readAllBytes(file)).isEqualTo(before);
+        var normal = testing.toolData(SCOPE, EPIC, names, Operation.UPDATE).getFirst();
+        assertThat(normal.state()).isEqualTo(State.FAILED);
+        assertThat(Files.readAllBytes(file)).isEqualTo(before);
+
+        var updated = testing.toolData(SCOPE, EPIC, names, Operation.UPDATE, true).getFirst();
+        assertThat(updated.state()).isEqualTo(State.DONE);
+        assertThat(updated.alreadyUpToDate()).isFalse();
+        assertThat(workbooks.read(file).cases().getFirst().pic()).isEqualTo("an");
+        byte[] after = Files.readAllBytes(file);
+        var current = testing.toolData(SCOPE, EPIC, names, Operation.CHECK).getFirst();
+        assertThat(current.state()).isEqualTo(State.FAILED);
+        assertThat(current.canUpdate()).isFalse();
+        assertThat(testing.toolData(SCOPE, EPIC, names, Operation.UPDATE, true).getFirst().alreadyUpToDate()).isTrue();
+        assertThat(Files.readAllBytes(file)).isEqualTo(after);
+    }
+
+    @Test
     void toolDataCreatesImmediatelyAndChecksCurrentContents() {
         Path f = workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "FPT", "OK"), row(2, "FPT")))).write(dir, "TC_N.xlsx");
         testing.setFolder(SCOPE, EPIC, dir.toString());

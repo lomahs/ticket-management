@@ -84,8 +84,17 @@ public interface TestWorkbooks {
             return new Detection(List.of(), List.of(issue), List.of());
         }
 
-        public boolean needsWrite(Operation operation) {
-            return issues.isEmpty() && !blocks.isEmpty()
+        public static boolean onlyWrongOrder(List<ToolIssue> issues) {
+            return !issues.isEmpty() && issues.stream().allMatch(issue -> issue.code() == ToolIssue.Code.RESULT_COLUMNS_ORDER);
+        }
+
+        public boolean validFor(Operation operation, boolean force) {
+            return issues.isEmpty() || (force && (operation == Operation.CREATE || operation == Operation.UPDATE)
+                    && onlyWrongOrder(issues));
+        }
+
+        public boolean needsWrite(Operation operation, boolean force) {
+            return validFor(operation, force) && !blocks.isEmpty()
                     && (operation == Operation.CREATE || operation == Operation.UPDATE && !differences.isEmpty());
         }
     }
@@ -95,7 +104,11 @@ public interface TestWorkbooks {
         return toolData(file, labels, operation, true);
     }
 
-    Detection toolData(Path file, SheetLabels labels, Operation operation, boolean manageScope);
+    default Detection toolData(Path file, SheetLabels labels, Operation operation, boolean manageScope) {
+        return toolData(file, labels, operation, manageScope, false);
+    }
+
+    Detection toolData(Path file, SheetLabels labels, Operation operation, boolean manageScope, boolean force);
 
     /** A preview is specific to a workbook, its configuration and kept statuses. */
     ClearPlan planClear(Path file, TestingConfig config, Set<String> keep);

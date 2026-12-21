@@ -143,6 +143,11 @@ class ApiTestingTest extends ApiTestSupport {
         assertThat(run.path("failed").asInt()).isZero();
         assertThat(run.at("/files/0/issues")).isEmpty();
         assertThat(call(json(post(BASE + "/PAY-1100/tool-data"), request).with(as(PIM))).json()).isEqualTo(run.path("files"));
+        var forced = Map.of("files", List.of(file), "operation", "check", "force", true);
+        assertThat(call(json(post(path + "/tool-data"), forced).with(as(PIM))).status()).isEqualTo(202);
+        await().until(() -> !call(get(path + "/current").with(as(PIM))).json().get("running").asBoolean());
+        assertThat(call(get(path + "/current").with(as(PIM))).json().path("files")).isEqualTo(run.path("files"));
+        assertThat(call(json(post(BASE + "/PAY-1100/tool-data"), forced).with(as(PIM))).json()).isEqualTo(run.path("files"));
     }
 
     @Test

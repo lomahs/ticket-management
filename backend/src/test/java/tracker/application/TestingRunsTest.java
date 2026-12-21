@@ -247,9 +247,9 @@ class TestingRunsTest {
         when(repo.folder(EPIC)).thenReturn(dir.toString());
         workspace.publish(EPIC, null, new Preview(dir.toString(), "before", Map.of(
                 "ok.xlsx", missing, "locked.xlsx", missing, "bad.xlsx", missing, "unchanged.xlsx", new Loaded(read, null))));
-        when(books.toolData(any(), any(), eq(Operation.CREATE), eq(true)))
+        when(books.toolData(any(), any(), eq(Operation.CREATE), eq(true), eq(false)))
                 .thenReturn(new TestWorkbooks.Detection(blocks, List.of(), List.of()));
-        when(books.toolData(eq(dir.resolve("locked.xlsx")), any(), eq(Operation.CREATE), eq(true)))
+        when(books.toolData(eq(dir.resolve("locked.xlsx")), any(), eq(Operation.CREATE), eq(true), eq(false)))
                 .thenThrow(new TestWorkbooks.Failed("locked"));
         when(books.read(dir.resolve("ok.xlsx"), true)).thenReturn(read);
         when(books.read(dir.resolve("bad.xlsx"), true)).thenThrow(new TestWorkbooks.Failed("bad.xlsx"));
@@ -272,11 +272,11 @@ class TestingRunsTest {
         workspace.publish(EPIC, null, new Preview(dir.toString(), "before", Map.of("a.xlsx", loaded, "b.xlsx", loaded)));
         var release = new CountDownLatch(1);
         var issue = ToolIssue.block(Code.BLOCK_ADDED, "Login", "iPad");
-        when(books.toolData(eq(dir.resolve("a.xlsx")), any(), eq(Operation.CHECK), eq(true))).thenAnswer(call -> {
+        when(books.toolData(eq(dir.resolve("a.xlsx")), any(), eq(Operation.CHECK), eq(true), eq(false))).thenAnswer(call -> {
             release.await(5, TimeUnit.SECONDS);
             return new TestWorkbooks.Detection(List.of(), List.of(), List.of());
         });
-        when(books.toolData(eq(dir.resolve("b.xlsx")), any(), eq(Operation.CHECK), eq(true)))
+        when(books.toolData(eq(dir.resolve("b.xlsx")), any(), eq(Operation.CHECK), eq(true), eq(false)))
                 .thenReturn(new TestWorkbooks.Detection(List.of(), List.of(), List.of(issue)));
         try {
             service.startToolData(EPIC, List.of("a.xlsx", "b.xlsx"), Operation.CHECK);

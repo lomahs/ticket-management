@@ -43,7 +43,7 @@ function report(sheet = 'Login', device = 'iPhone'): Schemas['SheetReport'] {
   return {
     sheet, in_workbook: true, expected_header: null, test_no: ok(2, 'A2', 'No.'), scope: ok(3, 'B3', '担当者'),
     result: ok(2, 'C2:G2'), device: ok(1, null),
-    blocks: [{ no: 1, from: 'C2', to: 'G2', device: ok(1, 'C1', device), rows: ok(null, '4:9'), columns: {
+    blocks: [{ no: 1, from: 'C2', to: 'G2', device: ok(1, 'C1', device), rows: ok(null, '4:9'), order: ok(2, null), columns: {
       result_col: ok(2, 'C2', '結果'), test_date_col: ok(2, 'D2', '確認日'), pic_col: ok(2, 'E2', '確認者'),
       ticket_id_col: ok(2, 'F2', 'チケット'), note_col: ok(2, 'G2', '備考'),
     } }],
@@ -459,11 +459,65 @@ describe('Testing › Tool', () => {
     await waitFor(() => expect(asked.at(-1)).toEqual({ operation: 'update', files: [b.name] }));
   });
 
+  it.each(['create', 'update'] as const)('forces only the selected wrong-order file after a failed %s', async (operation) => {
+    const names = ['A/Login.xlsx', 'B/Login.xlsx'];
+    const sheet = report();
+    const cells = [
+      { ref: 'C2', text: '結果' }, { ref: 'D2', text: '確認者' }, { ref: 'E2', text: '確認日' },
+      { ref: 'F2', text: 'Ticket' }, { ref: 'G2', text: 'Note' },
+    ];
+    const block = sheet.blocks[0];
+    block.columns.pic_col = ok(2, 'D2', '確認者');
+    block.columns.test_date_col = ok(2, 'E2', '確認日');
+    block.order = { ...ok(2, null), state: 'NG', reason: 'WRONG_ORDER', cells };
+    const order = issue('RESULT_COLUMNS_ORDER', { sheet: 'Login', device: 'iPhone', header_row: 2, cells });
+    expect(toolIssue(order)).toContain('D2 “確認者” → E2 “確認日”');
+    const template = source.files[operation === 'create' ? 2 : 0];
+    server.use(
+      http.get(`${API}/PAY-1100/source`, () => HttpResponse.json({ ...source, files: names.map((name) => ({ ...template, name })) })),
+      http.post(`${API}/PAY-1100/runs/tool-data`, async ({ request }) => {
+        await log(request);
+        const body = await request.json() as Schemas['ToolDataIn'];
+        if (body.force) return accepted(operation, [progress(names[0])]);
+        return accepted(body.operation, [
+          progress(names[0], 'failed', { issues: [order], sheets: [sheet], can_update: body.operation === 'check' }),
+          progress(names[1], 'failed', { issues: [order, issue('RESULT_COLUMNS_MISSING', { sheet: 'Search' })], sheets: [sheet] }),
+        ]);
+      }),
+    );
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const target = within(await row(names[0]));
+    if (operation === 'update') {
+      fireEvent.click(button('Check TOOL_DATA in all 2'));
+      fireEvent.click(await target.findByRole('button', { name: 'Details' }));
+      expect(screen.queryByRole('button', { name: /^Force/ })).toBeNull();
+      fireEvent.click(button('Close'));
+      fireEvent.click(await target.findByRole('button', { name: 'Update' }));
+      await target.findByText('Update failed');
+    } else {
+      fireEvent.click(button('Create TOOL_DATA in 2 files'));
+      fireEvent.click(await within(await row(names[1])).findByRole('button', { name: 'Details' }));
+      expect(screen.queryByRole('button', { name: /^Force/ })).toBeNull();
+      fireEvent.click(button('Close'));
+    }
+    await target.findByText('1 sheet with errors · 1 error');
+    fireEvent.click(target.getByRole('button', { name: 'Details' }));
+    const popup = within(screen.getByRole('dialog'));
+    expect(popup.getAllByLabelText('Error')).toHaveLength(1);
+    const message = popup.getByText(/Wrong order/).textContent;
+    expect(message).toContain('Expected Result → Test date → PIC → Ticket ID → Note');
+    expect(message).toContain('Found C2 “結果” → D2 “確認者” → E2 “確認日” → F2 “Ticket” → G2 “Note”');
+    fireEvent.click(popup.getByRole('button', { name: `Force ${operation}` }));
+    await waitFor(() => expect(sent.at(-1)?.body).toEqual({ operation, files: [names[0]], force: true }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
   it('shows a failed Check as a summary and opens a table of what was read on each sheet with an error', async () => {
     const sheet = report();
     sheet.result = ok(2, 'C2:K2');
     const cells = [{ ref: 'H1', text: 'Pixel' }];
-    sheet.blocks.push({ no: 2, from: 'H2', to: 'K2', rows: null, columns: {},
+    sheet.blocks.push({ no: 2, from: 'H2', to: 'K2', rows: null, order: null, columns: {},
       device: { ...ok(1, 'H1', 'Pixel'), state: 'NG', reason: 'INVALID', cells } });
     const header = { test_no_col: ['No.'], scope_col: ['担当者'] };
     const other = { ...report('Search'), expected_header: header, test_no: null, scope: null, device: null, result: null, blocks: [] };
@@ -490,9 +544,9 @@ describe('Testing › Tool', () => {
     const block2 = within(dialog.getByRole('row', { name: 'Block 2' }));
     expect(block2.getByText('H1')).toBeTruthy();
     expect(block2.getByText('“Pixel”')).toBeTruthy();
-    expect(block2.getAllByLabelText('Not read')).toHaveLength(6);
+    expect(block2.getAllByLabelText('Not read')).toHaveLength(7);
     expect(dialog.getAllByLabelText('Error')).toHaveLength(2);
-    expect(within(dialog.getByRole('row', { name: 'Block 1' })).getAllByLabelText('OK')).toHaveLength(7);
+    expect(within(dialog.getByRole('row', { name: 'Block 1' })).getAllByLabelText('OK')).toHaveLength(8);
     const close = dialog.getByRole('button', { name: 'Close' });
     expect(document.activeElement).toBe(close);
     fireEvent.keyDown(close, { key: 'Tab', shiftKey: true });

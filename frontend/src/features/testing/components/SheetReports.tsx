@@ -2,15 +2,12 @@ import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useEscape } from '../../../shared/ui/useEscape';
 import type { Schemas } from '../../../shared/api/types';
-import { Icon, IconButton } from '../../../shared/ds';
+import { Button, Icon, IconButton } from '../../../shared/ds';
+import { resultColumns, wrongOrder } from '../model/toolIssue';
 
 type Report = Schemas['SheetReport'];
 type Check = Schemas['Check'];
 type Block = Schemas['BlockReport'];
-
-const COLUMNS = [
-  ['result_col', 'Result'], ['test_date_col', 'Test date'], ['pic_col', 'PIC'], ['ticket_id_col', 'Ticket ID'], ['note_col', 'Note'],
-] as const;
 
 const words = (values: string[] = []) => values.map((v) => `“${v}”`).join(' or ');
 const cells = (c: Check) => (c.cells ?? []).map((x) => `${x.ref} “${x.text}”`).join(', ');
@@ -20,7 +17,7 @@ const failed = (c: Check | null | undefined) => c?.state === 'NG';
 
 /** How many items of a sheet are NG. */
 export function sheetErrors(r: Report): number {
-  const blocks = r.blocks.reduce((n, b) => n + [b.device, b.rows, ...Object.values(b.columns)].filter(failed).length, 0);
+  const blocks = r.blocks.reduce((n, b) => n + [b.device, b.rows, b.order, ...Object.values(b.columns)].filter(failed).length, 0);
   const standalone = (!r.in_workbook && !r.blocks.length) || (r.expected_header && !r.test_no);
   return (standalone ? 1 : 0) + [r.test_no, r.scope, r.result, r.device].filter(failed).length + blocks;
 }
@@ -28,6 +25,7 @@ export function sheetErrors(r: Report): number {
 /** Why an item is NG, in words. */
 function why(c: Check): string {
   switch (c.reason) {
+    case 'WRONG_ORDER': return wrongOrder(c.cells);
     case 'MISSING': {
       const seen = cells(c);
       return `Expected ${words(c.expected ?? [])}${seen ? ` · seen ${seen}` : ''}`;
@@ -84,7 +82,8 @@ function Blocks({ blocks }: { blocks: Block[] }) {
       <thead>
         <tr>
           <th scope="col">Block</th><th scope="col">Device</th><th scope="col">Test case rows</th>
-          {COLUMNS.map(([k, label]) => <th key={k} scope="col">{label}</th>)}
+          {resultColumns.map(([k, label]) => <th key={k} scope="col">{label}</th>)}
+          <th scope="col">Order</th>
         </tr>
       </thead>
       <tbody>
@@ -95,7 +94,8 @@ function Blocks({ blocks }: { blocks: Block[] }) {
             </th>
             <Item c={b.device} />
             <Item c={b.rows} />
-            {COLUMNS.map(([k]) => <Item key={k} c={b.columns[k]} />)}
+            {resultColumns.map(([k]) => <Item key={k} c={b.columns[k]} />)}
+            <Item c={b.order} />
           </tr>
         ))}
       </tbody>
@@ -152,8 +152,9 @@ function Sheet({ r }: { r: Report }) {
   );
 }
 
-export function SheetReports({ file, sheets, noSheet, trigger, close }: {
+export function SheetReports({ file, sheets, noSheet, trigger, close, force }: {
   file: string; sheets: Report[]; noSheet?: Schemas['ToolIssue']; trigger: HTMLButtonElement; close: () => void;
+  force?: { operation: 'create' | 'update'; busy: boolean; submit: () => void };
 }) {
   const dialog = useRef<HTMLDivElement>(null);
   useEscape(close);
@@ -177,7 +178,7 @@ export function SheetReports({ file, sheets, noSheet, trigger, close }: {
       <div className="dialog pp sr" ref={dialog} role="dialog" aria-modal="true" aria-label={`Errors in ${file}`}
         onClick={(e) => e.stopPropagation()} onKeyDown={(e) => {
           if (e.key !== 'Tab') return;
-          const items = e.currentTarget.querySelectorAll<HTMLElement>('button, [tabindex="0"]');
+          const items = e.currentTarget.querySelectorAll<HTMLElement>('button:enabled, [tabindex="0"]');
           const first = items[0];
           const last = items[items.length - 1];
           if (document.activeElement === (e.shiftKey ? first : last)) {
@@ -199,6 +200,12 @@ export function SheetReports({ file, sheets, noSheet, trigger, close }: {
           )}
           {sheets.map((r) => <Sheet key={r.sheet} r={r} />)}
         </div>
+        {force && (
+          <div className="pp-foot">
+            <span className="spacer" />
+            <Button disabled={force.busy} onClick={force.submit}>Force {force.operation}</Button>
+          </div>
+        )}
       </div>
     </div>,
     trigger.closest('.tt-root') ?? document.body,

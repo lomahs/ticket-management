@@ -15,7 +15,8 @@ public record ToolIssue(Code code, @Nullable String sheet, @Nullable String devi
     }
 
     public enum Code {
-        NO_TEST_SHEET, HEADER_NOT_FOUND, DEVICE_MISSING, DEVICE_INVALID, DEVICE_MANY, RESULT_COLUMNS_MISSING, DUPLICATE_BLOCK, INVALID_DETECTED_RANGE,
+        NO_TEST_SHEET, HEADER_NOT_FOUND, DEVICE_MISSING, DEVICE_INVALID, DEVICE_MANY, RESULT_COLUMNS_MISSING, RESULT_COLUMNS_ORDER,
+        DUPLICATE_BLOCK, INVALID_DETECTED_RANGE,
         BLOCK_ADDED, SHEET_REMOVED, BLOCK_REMOVED, FIELD_CHANGED, TOOL_DATA_INVALID, FILE_ERROR,
         REREAD_FAILED, TOOL_DATA_EXISTS, TOOL_DATA_MISSING
     }
@@ -43,6 +44,10 @@ public record ToolIssue(Code code, @Nullable String sheet, @Nullable String devi
 
     public static ToolIssue columns(String sheet, @Nullable String device, int row, Map<String, List<String>> missing) {
         return new ToolIssue(Code.RESULT_COLUMNS_MISSING, sheet, device, row, null, missing, null, null, null, null, null, null);
+    }
+
+    public static ToolIssue order(String sheet, String device, int row, List<SheetCell> cells) {
+        return new ToolIssue(Code.RESULT_COLUMNS_ORDER, sheet, device, row, null, null, null, null, null, null, null, cells);
     }
 
     public static ToolIssue block(Code code, String sheet, @Nullable String device) {

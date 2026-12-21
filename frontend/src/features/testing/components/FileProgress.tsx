@@ -39,20 +39,27 @@ export function FileProgress({ run, inFolder, busy, dismiss, update, updates, vi
   );
 }
 
-export function FileIssues({ result, error }: { result?: Schemas['FileProgress']; error?: string | null }) {
+export function FileIssues({ result, error, kind, busy, onForce }: {
+  result?: Schemas['FileProgress']; error?: string | null; kind?: Run['kind']; busy: boolean;
+  onForce?: (operation: 'create' | 'update') => void;
+}) {
   const [open, setOpen] = useState(false);
   const sheets = result?.sheets ?? [];
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const noSheet = result?.issues.find((issue) => issue.code === 'NO_TEST_SHEET');
   if (result?.state === 'failed' && (sheets.length || noSheet)) {
     const errors = sheets.reduce((n, r) => n + sheetErrors(r), 0);
+    const onlyWrongOrder = result.issues.length > 0 && result.issues.every((issue) => issue.code === 'RESULT_COLUMNS_ORDER');
+    const force = onlyWrongOrder && onForce && (kind === 'create' || kind === 'update')
+      ? { operation: kind, busy, submit: () => onForce(kind) } as const : undefined;
     return (
       <div className="tc-file-issue">
         {noSheet ? <span>1 workbook error</span> : (
           <span>{sheets.length} {sheets.length === 1 ? 'sheet' : 'sheets'} with errors · {errors} {errors === 1 ? 'error' : 'errors'}</span>
         )}{' '}
         <button type="button" className="tc-issue-toggle" aria-haspopup="dialog" onClick={(e) => setTrigger(e.currentTarget)}>Details</button>
-        {trigger && <SheetReports file={result.file} sheets={sheets} noSheet={noSheet} trigger={trigger} close={() => setTrigger(null)} />}
+        {trigger && <SheetReports file={result.file} sheets={sheets} noSheet={noSheet} trigger={trigger}
+          force={force} close={() => setTrigger(null)} />}
       </div>
     );
   }

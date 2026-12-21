@@ -81,15 +81,15 @@ public class PoiTestWorkbooks implements TestWorkbooks {
     }
 
     @Override
-    public Detection toolData(Path file, SheetLabels labels, Operation operation, boolean manageScope) {
+    public Detection toolData(Path file, SheetLabels labels, Operation operation, boolean manageScope, boolean force) {
         if (operation == Operation.CHECK) {
             return withWorkbook(file, wb -> detect(wb, labels, operation, manageScope));
         }
         return rewrite(file, wb -> {
             Detection report = detect(wb, labels, operation, manageScope);
-            if (report.needsWrite(operation)) writeToolData(wb, report.blocks());
+            if (report.needsWrite(operation, force)) writeToolData(wb, report.blocks());
             return report;
-        }, report -> report.needsWrite(operation));
+        }, report -> report.needsWrite(operation, force));
     }
 
     private static Detection detect(Workbook wb, SheetLabels labels, Operation operation, boolean manageScope) {
@@ -143,7 +143,7 @@ public class PoiTestWorkbooks implements TestWorkbooks {
         List<ToolIssue> detectedDuplicates = ToolDataDiff.duplicates(blocks);
         issues.addAll(detectedDuplicates);
         if (!manageScope && tool != null) blocks = ToolDataDiff.retainScopeColumns(existing, blocks);
-        List<ToolIssue> differences = tool != null && issues.isEmpty()
+        List<ToolIssue> differences = tool != null && (issues.isEmpty() || Detection.onlyWrongOrder(issues))
                 ? ToolDataDiff.diff(existing, blocks, sheets) : List.of();
         return new Detection(blocks, issues, differences, SheetReport.failing(order, reports, storedDuplicates, detectedDuplicates, differences));
     }

@@ -26,7 +26,7 @@ public record SheetReport(String sheet, boolean inWorkbook, @Nullable Check test
     }
 
     public enum Reason {
-        MISSING, INVALID, MANY, DUPLICATE, DUPLICATE_IN_TOOL_DATA, RANGE, CHANGED, NOT_IN_TOOL_DATA, NOT_ON_SHEET
+        MISSING, INVALID, MANY, DUPLICATE, DUPLICATE_IN_TOOL_DATA, RANGE, WRONG_ORDER, CHANGED, NOT_IN_TOOL_DATA, NOT_ON_SHEET
     }
 
     /** One header or row range may have several differences. */
@@ -64,13 +64,13 @@ public record SheetReport(String sheet, boolean inWorkbook, @Nullable Check test
 
     /** Blocks are numbered left to right. Unnumbered rows are entries from TOOL_DATA. */
     public record BlockReport(@Nullable Integer no, @Nullable String from, @Nullable String to, @Nullable Check device,
-                              @Nullable Check rows, Map<String, Check> columns) {
+                              @Nullable Check rows, Map<String, Check> columns, @Nullable Check order) {
         public BlockReport {
             columns = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(columns));
         }
 
         int errors() {
-            return (int) Stream.concat(Stream.of(device, rows), columns.values().stream())
+            return (int) Stream.concat(Stream.of(device, rows, order), columns.values().stream())
                     .filter(c -> c != null && c.failed()).count();
         }
 
@@ -79,15 +79,15 @@ public record SheetReport(String sheet, boolean inWorkbook, @Nullable Check test
             if (device == null || rows == null || rows.reason() == Reason.RANGE || !issue.device().equals(device.text())) return this;
             if (issue.code() != ToolIssue.Code.FIELD_CHANGED) {
                 Reason reason = issue.code() == ToolIssue.Code.DUPLICATE_BLOCK ? Reason.DUPLICATE : Reason.NOT_IN_TOOL_DATA;
-                return new BlockReport(no, from, to, Check.ng(device, reason, null), rows, columns);
+                return new BlockReport(no, from, to, Check.ng(device, reason, null), rows, columns, order);
             }
             String field = issue.field();
             if ("start_row".equals(field) || "end_row".equals(field)) {
-                return new BlockReport(no, from, to, device, rows.changed(issue), columns);
+                return new BlockReport(no, from, to, device, rows.changed(issue), columns, order);
             }
             Map<String, Check> updated = new LinkedHashMap<>(columns);
             updated.put(field, columns.get(field).changed(issue));
-            return new BlockReport(no, from, to, device, rows, updated);
+            return new BlockReport(no, from, to, device, rows, updated, order);
         }
     }
 
@@ -101,7 +101,7 @@ public record SheetReport(String sheet, boolean inWorkbook, @Nullable Check test
     private SheetReport stored(ToolIssue issue, Reason reason) {
         List<BlockReport> updated = new ArrayList<>(blocks);
         Check entry = Check.ng(Check.ok(null, null, issue.device()), reason, null);
-        updated.add(new BlockReport(null, null, null, entry, null, Map.of()));
+        updated.add(new BlockReport(null, null, null, entry, null, Map.of(), null));
         return new SheetReport(sheet, inWorkbook, testNo, scope, result, device, updated, expectedHeader);
     }
 

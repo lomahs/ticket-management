@@ -75,7 +75,7 @@ public class TestingApi {
     public record FilesIn(@Nullable List<String> files) {
     }
 
-    public record ToolDataIn(@NotNull Operation operation, @NotEmpty List<@NotEmpty String> files) {
+    public record ToolDataIn(@NotNull Operation operation, @NotEmpty List<@NotEmpty String> files, @Nullable Boolean force) {
     }
 
     /** @param keep the statuses whose rows keep their results */
@@ -150,7 +150,7 @@ public class TestingApi {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public RunView startToolData(@PathVariable String epic, @Valid @RequestBody ToolDataIn body, Viewer viewer) {
         scope(viewer, epic);
-        return testing.startToolData(epic, body.files(), body.operation());
+        return testing.startToolData(epic, body.files(), body.operation(), Boolean.TRUE.equals(body.force()));
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
@@ -172,7 +172,7 @@ public class TestingApi {
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
     @PostMapping("/{epic}/tool-data")
     public List<FileProgress> toolData(@PathVariable String epic, @Valid @RequestBody ToolDataIn body, Viewer viewer) {
-        return testing.toolData(scope(viewer, epic), epic, body.files(), body.operation());
+        return testing.toolData(scope(viewer, epic), epic, body.files(), body.operation(), Boolean.TRUE.equals(body.force()));
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)

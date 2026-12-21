@@ -53,6 +53,96 @@ class PoiTestWorkbooksTest {
                 .write(dir, "TC_A.xlsx");
     }
 
+    private static List<List<Object>> wrongOrderSheet() {
+        return List.of(row(null, null, "iPhone"),
+                row("No.", "担当者", "結果", "確認者", "確認日", "Ticket", "Note"),
+                row(1, "FPT", "OK", "an", "2026-12-20", "ABC-1", "Done"));
+    }
+
+    @Test
+    void wrongOrderFailsCreateWithoutWriting() throws IOException {
+        Path file = workbook().sheet("Login", wrongOrderSheet()).write(dir, "order.xlsx");
+        byte[] before = Files.readAllBytes(file);
+
+        var report = workbooks.toolData(file, config.labels(), Operation.CREATE);
+
+        assertThat(report.issues()).extracting(ToolIssue::code).containsExactly(Code.RESULT_COLUMNS_ORDER);
+        assertThat(report.sheets()).singleElement().satisfies(sheet -> {
+            assertThat(sheet.blocks()).hasSize(1);
+            assertThat(sheet.errors()).isEqualTo(1);
+            var order = sheet.blocks().getFirst().order();
+            assertThat(order.reason()).isEqualTo(Reason.WRONG_ORDER);
+            assertThat(order.cells()).extracting(ToolIssue.SheetCell::ref).containsExactly("C2", "D2", "E2", "F2", "G2");
+            assertThat(report.issues()).containsExactly(ToolIssue.order("Login", "iPhone", 2, order.cells()));
+        });
+        assertThat(Files.readAllBytes(file)).isEqualTo(before);
+    }
+
+    @Test
+    void ignoresTicketAndNoteBeforeBlocksAndAllowsGapsAcrossZ() {
+        var row = new ArrayList<>(Collections.nCopies(24, ""));
+        row.addAll(List.of("Ticket", "Note", "結果", "Other", "確認日", "", "確認者", "Ticket ID", "Note 1"));
+        var names = new ArrayList<>(Collections.nCopies(26, ""));
+        names.add("iPhone");
+        var layout = LayoutDetection.detect("Login", List.of(
+                List.of("No.", "担当者", "Ticket", "Note"), names, row, List.of("1", "FPT")), config.labels(), true);
+        assertThat(layout.issues()).isEmpty();
+        assertThat(layout.blocks()).containsExactly(new SheetConfig("Login", "iPhone", 4, 4,
+                "A", "B", "AA", "AC", "AE", "AF", "AG"));
+        assertThat(layout.report().result().ref()).isEqualTo("AA3:AG3");
+        assertThat(LayoutDetection.detect("History", List.of(List.of("No.", "Ticket", "Note")), config.labels(), false)
+                .candidate()).isFalse();
+    }
+
+    @Test
+    void repeatedTicketAndNoteCloseBlocksAndOnlyTheSecondDeviceHasWrongOrder() {
+        for (String first : List.of("確認者", "確認日")) {
+            String other = first.equals("確認者") ? "確認日" : "確認者";
+            for (String repeat : List.of("Ticket", "Note")) {
+                var layout = LayoutDetection.detect("Login", List.of(
+                        List.of("", "", "iPhone", "", "", "", "", "Other", "iPad"),
+                        List.of("No.", "担当者", "結果", "確認日", "確認者", "Ticket", "Note", repeat,
+                                first, "結果", other, "Ticket", "Note")), config.labels(), true);
+                assertThat(layout.issues()).extracting(ToolIssue::code).containsExactly(Code.RESULT_COLUMNS_ORDER);
+                assertThat(layout.issues().getFirst().device()).isEqualTo("iPad");
+                assertThat(layout.blocks()).extracting(SheetConfig::resultCol).containsExactly("C", "J");
+                assertThat(layout.report().blocks()).extracting(b -> b.order().state()).containsExactly(State.OK, State.NG);
+            }
+        }
+    }
+
+    @Test
+    void forceCreatePreservesActualMappingsAndCheckStillReportsOrder() throws IOException {
+        Path file = workbook().sheet("Login", wrongOrderSheet()).write(dir, "order.xlsx");
+        workbooks.toolData(file, config.labels(), Operation.CREATE, true, true);
+        var read = workbooks.read(file);
+        assertThat(read.blocks()).containsExactly(new SheetConfig("Login", "iPhone", 3, 3, "A", "B", "C", "E", "D", "F", "G"));
+        assertThat(read.cases()).containsExactly(new TestCase("Login", "iPhone", 3, "1", "FPT", "OK", "2026-12-20", "an", "ABC-1", "Done"));
+        byte[] before = Files.readAllBytes(file);
+        var check = workbooks.toolData(file, config.labels(), Operation.CHECK, true, true);
+        assertThat(check.issues()).extracting(ToolIssue::code).containsExactly(Code.RESULT_COLUMNS_ORDER);
+        assertThat(check.differences()).isEmpty();
+        assertThat(Files.readAllBytes(file)).isEqualTo(before);
+        assertThat(workbooks.planClear(file, config, Set.of()).rows()).isOne();
+    }
+
+    @Test
+    void forceCannotBypassMissingColumnsOrDuplicates() throws IOException {
+        var incomplete = twoDeviceSheet(List.of(row(1, "FPT")));
+        incomplete.get(1).set(11, null);
+        var duplicate = twoDeviceSheet(List.of(row(1, "FPT")));
+        duplicate.getFirst().set(7, "iPhone");
+        Collections.swap(duplicate.get(1), 3, 4);
+        Path file = workbook().sheet("Login", wrongOrderSheet()).sheet("Search", incomplete)
+                .sheet("Other", duplicate).write(dir, "mixed.xlsx");
+        byte[] before = Files.readAllBytes(file);
+        var report = workbooks.toolData(file, config.labels(), Operation.CREATE, true, true);
+        assertThat(report.issues()).extracting(ToolIssue::code).containsExactly(Code.RESULT_COLUMNS_ORDER,
+                Code.RESULT_COLUMNS_MISSING, Code.RESULT_COLUMNS_ORDER, Code.DUPLICATE_BLOCK);
+        assertThat(report.sheets().getLast().blocks().getFirst().order().reason()).isEqualTo(Reason.WRONG_ORDER);
+        assertThat(Files.readAllBytes(file)).isEqualTo(before);
+    }
+
     @Test
     void unmanagedCreateIgnoresHistoryAndAcceptsResultLabelsOnTheNextRow() {
         var file = workbook()

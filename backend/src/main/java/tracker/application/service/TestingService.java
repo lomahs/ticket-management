@@ -568,35 +568,46 @@ public class TestingService {
     // ---- Tool: TOOL_DATA and Clear results ----
 
     public List<FileProgress> toolData(AnkenScope scope, String epic, List<String> files, Operation operation) {
+        return toolData(scope, epic, files, operation, false);
+    }
+
+    public List<FileProgress> toolData(AnkenScope scope, String epic, List<String> files, Operation operation, boolean force) {
         return runs.exclusive(epic, () -> {
-            Batch batch = toolBatch(epic, files, operation);
+            Batch batch = toolBatch(epic, files, operation, force);
             return batch.names().stream().map(name -> runs.workbook(() -> batch.process().apply(name))).toList();
         });
     }
 
     public RunView startToolData(String epic, List<String> files, Operation operation) {
-        return runs.start(epic, () -> toolBatch(epic, files, operation));
+        return startToolData(epic, files, operation, false);
     }
 
-    private Batch toolBatch(String epic, List<String> files, Operation operation) {
+    public RunView startToolData(String epic, List<String> files, Operation operation, boolean force) {
+        return runs.start(epic, () -> toolBatch(epic, files, operation, force));
+    }
+
+    private Batch toolBatch(String epic, List<String> files, Operation operation, boolean force) {
         if (operation == null) throw new Invalid("Choose create, check or update", "operation");
         if (files == null || files.isEmpty()) throw new Invalid("Choose at least one file", "files");
         Selection selection = select(epic, files);
         Preview p = selection.preview();
         List<String> selected = selection.names().stream().distinct().toList();
         TestingConfig config = config(epic);
-        return new Batch(Kind.valueOf(operation.name()), selected, name -> toolDataOne(epic, p, config, name, operation), () -> {});
+        return new Batch(Kind.valueOf(operation.name()), selected, name -> toolDataOne(epic, p, config, name, operation, force), () -> {});
     }
 
-    private FileProgress toolDataOne(String epic, Preview p, TestingConfig config, String name, Operation operation) {
+    private FileProgress toolDataOne(String epic, Preview p, TestingConfig config, String name, Operation operation, boolean force) {
         Path file = resolve(p, name);
         try {
-            var report = workbooks.toolData(file, config.labels(), operation, config.manageScope());
-            if (!report.issues().isEmpty()) return new FileProgress(name, State.FAILED, report.issues(), false, false, report.sheets());
+            var report = workbooks.toolData(file, config.labels(), operation, config.manageScope(), force);
+            if (!report.validFor(operation, force)) {
+                boolean canUpdate = operation == Operation.CHECK && report.needsWrite(Operation.UPDATE, true);
+                return new FileProgress(name, State.FAILED, report.issues(), canUpdate, false, report.sheets());
+            }
             if (operation == Operation.CHECK && !report.differences().isEmpty()) {
                 return new FileProgress(name, State.FAILED, report.differences(), true, false, report.sheets());
             }
-            if (report.needsWrite(operation)) {
+            if (report.needsWrite(operation, force)) {
                 Loaded loaded = read(file, config.manageScope());
                 workspace.update(epic, p, name, loaded);
                 if (loaded.error() != null) {

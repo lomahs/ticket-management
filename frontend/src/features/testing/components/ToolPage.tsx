@@ -209,8 +209,8 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
     if (path !== (view.path ?? '')) await setFolder.mutateAsync(path);
     await start.mutateAsync(undefined);
   };
-  const tool = (operation: Schemas['ToolDataIn']['operation'], names: string[]) => {
-    if (names.length && !busy) void start.mutateAsync({ operation, files: names }).catch(fail);
+  const tool = (operation: Schemas['ToolDataIn']['operation'], names: string[], force?: boolean) => {
+    if (write && names.length && !busy) void start.mutateAsync({ operation, files: names, force }).catch(fail);
   };
   useEffect(() => {
     if (!run || current.isFetching || current.isError) return;
@@ -365,7 +365,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
                 <tr key={r.file}>
                   <td colSpan={columns}>
                     <span className="heading">{r.file}</span> · <span>{progressLabels[r.state]}</span>
-                    <FileIssues result={r} />
+                    <FileIssues result={r} kind={feedback?.kind} busy={busy} onForce={write ? (op) => tool(op, [r.file], true) : undefined} />
                   </td>
                 </tr>
               ))}
@@ -386,7 +386,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
                       onFunction={(fn) => { if (f.id != null) void link.mutateAsync({ id: f.id, fn }).catch(fail); }}
                       onSuggestion={(s) => { if (f.id != null) void link.mutateAsync({ id: f.id, fn: s.function }).catch(fail); }}
                       detect={() => { if (f.id != null) detect([f.id]); }}
-                      process={(operation) => tool(operation, [f.name])} upload={() => send(f.name)}
+                      process={(operation, force) => tool(operation, [f.name], force)} upload={() => send(f.name)}
                       clear={canClear ? () => startClear(f.name) : undefined} remove={() => setRemoving(f)}
                       track={() => void track.mutateAsync(f.name).then(() => toast(`Tracking ${f.name} again`, 'success'), fail)} />
                   ))}
@@ -489,7 +489,7 @@ function Workbook({ epic, file: f, tasks, write, showWorkbookControls, busy, lin
   run: Run | null; result?: Result; canUpdate: boolean; selected: boolean; select: (on: boolean) => void;
   onTask: (task: string | null) => void; onFunction: (fn: string | null) => void; detect: () => void;
   onSuggestion: (s: Schemas['Suggestion']) => void;
-  process: (operation: Schemas['ToolDataIn']['operation']) => void;
+  process: (operation: Schemas['ToolDataIn']['operation'], force?: boolean) => void;
   upload: () => void; clear?: () => void; track: () => void; remove: () => void;
 }) {
   const [picker, setPicker] = useState<'idle' | 'editing' | 'closed'>('idle');
@@ -535,7 +535,8 @@ function Workbook({ epic, file: f, tasks, write, showWorkbookControls, busy, lin
         )}
         {write && f.task_key && !f.function && f.suggestion && f.state !== 'untracked' && !editing
           && <Suggestion file={f} suggestion={f.suggestion} busy={linking} onLink={onSuggestion} />}
-        <FileIssues key={run?.run_id} result={result} error={f.error} />
+        <FileIssues key={run?.run_id} result={result} error={f.error} kind={run?.kind} busy={busy}
+          onForce={write && (eligible(f) || checkable(f)) ? (op) => process(op, true) : undefined} />
       </td>
       <td>
         <div className="tc-file-status">
