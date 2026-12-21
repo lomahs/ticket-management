@@ -54,8 +54,16 @@ public interface TestingRepository {
     /** Stores a phase without a Task or function. */
     void setPhase(long fileId, @Nullable String phase);
 
-    /** Links the file to a Task and clears its function. */
-    void setTask(long fileId, @Nullable String taskKey, @Nullable String taskName);
+    /** Links the file to a Task of {@code phase} and clears its function; the phase stays when the Task is no longer tracked. */
+    void setTask(long fileId, @Nullable String phase, @Nullable String taskKey, @Nullable String taskName);
+
+    /** A link stored without its phase, as before the phase was kept with the Task. */
+    default void setTask(long fileId, @Nullable String taskKey, @Nullable String taskName) {
+        setTask(fileId, null, taskKey, taskName);
+    }
+
+    /** Keeps the phase of a file's tracked Task, leaving its Task and function. */
+    void rememberPhase(long fileId, String phase);
 
     /** Links the file to a function of its Task, or unlinks it with null; a function linked to another file is refused by the store. */
     void link(long fileId, @Nullable String functionName);

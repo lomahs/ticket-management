@@ -65,6 +65,8 @@ function useTestingWrite<A>(epic: string, fn: (args: A) => Promise<Schemas['Sour
   const qc = useQueryClient();
   return useMutation({
     mutationFn: fn,
+    // A Tool view already being fetched is older than this write's answer: it must not land after it.
+    onMutate: () => qc.cancelQueries({ queryKey: key(epic, 'source') }),
     onSuccess: (view) => {
       qc.setQueryData(key(epic, 'source'), view);
       return qc.invalidateQueries({ queryKey: key(epic), predicate: (q) => q.queryKey[2] !== 'source' });
@@ -144,6 +146,7 @@ export function useAutoLink(epic: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (files: number[]) => unwrap(http.POST('/api/v1/testing/{epic}/auto-link', { ...path(epic), body: { files } })),
+    onMutate: () => qc.cancelQueries({ queryKey: key(epic, 'source') }),
     onSuccess: (view) => {
       qc.setQueryData(key(epic, 'source'), view.source);
       return qc.invalidateQueries({ queryKey: key(epic), predicate: (q) => q.queryKey[2] !== 'source' });

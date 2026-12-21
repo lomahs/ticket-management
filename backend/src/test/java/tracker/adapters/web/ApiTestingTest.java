@@ -227,8 +227,9 @@ class ApiTestingTest extends ApiTestSupport {
         Res up = call(json(post(BASE + "/PAY-1100/upload"), Map.of("files", List.of())).with(as(PIM)));
         assertThat(up.status()).as(up.text()).isEqualTo(200);
         assertThat(call(get(BASE + "/PAY-1100/summary").with(as(AN))).json().get("rows")).isEmpty();
-        assertThat(call(get(BASE + "/PAY-1100/daily").with(as(AN))).json().get("rows")).isNotEmpty();
-        assertThat(call(get(BASE + "/PAY-1100/cases?status=OK").with(as(AN))).json()).isNotEmpty();
+        // no file has a Phase yet: every phase of Summary, Daily and Detail is empty
+        assertThat(call(get(BASE + "/PAY-1100/daily").with(as(AN))).json().get("rows")).isEmpty();
+        assertThat(call(get(BASE + "/PAY-1100/cases?status=OK").with(as(AN))).json()).isEmpty();
         assertThat(call(get(BASE + "/PAY-1100/functions").with(as(AN))).json()).isEmpty();
         assertThat(call(get(BASE + "/PAY-1100/burndown").with(as(AN))).json().get("chart").get("total").asInt()).isZero();
     }

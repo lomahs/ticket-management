@@ -84,7 +84,8 @@ function Tool({ epic }: { epic: string }) {
   const src = useQuery(sourceQuery(epic));
   const tasks = useQuery(tasksQuery(epic));
   const cfg = useQuery(testingConfigQuery);
-  if (src.isPending) return <Loading />;
+  // The link pickers name each file's Task from /tasks: wait for it rather than show every Task as unavailable.
+  if (src.isPending || (write && tasks.isPending)) return <Loading />;
   if (src.isError) return <QueryError error={src.error} />;
   return <>
     {write && cfg.isError && <QueryError error={cfg.error} />}
@@ -250,7 +251,8 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
     void upload.mutateAsync(typeof target === 'string' ? [target] : target).then((next) => {
       if (Array.isArray(target)) setPicked([]);
       toast('Results uploaded', 'success');
-      const ids = next.files.filter((f) => names.includes(f.name) && f.id != null).map((f) => f.id as number);
+      // Only uploads with no Phase are asked about: a linked file keeps its Phase, Task and function.
+      const ids = next.files.filter((f) => names.includes(f.name) && f.id != null && !f.phase).map((f) => f.id as number);
       setAsking(ids.length ? ids : null);
     }, fail);
   };
@@ -330,7 +332,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
                 </div>
                 <div className="tc-tool-group">
                   <Button appearance="secondary" size="sm" iconBefore="wand-sparkles" disabled={linking || upload.isPending || !detectable.length}
-                    title="Link each file with a Task to the one function of the Task that ends its name" onClick={() => detect([])}>
+                    title="Link each file with a Task to the one function of the Task that ends its name" onClick={() => detect(detectable.map((f) => f.id as number))}>
                     Auto-detect functions
                   </Button>
                 </div>

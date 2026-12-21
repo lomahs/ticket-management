@@ -119,16 +119,7 @@ public class PoiTestWorkbooks implements TestWorkbooks {
             sheets.add(name);
             order.add(name);
             List<List<String>> cells = grid(sheet);
-            var merges = sheet.getMergedRegions();
-            var layout = LayoutDetection.detect(name, cells, spread(merges, cells), labels, manageScope,
-                    (row, col) -> {
-                        for (var m : merges) {
-                            if (m.isInRange(row, col) && (col >= cells.get(row).size() || cells.get(row).get(col).isEmpty())) {
-                                return ExcelCells.letter(m.getFirstColumn()) + (m.getFirstRow() + 1);
-                            }
-                        }
-                        return ExcelCells.letter(col) + (row + 1);
-                    });
+            var layout = layout(sheet, cells, labels, manageScope);
             if (layout.report() != null) reports.put(name, layout.report());
             candidate |= layout.candidate();
             if (!layout.candidate() && existing.stream().anyMatch(b -> b.sheet().equalsIgnoreCase(name))) {
@@ -277,6 +268,19 @@ public class PoiTestWorkbooks implements TestWorkbooks {
         }
     }
 
+    /** The sheet's layout, device names read across merged cells: Create, Check, Update and Clear see the same blocks. */
+    private static LayoutDetection.Layout layout(Sheet sheet, List<List<String>> cells, SheetLabels labels, boolean manageScope) {
+        var merges = sheet.getMergedRegions();
+        return LayoutDetection.detect(sheet.getSheetName(), cells, spread(merges, cells), labels, manageScope, (row, col) -> {
+            for (var m : merges) {
+                if (m.isInRange(row, col) && (col >= cells.get(row).size() || cells.get(row).get(col).isEmpty())) {
+                    return ExcelCells.letter(m.getFirstColumn()) + (m.getFirstRow() + 1);
+                }
+            }
+            return ExcelCells.letter(col) + (row + 1);
+        });
+    }
+
     private Planned plan(Workbook wb, TestingConfig config, Set<String> keep, String token) {
         boolean manageScope = config.manageScope();
         var statuses = config.statuses();
@@ -290,7 +294,7 @@ public class PoiTestWorkbooks implements TestWorkbooks {
         for (SheetConfig b : toolData(tool, manageScope)) {
             Sheet sheet = wb.getSheet(b.sheet());
             if (sheet == null) throw mappingError(b, "Sheet missing");
-            var layout = layouts.computeIfAbsent(sheet, s -> LayoutDetection.detect(s.getSheetName(), grid(s), config.labels(), manageScope));
+            var layout = layouts.computeIfAbsent(sheet, s -> layout(s, grid(s), config.labels(), manageScope));
             verifyColumns(sheet, b, layout, config);
             int no = ExcelCells.column(b.testNoCol());
             int scope = ExcelCells.column(b.scopeCol());

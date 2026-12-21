@@ -741,15 +741,30 @@ describe('Testing › Tool', () => {
     expect(document.activeElement).toBe(button('Edit the link of ' + uploaded.name));
   });
 
-  it('offers a Phase alone for reuploads, without changing the Task separately', async () => {
+  it('asks nothing after re-uploading a file with a Phase, so its Task and function stay', async () => {
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
     fireEvent.click(within(await row('TC_Sample_02.xlsx')).getByRole('button', { name: 'Upload' }));
+    await waitFor(() => expect(sent.some((r) => r.call === 'POST /PAY-1100/upload')).toBe(true));
+    expect(await screen.findByText('Results uploaded')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Link the files just uploaded' })).toBeNull();
+    expect(sent.some((r) => r.call.startsWith('PUT'))).toBe(false);
+  });
+
+  it('asks only about the uploads with no Phase after Upload all', async () => {
+    server.use(http.post(`${API}/PAY-1100/upload`, async ({ request }) => {
+      await log(request);
+      return HttpResponse.json({ ...source, files: source.files.map((f) => f.name === 'TC_Sample_01.xlsx' ? { ...f, id: 20, state: 'same' } : f) });
+    }));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    fireEvent.click(button('Upload all results'));
     const ask = within(await screen.findByRole('region', { name: 'Link the files just uploaded' }));
+    expect(ask.getByText('Link the file just uploaded')).toBeTruthy();
     fireEvent.change(ask.getByLabelText('Phase of the files just uploaded'), { target: { value: 'ITB' } });
     fireEvent.click(ask.getByRole('button', { name: 'Link' }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Link the files just uploaded' })).toBeNull());
-    expect(sent.filter((r) => r.call.startsWith('PUT'))).toEqual([{ call: 'PUT /PAY-1100/files/phase', body: { files: [7], phase: 'ITB' } }]);
+    await waitFor(() => expect(sent.filter((r) => r.call.startsWith('PUT')))
+      .toEqual([{ call: 'PUT /PAY-1100/files/phase', body: { files: [20], phase: 'ITB' } }]));
   });
 
   it('links only checked uploads, keeping the selection for a Task of their common Phase', async () => {
@@ -1232,7 +1247,7 @@ describe('Testing › Tool', () => {
     expect(within(await row('TC_Sample_01.xlsx')).queryByRole('combobox')).toBeNull();
   });
 
-  it('auto-detects the function of every file with a Task and no function, and says what it could not link', async () => {
+  it('auto-detects the function of every file with a Phase, a Task and no function, and says what it could not link', async () => {
     server.use(http.post(`${API}/PAY-1100/auto-link`, async ({ request }) => {
       await log(request);
       return HttpResponse.json({ source, results: [
@@ -1245,7 +1260,7 @@ describe('Testing › Tool', () => {
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
     fireEvent.click(button('Auto-detect functions'));
-    await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'POST /PAY-1100/auto-link', body: { files: [] } }));
+    await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'POST /PAY-1100/auto-link', body: { files: [8] } }));
     expect(await screen.findByText('Linked 1 of 4 files · A.xlsx: no function matches · B.xlsx: several functions match · '
       + 'C.xlsx: Login is linked to another file')).toBeTruthy();
   });

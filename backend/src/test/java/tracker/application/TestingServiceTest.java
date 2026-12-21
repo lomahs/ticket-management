@@ -88,14 +88,16 @@ class TestingServiceTest {
     }
 
     @Test
-    void phaseLessUploadIsHiddenOnlyFromSummary() {
+    void aPhaseLessUploadIsInNoPhaseOfSummaryDailyOrDetail() {
         long id = uploaded("Unassigned.xlsx", 3, 1);
 
         assertThat(testing.summary(SCOPE, EPIC).files()).isEmpty();
         assertThat(testing.summary(SCOPE, EPIC).rows()).isEmpty();
         assertThat(testing.summary(SCOPE, EPIC, true).files()).extracting(TestingService.FileInfo::id).containsExactly(id);
-        assertThat(testing.daily(SCOPE, EPIC).rows()).isNotEmpty();
-        assertThat(testing.cases(SCOPE, EPIC, List.of())).isNotEmpty();
+        assertThat(testing.daily(SCOPE, EPIC).rows()).isEmpty();
+        assertThat(testing.cases(SCOPE, EPIC, List.of())).isEmpty();
+        // the file's own Detail still opens
+        assertThat(testing.cases(SCOPE, EPIC, List.of(), id)).hasSize(4);
     }
 
     @Test
@@ -640,7 +642,8 @@ class TestingServiceTest {
 
         assertThat(testing.functions(SCOPE, EPIC)).extracting(FunctionOption::task, FunctionOption::function, FunctionOption::phase,
                         FunctionOption::createPlanEstimateH, FunctionOption::fileId)
-                .containsExactlyInAnyOrder(tuple("ITA Execute", "Login", "ITA", 16.0, ita), tuple("UAT Execute", "Refund", null, 16.0, uat));
+                // an untracked Task plans nothing (CLAUDE.md, tracked tickets)
+                .containsExactlyInAnyOrder(tuple("ITA Execute", "Login", "ITA", 16.0, ita), tuple("UAT Execute", "Refund", null, 0.0, uat));
         assertThat(testing.burndown(SCOPE, EPIC, null, null).chart().total()).isEqualTo(10);
         assertThat(testing.burndown(SCOPE, EPIC, uat, null).linked()).isEmpty();
         var one = testing.burndown(SCOPE, EPIC, null, "ITA");
@@ -648,12 +651,33 @@ class TestingServiceTest {
         assertThat(one.linked()).extracting(FunctionOption::fileId).containsExactly(ita);
         // each plans its cases over its Create sub-task's two planned days
         assertThat(testing.daily(SCOPE, EPIC).plan()).extracting(PlanCell::fileId, PlanCell::date, PlanCell::cases)
-                .containsExactlyInAnyOrder(tuple(ita, "2026-10-12", 5.0), tuple(ita, "2026-10-13", 5.0),
-                        tuple(uat, "2026-10-12", 3.0), tuple(uat, "2026-10-13", 3.0));
+                .containsExactlyInAnyOrder(tuple(ita, "2026-10-12", 5.0), tuple(ita, "2026-10-13", 5.0));
         assertThat(testing.source(SCOPE, EPIC).phases()).containsSubsequence("ITA", "ITB");
         assertThat(testing.summary(SCOPE, EPIC).phases()).containsExactly("ITA");
         assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::id, TestingService.FileInfo::phase)
                 .containsExactly(tuple(ita, "ITA"));
+    }
+
+    @Test
+    void aFileKeepsThePhaseOfItsTaskWhenTheTaskIsNoLongerTracked() {
+        jiraPhases();
+        long ita = uploaded("ITA-Execute_Login.xlsx", 10, 0);
+        long legacy = uploaded("ITB-Execute_Login.xlsx", 4, 0);
+        testing.setPhase(SCOPE, EPIC, List.of(ita), "ITA");
+        testing.setTask(SCOPE, EPIC, List.of(ita), ITA);
+        testing.link(SCOPE, EPIC, ita, "Login");
+        repo.setTask(legacy, ITB, "ITB Execute"); // stored before the phase was kept with the Task
+        testing.summary(SCOPE, EPIC); // remembers the phase of the legacy link
+        jiraTask(ITA, "[PAY] Retired Execute");
+        jiraTask(ITB, "[PAY] Retired too");
+
+        assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::id, TestingService.FileInfo::phase)
+                .containsExactly(tuple(ita, "ITA"), tuple(legacy, "ITB"));
+        assertThat(testing.cases(SCOPE, EPIC, List.of())).isNotEmpty();
+        // the Task is untracked: its Create sub-task plans nothing
+        assertThat(testing.functions(SCOPE, EPIC)).extracting(FunctionOption::phase, FunctionOption::createPlanEstimateH)
+                .containsExactly(tuple("ITA", 0.0));
+        assertThat(testing.daily(SCOPE, EPIC).plan()).isEmpty();
     }
 
     @Test
@@ -750,7 +774,7 @@ class TestingServiceTest {
         assertThat(rowOf(name).error()).contains("Check");
         assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, names, PIM)).isInstanceOf(Invalid.class);
         testing.upload(SCOPE, EPIC, List.of(), PIM);
-        assertThat(testing.cases(SCOPE, EPIC, List.of())).hasSize(2).allMatch(c -> c.scopeGroup().equals("Other"));
+        assertThat(testing.cases(SCOPE, EPIC, List.of(), rowOf(name).id())).hasSize(2).allMatch(c -> c.scopeGroup().equals("Other"));
         var check = testing.toolData(SCOPE, EPIC, names, Operation.CHECK).getFirst();
         assertThat(check.canUpdate()).isTrue();
         assertThat(check.issues()).extracting(ToolIssue::field).containsExactly("scope_col", "scope_col");
@@ -771,7 +795,8 @@ class TestingServiceTest {
 
     @Test
     void casesAreListedByStatus() {
-        uploaded("TC_A.xlsx", 3, 1);
+        jiraPhases();
+        testing.setPhase(SCOPE, EPIC, List.of(uploaded("TC_A.xlsx", 3, 1)), "ITA");
         assertThat(testing.cases(SCOPE, EPIC, List.of("OK"))).hasSize(2)
                 .extracting(TestingService.CaseRow::scopeGroup).containsExactly("FPT", "JP");
         assertThat(testing.cases(SCOPE, EPIC, List.of())).hasSize(4);
@@ -780,11 +805,11 @@ class TestingServiceTest {
     @Test
     void dailyPreservesFractionalPlansUntilTheViewAddsThem() {
         jiraPhases();
-        issues.save(new Issue("PAY-9141", "PAY", EPIC, UAT, IssueKind.SUBTASK, "Refund", "",
+        issues.save(new Issue("PAY-9142", "PAY", EPIC, ITB, IssueKind.SUBTASK, "Refund", "",
                 Status.NYS, "an", "2026-10-12", "2026-10-14", 24, 24, "2026-10-01", "To Do", "Refund", "Refund",
                 StepKind.CREATE, List.of(), List.of()));
         long id = uploaded("Refund.xlsx", 100, 0);
-        repo.setTask(id, UAT, "UAT Execute");
+        repo.setTask(id, ITB, "ITB Execute");
         repo.link(id, "Refund");
         var plan = testing.daily(SCOPE, EPIC).plan();
         assertThat(plan).hasSize(3);
