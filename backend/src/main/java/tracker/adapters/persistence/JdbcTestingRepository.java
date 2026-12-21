@@ -129,8 +129,9 @@ class JdbcTestingRepository implements TestingRepository {
     }
 
     @Override
-    public void rememberPhase(long fileId, String phase) {
-        jdbc.sql("UPDATE test_file SET phase = :phase WHERE id = :id").param("phase", phase).param("id", fileId).update();
+    public void rememberPhase(long fileId, String taskKey, String phase) {
+        jdbc.sql("UPDATE test_file SET phase = :phase WHERE id = :id AND task_key = :key")
+                .param("phase", phase).param("key", taskKey).param("id", fileId).update();
     }
 
     @Override

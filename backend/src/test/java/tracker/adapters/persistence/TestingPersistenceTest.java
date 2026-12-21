@@ -1,6 +1,7 @@
 package tracker.adapters.persistence;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
@@ -100,6 +101,18 @@ class TestingPersistenceTest {
         assertThat(repo.files(EPIC)).extracting(TestFile::id).containsExactly(b);
         assertThat(repo.cases(EPIC)).containsOnlyKeys(b);
         assertThat(repo.files("PAY-2000")).isEmpty();
+    }
+
+    @Test
+    void aRememberedPhaseNeverOverwritesALinkChangedSince() {
+        long id = repo.upload(EPIC, "A.xlsx", 1, List.of(tc(3, "OK")), "Minh", AT);
+        repo.setTask(id, "PAY-9101", "ITA Execute");
+        repo.setPhase(id, "ITB"); // a user picks another Phase while an older read still holds the Task
+        repo.rememberPhase(id, "PAY-9101", "ITA");
+        assertThat(repo.files(EPIC)).extracting(TestFile::phase, TestFile::taskKey).containsExactly(tuple("ITB", null));
+        repo.setTask(id, "PAY-9103", "ITB Execute");
+        repo.rememberPhase(id, "PAY-9103", "ITB");
+        assertThat(repo.files(EPIC)).extracting(TestFile::phase, TestFile::taskKey).containsExactly(tuple("ITB", "PAY-9103"));
     }
 
     @Test

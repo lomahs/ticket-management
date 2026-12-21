@@ -2146,6 +2146,18 @@ describe('Testing › Summary and Detail', () => {
 });
 
 describe('Testing › Daily', () => {
+  it('offers only the files with a Phase, as Daily counts no other', async () => {
+    server.use(
+      http.get(`${API}/PAY-1100/daily`, () => HttpResponse.json(dailyView)),
+      http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({ ...summary,
+        files: [...summary.files, { id: 9, name: 'Unassigned.xlsx', phase: null, task: null, function: null }] })),
+    );
+    renderApp('/testing/daily?anken=PAY-1100');
+    const file = within(await screen.findByRole('combobox', { name: 'File' }));
+    expect(file.getByRole('option', { name: 'TC_Sample_02.xlsx' })).toBeTruthy();
+    expect(file.queryByRole('option', { name: 'Unassigned.xlsx' })).toBeNull();
+  });
+
   it('drops obsolete device and PIC and formats fractional plans in both views', async () => {
     server.use(http.get('*/api/v1/testing/PAY-1100/daily', () => HttpResponse.json({ ...dailyView,
       plan: [{ file_id: 7, date: '2026-10-05', cases: 10 / 3 }] })));

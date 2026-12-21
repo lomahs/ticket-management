@@ -53,7 +53,8 @@ function Daily({ epic }: { epic: string }) {
   if (meta.isError) return <QueryError error={meta.error} />;
   const set = (patch: Partial<DailyFilter>) => void navigate({ search: (s) => ({ ...s, ...patch }) });
   const plan = daily.data.plan.filter((c) => ids == null || ids.has(c.file_id));
-  const files = meta.data.files.filter((x) => ids == null || ids.has(x.id));
+  // Daily counts only files with a Phase, so a file with none is not offered.
+  const files = meta.data.files.filter((x) => x.phase != null && (ids == null || ids.has(x.id)));
   const p = pivot(rows, plan, { ...f, device, pic }, today, meta.data.statuses);
   return (
     <>

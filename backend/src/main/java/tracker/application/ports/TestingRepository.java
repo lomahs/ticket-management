@@ -62,8 +62,8 @@ public interface TestingRepository {
         setTask(fileId, null, taskKey, taskName);
     }
 
-    /** Keeps the phase of a file's tracked Task, leaving its Task and function. */
-    void rememberPhase(long fileId, String phase);
+    /** Keeps the phase of a file's tracked Task, leaving its Task and function; nothing when the file is no longer on that Task. */
+    void rememberPhase(long fileId, String taskKey, String phase);
 
     /** Links the file to a function of its Task, or unlinks it with null; a function linked to another file is refused by the store. */
     void link(long fileId, @Nullable String functionName);

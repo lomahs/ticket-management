@@ -227,7 +227,7 @@ public class TestingService {
     private void rememberPhases(List<TestFile> files, Jira j) {
         for (TestFile f : files) {
             String phase = f.taskKey() == null ? null : j.phases().get(f.taskKey());
-            if (phase != null && !phase.equals(f.phase())) repo.rememberPhase(f.id(), phase);
+            if (phase != null && !phase.equals(f.phase())) repo.rememberPhase(f.id(), f.taskKey(), phase);
         }
     }
 
