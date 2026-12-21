@@ -508,6 +508,7 @@ describe('Testing › Tool', () => {
     const message = popup.getByText(/Wrong order/).textContent;
     expect(message).toContain('Expected Result → Test date → PIC → Ticket ID → Note');
     expect(message).toContain('Found C2 “結果” → D2 “確認者” → E2 “確認日” → F2 “Ticket” → G2 “Note”');
+    expect(popup.getByText(`Force ${operation} writes TOOL_DATA with each result column where its label is, even when they are out of order.`)).toBeTruthy();
     fireEvent.click(popup.getByRole('button', { name: `Force ${operation}` }));
     await waitFor(() => expect(sent.at(-1)?.body).toEqual({ operation, files: [names[0]], force: true }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

@@ -202,6 +202,7 @@ export function SheetReports({ file, sheets, noSheet, trigger, close, force }: {
         </div>
         {force && (
           <div className="pp-foot">
+            <span className="eyebrow">Force {force.operation} writes TOOL_DATA with each result column where its label is, even when they are out of order.</span>
             <span className="spacer" />
             <Button disabled={force.busy} onClick={force.submit}>Force {force.operation}</Button>
           </div>
