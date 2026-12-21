@@ -19,7 +19,7 @@ const file = (over: Record<string, unknown>) => ({
 });
 
 export const source = {
-  phases: ['ITA'],
+  phases: ['ITA', 'ITB'],
   manage_scope: true,
   path: '/data/PAY-1100',
   loaded_at: '2026-10-07T09:00:00Z',
@@ -32,7 +32,7 @@ export const source = {
   ],
 };
 
-/** The Execute Tasks of the anken in Jira and the functions of their sub-tasks. */
+/** The tracked Tasks of the anken and their Create functions. */
 export const tasks = [
   { key: 'BARO-14', name: 'ITA Execute', summary: TASK, phase: 'ITA', functions: [{ function: 'Checkout', file_id: null }, { function: 'Login', file_id: 7 }] },
   { key: 'BARO-19', name: 'ITB Execute', summary: '[BookUI][LocalTask] ITB Execute', phase: 'ITB', functions: [{ function: 'Checkout', file_id: null }] },
@@ -62,8 +62,8 @@ const counts = (c: Record<string, number>) => ({ ...zero, ...c });
 export const summary = {
   manage_scope: true,
   statuses, scopes,
-  files: [{ id: 7, name: 'TC_Sample_02.xlsx', task: TASK, function: 'Login', phase: 'ITA' }, { id: 8, name: 'TC_Sample_04.xlsx', task: null, function: null, phase: null }],
-  phases: ['ITA'],
+  files: [{ id: 7, name: 'TC_Sample_02.xlsx', task: TASK, function: 'Login', phase: 'ITA' }, { id: 8, name: 'TC_Sample_04.xlsx', task: null, function: null, phase: 'ITB' }],
+  phases: ['ITA', 'ITB'],
   rows: [
     { scope_group: 'FPT', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: counts({ OK: 10, NG: 2, 'NG-OK': 1, Pending: 1, NYS: 6 }), total: 20 },
     { scope_group: 'FPT', file_id: 7, device: 'iPad Air', family: 'iPad', counts: counts({ OK: 5, NYS: 5 }), total: 10 },

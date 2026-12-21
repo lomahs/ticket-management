@@ -14,6 +14,22 @@ import org.sqlite.SQLiteDataSource;
 
 class TestingMigrationTest {
     @Test
+    void v37PreservesExistingLinksCasesAndUniqueness(@TempDir Path dir) {
+        var ds = new SQLiteDataSource();
+        ds.setUrl("jdbc:sqlite:" + dir.resolve("phase.db") + "?foreign_keys=on");
+        Flyway.configure().dataSource(ds).target("36").load().migrate();
+        var sql = JdbcClient.create(ds);
+        String insert = "INSERT INTO test_file(epic_key,name,task_key,task_name,function_name,blocks,uploaded_at,uploaded_by) "
+                + "VALUES ('E',?,'T1','ITA Execute','Login',1,'then','Lan')";
+        sql.sql(insert).param("A.xlsx").update();
+        sql.sql("INSERT INTO test_case VALUES(1,'Login','Phone',3,'1','FPT','NG',NULL,'Lan','','note')").update();
+        Flyway.configure().dataSource(ds).load().migrate();
+        assertThat(sql.sql("SELECT note FROM test_case JOIN test_file ON id=file_id WHERE id=1 AND task_key='T1' "
+                + "AND function_name='Login' AND phase IS NULL").query(String.class).single()).isEqualTo("note");
+        assertThatThrownBy(() -> sql.sql(insert).param("B.xlsx").update()).isInstanceOf(DataAccessException.class);
+    }
+
+    @Test
     void migratesPopulatedV35WithForeignKeysEnabled(@TempDir Path dir) {
         var ds = new SQLiteDataSource();
         ds.setUrl("jdbc:sqlite:" + dir.resolve("test.db") + "?foreign_keys=on");

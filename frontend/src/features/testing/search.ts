@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const fileId = z.coerce.number().int().positive().optional().catch(undefined);
 const words = z.array(z.string()).optional().catch(undefined);
-/** One test phase (spec 2026-12-13, rule 9): only the files linked to its Execute Task; unset, every phase. */
+/** One test phase (spec 2026-12-13, rule 9): unset for every phase. */
 const phase = z.string().min(1).optional().catch(undefined);
 
 /** In scope, Out scope or All cases (2026-12-20). Unset: All. Missing reason counts In Scope cases whatever the choice. */
@@ -31,6 +31,7 @@ export const testDailySearch = z.object({
  * groups that count), of one file, device or device type.
  */
 export const testDetailSearch = z.object({
+  phased: z.boolean().optional().catch(undefined),
   sheet: z.union([z.string().min(1), z.array(z.string()).min(1)]).optional().catch(undefined),
   phase, status: words, scope: words, file: fileId, device: z.string().optional().catch(undefined), family: z.string().optional().catch(undefined),
   reach,

@@ -9,23 +9,17 @@ import org.jspecify.annotations.Nullable;
 import tracker.domain.WorkStructure;
 
 /**
- * Which Tasks a test case file is linked to (Execute Tasks), the functions its name matches (spec 2026-12-18), and the
+ * The functions its name matches (spec 2026-12-18), and the
  * function its name suggests (spec 2026-12-13, rule 6; kept by spec 2026-12-18).
  */
 public final class TestLinks {
-    private static final Pattern EXECUTE = Pattern.compile("(?i)\\bexecute\\b");
     private static final Pattern SPACES = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
 
     private TestLinks() {
     }
 
-    /** A function a file can be linked to: its Execute Task (key and name), its name and the Task's phase (null when none). */
+    /** A function a file can be linked to: its Task (key and name), its name and the Task's phase (null when none). */
     public record Candidate(String taskKey, String task, String function, @Nullable String phase) {
-    }
-
-    /** Whether a Task, by its name, is the Execute Task of a test phase: its sub-tasks run the tests (spec rule 5). */
-    public static boolean isExecute(@Nullable String taskName) {
-        return taskName != null && EXECUTE.matcher(taskName).find();
     }
 
     /**

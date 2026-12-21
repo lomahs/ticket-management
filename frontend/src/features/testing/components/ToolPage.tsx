@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import { useCan } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
@@ -14,11 +14,11 @@ import { Loading, QueryError } from '../../../shared/ui/states';
 import { useEscape } from '../../../shared/ui/useEscape';
 import {
   sourceQuery, tasksQuery, testingConfigQuery, useAutoLink, useBrowse, useClear, useLinkFunction, useRemoveFile,
-  useSetFolder, useSetManageScope, useSetTask, useTestingRun, useTrackFile, useUntrackFile, useUpload,
+  useSetFolder, useSetManageScope, useSetPhase, useSetTask, useTestingRun, useTrackFile, useUntrackFile, useUpload,
 } from '../api';
 import { cancelKeys, functionLabel, statusesOf, type StatusDef } from '../model/tone';
 import { FileIssues, FileProgress } from './FileProgress';
-import { LinkPicker, TaskQuestion } from './LinkPicker';
+import { BulkLinks, LinkPicker, UploadQuestion } from './LinkPicker';
 import { TestingHead, WithAnken } from './TestingTabs';
 
 type FileRow = Schemas['FileRow'];
@@ -32,6 +32,7 @@ const KEEP_PREF = 'testing.keep';
 /** In the folder now, so the workbook can be read and written. */
 const inFolder = (f: FileRow) => f.state === 'new' || f.state === 'changed' || f.state === 'same';
 const eligible = (f: FileRow) => inFolder(f) && !f.error;
+const selectableFile = (f: FileRow) => eligible(f) || (f.id != null && f.state !== 'untracked');
 /** Its results can be uploaded or cleared. */
 const usable = (f: FileRow) => eligible(f) && f.has_tool_data;
 /** An empty Scope mapping can be repaired by Check and Update before uploading. */
@@ -87,6 +88,7 @@ function Tool({ epic }: { epic: string }) {
   if (src.isError) return <QueryError error={src.error} />;
   return <>
     {write && cfg.isError && <QueryError error={cfg.error} />}
+    {write && tasks.isError && <QueryError error={tasks.error} />}
     <ToolView epic={epic} view={src.data} tasks={tasks.data ?? []} phases={src.data.phases}
       statuses={cfg.isSuccess ? statusesOf(cfg.data.result_status) : []} write={write} />
   </>;
@@ -117,9 +119,10 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
   const setManageScope = useSetManageScope(epic);
   const upload = useUpload(epic);
   const link = useLinkFunction(epic);
+  const setPhase = useSetPhase(epic);
   const setTask = useSetTask(epic);
   const autoLink = useAutoLink(epic);
-  /** The files just uploaded that have no Task yet: asked for one (spec 2026-12-18, rule 1). */
+  /** Only the uploads from the most recent operation. */
   const [asking, setAsking] = useState<number[] | null>(null);
   const remove = useRemoveFile(epic);
   const untrack = useUntrackFile(epic);
@@ -168,8 +171,11 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
   const pending = feedback?.files.filter((r) => !known.has(r.file) && (!attention || r.state === 'failed')) ?? [];
   const order = [...new Set([...phases, ...visible.map((f) => f.phase).filter((p): p is string => !!p).sort()])];
   const groups = [...order, null].map((phase) => ({ phase, files: visible.filter((f) => (f.phase ?? null) === phase) })).filter((g) => g.files.length);
-  const selectable = files.filter(eligible).map((f) => f.name);
+  const selectable = views[tab].filter(selectableFile).map((f) => f.name);
   const selected = picked.filter((name) => selectable.includes(name));
+  const uploads = files.filter((f): f is FileRow & { id: number } => f.id != null && selected.includes(f.name));
+  const linkIds = uploads.map((f) => f.id);
+  const common = uploads.every((f) => f.phase === uploads[0]?.phase) ? uploads[0]?.phase : null;
   const hidden = selected.filter((name) => !visible.some((f) => f.name === name)).length;
   const targets = files.filter((f) => eligible(f) && (!selected.length || selected.includes(f.name)));
   const chosen = targets.filter(usable).map((f) => f.name);
@@ -177,7 +183,8 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
   const lastUpload = files.filter((f) => f.uploaded_at).sort((a, b) => (b.uploaded_at ?? '').localeCompare(a.uploaded_at ?? ''))[0];
   const fail = (e: unknown) => toast(errorMessage(e), true);
   const refreshAfterWrite = useCallback(() => qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey }), [epic, qc]);
-  const busy = !!run?.running || start.isPending || setFolder.isPending || upload.isPending || (write && current.isPending)
+  const linking = link.isPending || setPhase.isPending || setTask.isPending || autoLink.isPending;
+  const busy = linking || !!run?.running || start.isPending || setFolder.isPending || upload.isPending || (write && current.isPending)
     || untrack.isPending || track.isPending || setManageScope.isPending;
   const toggleScope = async () => {
     const next = await setManageScope.mutateAsync(!view.manage_scope);
@@ -243,21 +250,33 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
     void upload.mutateAsync(typeof target === 'string' ? [target] : target).then((next) => {
       if (Array.isArray(target)) setPicked([]);
       toast('Results uploaded', 'success');
-      const ids = next.files.filter((f) => names.includes(f.name) && f.id != null && !f.task_key).map((f) => f.id as number);
+      const ids = next.files.filter((f) => names.includes(f.name) && f.id != null).map((f) => f.id as number);
       setAsking(ids.length ? ids : null);
     }, fail);
   };
-  const linking = link.isPending || setTask.isPending || autoLink.isPending;
+  const linkUploads = async (ids: number[], phase: string, task: string) => {
+    await setPhase.mutateAsync({ files: ids, phase });
+    if (task) {
+      try {
+        await setTask.mutateAsync({ files: ids, task });
+      } catch (error) {
+        toast(`Phase saved. Task link failed. ${errorMessage(error)}`, true);
+        return;
+      }
+    }
+    setAsking(null);
+    toast(`Linked ${fileCount(ids.length)} to ${tasks.find((t) => t.key === task)?.name ?? phase}`, 'success');
+  };
   const detect = (ids: number[]) => void autoLink.mutateAsync(ids).then((v) => {
     const all = v.results.length > 0 && v.results.every((r) => r.outcome === 'linked');
     toast(v.results.length ? autoLinkMessage(v.results) : 'No file has a Task without a function', all ? 'success' : false);
   }, fail);
-  const detectable = files.filter((f) => f.id != null && f.task_key && !f.function);
+  const detectable = files.filter((f) => f.id != null && f.phase && f.task_key && !f.function);
   const canClear = statuses.length > 0;
   const startClear = (file?: string) => { setClearing({ file }); setPreview(null); };
   const clearFiles = clearing?.file == null ? chosen : files.filter((f) => f.name === clearing.file && usable(f)).map((f) => f.name);
   const showWorkbookControls = write && tab !== 'missing';
-  const columns = 2 + (write ? 1 : 0) + (showWorkbookControls ? 2 : 0);
+  const columns = 2 + (write ? 2 : 0) + (showWorkbookControls ? 1 : 0);
   const panel = preview && !run?.running && (
     <PreviewPanel visible={tab === 'folder'} epic={epic} preview={preview} close={() => setPreview(null)} blocked={busy}
       applied={() => { setPreview(null); void refreshAfterWrite(); }} />
@@ -283,9 +302,13 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
               </button>
             )}
           </div>
-          {tab === 'folder' && selected.length > 0 && (
+          {write && selected.length > 0 && (
             <div className="tc-tool-line">
               <b>{selected.length} selected{hidden > 0 && ` · ${hidden} hidden`}</b>
+              {linkIds.length > 0 && <BulkLinks key={linkIds.join(',') + '/' + common} count={linkIds.length} common={common}
+                phases={phases} tasks={tasks} busy={busy}
+                onPhase={(phase) => void setPhase.mutateAsync({ files: linkIds, phase }).catch(fail)}
+                onTask={(task) => void setTask.mutateAsync({ files: linkIds, task }).catch(fail)} />}
               <Button appearance="link" size="sm" onClick={() => setPicked([])}>Clear selection</Button>
             </div>
           )}
@@ -306,7 +329,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
                   </Button>
                 </div>
                 <div className="tc-tool-group">
-                  <Button appearance="secondary" size="sm" iconBefore="wand-sparkles" disabled={linking || !detectable.length}
+                  <Button appearance="secondary" size="sm" iconBefore="wand-sparkles" disabled={linking || upload.isPending || !detectable.length}
                     title="Link each file with a Task to the one function of the Task that ends its name" onClick={() => detect([])}>
                     Auto-detect functions
                   </Button>
@@ -337,20 +360,17 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
             onPreview={(p) => { setClearing(null); setPreview(p); }} />
         )}
         {asking && write && (
-          <TaskQuestion count={asking.length} tasks={tasks} busy={setTask.isPending} close={() => setAsking(null)}
-            link={(task) => void setTask.mutateAsync({ files: asking, task }).then(() => {
-              setAsking(null);
-              toast(`Linked ${fileCount(asking.length)} to ${tasks.find((t) => t.key === task)?.name ?? task}`, 'success');
-            }, fail)} />
+          <UploadQuestion key={asking.join(',')} count={asking.length} phases={phases} tasks={tasks} busy={busy}
+            close={() => setAsking(null)} link={(phase, task) => void linkUploads(asking, phase, task).catch(fail)} />
         )}
         {panel}
         <div className="tc-tool-scroll">
           <table className="tc-table">
             <thead>
               <tr>
-                {showWorkbookControls && (
+                {write && (
                   <th className="tc-tool-select">
-                    <input type="checkbox" aria-label="Select every file" disabled={tab !== 'folder' || !selectable.length}
+                    <input type="checkbox" aria-label="Select every file" disabled={!selectable.length}
                       checked={selectable.length > 0 && selected.length === selectable.length}
                       onChange={(e) => setPicked(e.target.checked ? selectable : [])} />
                   </th>
@@ -369,19 +389,19 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
                   </td>
                 </tr>
               ))}
-              {groups.map((g) => (
-                <Fragment key={g.phase ?? ''}>
-                  <tr className="tc-phase">
+              {groups.flatMap((g) => [
+                  <tr className="tc-phase" key={'phase:' + (g.phase ?? '')}>
                     <td colSpan={columns}>
                       <b>{g.phase ?? 'No phase'}</b> · {fileCount(g.files.length)}
-                      {g.phase == null && ' · not linked to an Execute Task of a phase'}
+                      {g.phase == null && ' · link a Phase to include results in Summary'}
                     </td>
-                  </tr>
-                  {g.files.map((f) => (
-                    <Workbook epic={epic} key={f.name} file={f} tasks={tasks} write={write} showWorkbookControls={showWorkbookControls}
-                      busy={busy} linking={linking}
+                  </tr>,
+                  ...g.files.map((f) => (
+                    <Workbook epic={epic} key={'file:' + f.name} file={f} tasks={tasks} phases={phases} write={write} showWorkbookControls={showWorkbookControls}
+                      busy={busy} linking={linking || upload.isPending}
                       run={feedback} result={results.get(f.name)} canUpdate={updates.includes(f.name)}
                       selected={selected.includes(f.name)} select={(on) => setPicked((p) => on ? [...p, f.name] : p.filter((n) => n !== f.name))}
+                      onPhase={(phase) => { if (f.id != null) void setPhase.mutateAsync({ files: [f.id], phase }).catch(fail); }}
                       onTask={(task) => { if (f.id != null) void setTask.mutateAsync({ files: [f.id], task }).catch(fail); }}
                       onFunction={(fn) => { if (f.id != null) void link.mutateAsync({ id: f.id, fn }).catch(fail); }}
                       onSuggestion={(s) => { if (f.id != null) void link.mutateAsync({ id: f.id, fn: s.function }).catch(fail); }}
@@ -389,9 +409,8 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
                       process={(operation) => tool(operation, [f.name])} upload={() => send(f.name)}
                       clear={canClear ? () => startClear(f.name) : undefined} remove={() => setRemoving(f)}
                       track={() => void track.mutateAsync(f.name).then(() => toast(`Tracking ${f.name} again`, 'success'), fail)} />
-                  ))}
-                </Fragment>
-              ))}
+                  )),
+              ])}
             </tbody>
           </table>
           {!visible.length && !(tab === 'folder' && pending.length) && (
@@ -484,7 +503,8 @@ function fileStatus(f: FileRow, run: Run | null, result: Result | undefined, can
   return chip('Up to date', 'ok', 'circle-check', '');
 }
 
-function Workbook({ epic, file: f, tasks, write, showWorkbookControls, busy, linking, run, result, canUpdate, selected, select, onTask, onFunction, onSuggestion, detect, process, upload, clear, track, remove }: {
+function Workbook({ epic, file: f, phases, onPhase, tasks, write, showWorkbookControls, busy, linking, run, result, canUpdate, selected, select, onTask, onFunction, onSuggestion, detect, process, upload, clear, track, remove }: {
+  phases: string[]; onPhase: (phase: string | null) => void;
   epic: string; file: FileRow; tasks: Schemas['ExecuteTask'][]; write: boolean; showWorkbookControls: boolean; busy: boolean; linking: boolean;
   run: Run | null; result?: Result; canUpdate: boolean; selected: boolean; select: (on: boolean) => void;
   onTask: (task: string | null) => void; onFunction: (fn: string | null) => void; detect: () => void;
@@ -497,7 +517,7 @@ function Workbook({ epic, file: f, tasks, write, showWorkbookControls, busy, lin
   const status = fileStatus(f, run, result, canUpdate);
   const readable = f.state !== 'missing' && f.state !== 'untracked' && f.state !== 'error' && !f.error;
   const linked = f.task && f.function ? functionLabel(f.task, f.function) : f.task ? `${f.task} · Function not linked` : null;
-  const canDetect = !!f.task_key && !f.function;
+  const canDetect = !!f.phase && !!f.task_key && !f.function;
   const tool = () => process(f.has_tool_data ? 'check' : 'create');
   const retry = run?.kind === 'create' && result?.state === 'failed';
   const action = (label: string, click: () => void) =>
@@ -511,13 +531,17 @@ function Workbook({ epic, file: f, tasks, write, showWorkbookControls, busy, lin
     if (checkable(f) && (result?.state === 'failed' || f.state === 'error')) return action('Check', tool);
     if (usable(f) && f.state !== 'same') return action('Upload', upload);
     if (linkNext && canDetect) return <Button appearance="secondary" size="sm" iconBefore="wand-sparkles" disabled={linking} onClick={detect}>Auto-detect</Button>;
-    if (linkNext) return editing ? null : <Button autoFocus={picker === 'closed'} appearance="secondary" size="sm" iconBefore="link" disabled={linking} onClick={edit}>Link Task</Button>;
+    if (linkNext) {
+      const label = f.phase ? 'Link Task' : 'Link Phase';
+      return editing ? null : <Button autoFocus={picker === 'closed'} appearance="secondary" size="sm" iconBefore="link"
+        disabled={linking} aria-label={`${label} for ${f.name}`} onClick={edit}>{label}</Button>;
+    }
     return checkable(f) ? action('Check', tool) : null;
   };
   return (
     <tr>
-      {showWorkbookControls && <td>
-        <input type="checkbox" aria-label={`Select ${f.name}`} disabled={!eligible(f)} checked={selected}
+      {write && <td>
+        <input type="checkbox" aria-label={`Select ${f.name}`} disabled={!selectableFile(f)} checked={selected}
           onChange={(e) => select(e.target.checked)} />
       </td>}
       <td className="tc-file">
@@ -526,9 +550,9 @@ function Workbook({ epic, file: f, tasks, write, showWorkbookControls, busy, lin
             search={{ anken: epic, file: f.id, phase: f.phase ?? undefined }}>{f.name}</Link>}
         </div>
         {f.id != null && f.state !== 'untracked' && (
-          editing && write ? <LinkPicker file={f} tasks={tasks} busy={linking} onTask={onTask} onFunction={onFunction} close={() => setPicker('closed')} />
+          editing && write ? <LinkPicker file={f} phases={phases} onPhase={onPhase} tasks={tasks} busy={linking} onTask={onTask} onFunction={onFunction} close={() => setPicker('closed')} />
             : <div className="tc-tool-line">
-              {f.function ? linked : <span className={f.state === 'missing' ? 'tc-unlinked tc-unlinked-missing' : 'tc-unlinked'}><Icon name="link" size={14} /> {linked ?? 'Not linked'}</span>}
+              {f.function ? linked : <span className={f.state === 'missing' ? 'tc-unlinked tc-unlinked-missing' : 'tc-unlinked'}><Icon name="link" size={14} /> {linked ?? (f.phase ? 'Task not linked' : 'Not linked')}</span>}
               {write && (!linkNext || canDetect) && <IconButton autoFocus={picker === 'closed'} size="sm" icon="pencil" label={`Edit the link of ${f.name}`} disabled={linking} onClick={edit} />}
               {write && canDetect && !linkNext && <Button appearance="subtle" size="sm" iconBefore="wand-sparkles" disabled={linking} onClick={detect}>Auto-detect</Button>}
             </div>

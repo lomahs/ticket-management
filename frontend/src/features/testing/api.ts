@@ -23,7 +23,7 @@ export const functionsQuery = (epic: string) => ({
   queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/functions', path(epic))),
 });
 
-/** The Execute Tasks of the anken in Jira and the functions of their sub-tasks: what a file can be linked to. */
+/** Tracked Tasks with the functions of their Create sub-tasks. */
 export const tasksQuery = (epic: string) => ({
   queryKey: key(epic, 'tasks'),
   queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/tasks', path(epic))),
@@ -126,7 +126,10 @@ export const useTrackFile = (epic: string) =>
 export const useRemoveFile = (epic: string) =>
   useTestingWrite(epic, (id: number) => unwrap(http.DELETE('/api/v1/testing/{epic}/files/{id}', { params: { path: { epic, id } } })));
 
-/** Links files to an Execute Task, or unlinks them with null; a file that changes Task loses its function. */
+export const useSetPhase = (epic: string) =>
+  useTestingWrite(epic, (body: Schemas['PhaseIn']) => unwrap(http.PUT('/api/v1/testing/{epic}/files/phase', { ...path(epic), body })));
+
+/** Changing the Task clears the function. Unlinking the Task keeps the Phase. */
 export const useSetTask = (epic: string) =>
   useTestingWrite(epic, ({ files, task }: { files: number[]; task: string | null }) =>
     unwrap(http.PUT('/api/v1/testing/{epic}/files/task', { ...path(epic), body: { files, task } })));

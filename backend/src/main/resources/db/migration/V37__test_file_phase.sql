@@ -1,0 +1,1 @@
+ALTER TABLE test_file ADD COLUMN phase TEXT;

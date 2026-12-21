@@ -10,15 +10,6 @@ import tracker.domain.testing.TestLinks.Candidate;
 
 class TestLinksTest {
     @Test
-    void anExecuteTaskHasTheWordExecute() {
-        assertThat(TestLinks.isExecute("ITA Execute")).isTrue();
-        assertThat(TestLinks.isExecute("[BookUI][LocalTask] itb execute")).isTrue();
-        assertThat(TestLinks.isExecute("ITA Create test case")).isFalse();
-        assertThat(TestLinks.isExecute("Executed cases")).isFalse();
-        assertThat(TestLinks.isExecute(null)).isFalse();
-    }
-
-    @Test
     void theFunctionThatEndsTheFileNameIsDetectedCaseAndSpacingAside() {
         List<String> fns = List.of("Book-Search", "Book-Detail");
         assertThat(TestLinks.detect("ITA-Execute_Book-Detail.xlsx", fns)).containsExactly("Book-Detail");

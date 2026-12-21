@@ -44,6 +44,14 @@ class TestingPersistenceTest {
     }
 
     @Test
+    void phaseSurvivesReuploadAndRepositoryRecreation() {
+        long id = repo.upload(EPIC, "Login.xlsx", 1, List.of(tc(3, "OK")), "Minh", AT);
+        repo.setPhase(id, "ITA");
+        assertThat(repo.upload(EPIC, "Login.xlsx", 1, List.of(tc(3, "NG")), "Lan", AT)).isEqualTo(id);
+        assertThat(new JdbcTestingRepository(jdbc, template).files(EPIC)).extracting(TestFile::phase).containsExactly("ITA");
+    }
+
+    @Test
     void oneFileKeepsUploadOrderAndBelongsToItsAnken() {
         var cases = List.of(tc(9, "NG"), tc(3, "OK"));
         long id = repo.upload(EPIC, "A.xlsx", 1, cases, "Minh", AT);
@@ -62,7 +70,7 @@ class TestingPersistenceTest {
 
         assertThat(again).isEqualTo(id);
         assertThat(repo.files(EPIC)).containsExactly(
-                new TestFile(id, EPIC, "TC_A.xlsx", "PAY-9101", "ITA Execute", "Login", 2, "2026-10-08T09:00:00Z", "Lan"));
+                new TestFile(id, EPIC, "TC_A.xlsx", null, "PAY-9101", "ITA Execute", "Login", 2, "2026-10-08T09:00:00Z", "Lan"));
         assertThat(repo.cases(EPIC)).containsExactly(Map.entry(id, List.of(tc(3, "OK"), tc(4, "OK"))));
     }
 

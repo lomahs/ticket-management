@@ -1956,6 +1956,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/testing/{epic}/files/phase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setPhase"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/testing/{epic}/files/task": {
         parameters: {
             query?: never;
@@ -3253,7 +3269,7 @@ export interface components {
             functions: components["schemas"]["ExecuteFunction"][];
             key: string;
             name: string;
-            phase: string | null;
+            phase: string;
             summary: string;
         };
         ExpectedUpdateIn: {
@@ -3966,6 +3982,10 @@ export interface components {
             phase: string;
             /** Format: double */
             total_effort_h: number;
+        };
+        PhaseIn: {
+            files: number[];
+            phase: string | null;
         };
         PhaseMembersIn: {
             member_ids: string[];
@@ -8319,6 +8339,32 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TestDailyView"];
+                };
+            };
+        };
+    };
+    setPhase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhaseIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceView"];
                 };
             };
         };

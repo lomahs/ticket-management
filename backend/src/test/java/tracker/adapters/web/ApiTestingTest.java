@@ -187,6 +187,23 @@ class ApiTestingTest extends ApiTestSupport {
     }
 
     @Test
+    void phaseWritesRequireAccessAndAnExplicitPhaseOrNull(@Autowired TestingRepository repo) throws Exception {
+        long id = repo.upload("PAY-1100", "A.xlsx", 1, List.of(), "Lan", "then");
+        String path = BASE + "/PAY-1100/files/phase";
+        String phase = call(get(BASE + "/PAY-1100/source").with(as(AN))).json().at("/phases/0").asText();
+        var body = Map.of("files", List.of(id), "phase", phase);
+        problem(call(json(put(path), body).with(as(AN))), 403, "forbidden");
+        problem(call(json(put(BASE + "/PAY-1300/files/phase"), body).with(as(PIM))), 404, "not_found");
+        problem(call(json(put(path), Map.of("files", List.of(id))).with(as(PIM))), 400, "invalid");
+        problem(call(json(put(path), Map.of("files", List.of(), "phase", phase)).with(as(PIM))), 400, "invalid");
+        assertThat(call(json(put(path), body).with(as(PIM))).json().at("/files/0/phase").asText()).isEqualTo(phase);
+        var clear = new java.util.HashMap<String, Object>(body);
+        clear.put("phase", null);
+        assertThat(call(json(put(path), clear).with(as(PIM))).status()).isEqualTo(200);
+        assertThat(repo.files("PAY-1100").getFirst().phase()).isNull();
+    }
+
+    @Test
     void demoFolderLoadsAndUploads() throws Exception {
         assertThat(call(get(BASE + "/PAY-1100/source").with(as(PIM))).json().get("path").asText()).contains("PAY-1100");
         Res loaded = call(post(BASE + "/PAY-1100/load").with(as(PIM)));
@@ -204,10 +221,9 @@ class ApiTestingTest extends ApiTestSupport {
 
         Res up = call(json(post(BASE + "/PAY-1100/upload"), Map.of("files", List.of())).with(as(PIM)));
         assertThat(up.status()).as(up.text()).isEqualTo(200);
-        assertThat(call(get(BASE + "/PAY-1100/summary").with(as(AN))).json().get("rows")).isNotEmpty();
+        assertThat(call(get(BASE + "/PAY-1100/summary").with(as(AN))).json().get("rows")).isEmpty();
         assertThat(call(get(BASE + "/PAY-1100/daily").with(as(AN))).json().get("rows")).isNotEmpty();
         assertThat(call(get(BASE + "/PAY-1100/cases?status=OK").with(as(AN))).json()).isNotEmpty();
-        // only the functions of an Execute Task can be linked, and the tests' demo has no test phase (tracker.demo.test-phase)
         assertThat(call(get(BASE + "/PAY-1100/functions").with(as(AN))).json()).isEmpty();
         assertThat(call(get(BASE + "/PAY-1100/burndown").with(as(AN))).json().get("chart").get("total").asInt()).isZero();
     }

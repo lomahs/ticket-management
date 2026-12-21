@@ -4718,6 +4718,42 @@
         "tags" : [ "testing-api" ]
       }
     },
+    "/api/v1/testing/{epic}/files/phase" : {
+      "put" : {
+        "operationId" : "setPhase",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PhaseIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
     "/api/v1/testing/{epic}/files/task" : {
       "put" : {
         "operationId" : "setTask",
@@ -8322,7 +8358,7 @@
             "type" : "string"
           },
           "phase" : {
-            "type" : [ "string", "null" ]
+            "type" : "string"
           },
           "summary" : {
             "type" : "string"
@@ -10485,6 +10521,23 @@
           }
         },
         "required" : [ "phase", "total_effort_h" ]
+      },
+      "PhaseIn" : {
+        "type" : "object",
+        "properties" : {
+          "files" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int64"
+            },
+            "minItems" : 1
+          },
+          "phase" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "required" : [ "files", "phase" ]
       },
       "PhaseMembersIn" : {
         "type" : "object",

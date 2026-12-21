@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { Schemas } from '../../../shared/api/types';
-import { Icon, IconButton } from '../../../shared/ds';
+import { Button, Icon, IconButton } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { summaryQuery } from '../api';
@@ -75,22 +75,26 @@ function Summary({ epic, file, phase, views, setView, clearFile, setPhase }: {
   }, [navigate, q.data, views.in.picked, views.out.picked]);
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
-  if (!q.data.rows.length) {
-    return <div className="card" style={{ padding: 20, color: 'var(--text-muted)' }}>No results uploaded yet. Load the folder in Tool, then Upload results.</div>;
-  }
   const v = ofPhase(q.data, phase);
   const picker = (
     <>
       <PhasePicker phases={q.data.phases} value={phase} onChange={setPhase} />
       <IconButton icon="info" size="sm" label="Which phase a file is in" aria-expanded={why} onClick={() => setWhy((o) => !o)} />
-      {why && <span className="eyebrow">A file belongs to the phase of the Execute Task its function is under.</span>}
+      {why && <span className="eyebrow">A file belongs to the phase selected in Tool or the current phase of its linked Task.</span>}
     </>
   );
+  if (file != null && !v.files.some((f) => f.id === file)) {
+    return (
+      <section className="card" aria-label="Summary" style={{ padding: 20 }}>
+        This file is unavailable for the selected phases. <Button appearance="subtle" size="sm" onClick={clearFile}>Show every file</Button>
+      </section>
+    );
+  }
   if (!v.rows.length) {
     return (
       <section className="card" aria-label="Summary" style={{ minWidth: 0 }}>
         <div className="tc-bar"><span className="title">Summary</span>{picker}</div>
-        <div style={{ padding: 20, color: 'var(--text-muted)' }}>No results uploaded in phase {phase} yet.</div>
+        <div style={{ padding: 20, color: 'var(--text-muted)' }}>{phase ? `No results for phase ${phase}.` : 'No results for files with a Phase. Upload results and link a Phase in Tool.'}</div>
       </section>
     );
   }
@@ -125,7 +129,7 @@ function SummaryCard({ v, file, phase, epic, controls }: {
   const t = statusTotals(v, file);
   const shown = v.statuses.filter((s) => !s.excluded);
   const inScope = v.scopes.filter((g) => !g.excluded).map((g) => g.key);
-  const to = (status: string[]) => ({ anken: epic, phase, file, status, scope: v.manage_scope ? inScope : undefined });
+  const to = (status: string[]) => ({ anken: epic, phased: true, phase, file, status, scope: v.manage_scope ? inScope : undefined });
   const executed = executedOf(t, v.statuses);
   return (
     <section className="card" aria-label="Summary" style={{ minWidth: 0 }}>
@@ -230,7 +234,7 @@ function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }
     const name = nameOf(r.file_id);
     const where = mode === 'split' ? { device: r.device } : mode === 'family' ? { family: r.family } : {};
     const on = mode === 'combined' ? '' : ` on ${r.device}`;
-    const search = (status: string[]) => ({ anken: epic, phase, status, file: r.file_id, scope: scopeOf, ...where });
+    const search = (status: string[]) => ({ anken: epic, phased: true, phase, status, file: r.file_id, scope: scopeOf, ...where });
     return (
       <tr key={`${r.file_id}|${r.device}`}>
         <td><Link to="/testing/file" search={{ anken: epic, phase, file: r.file_id }} state={{ testingOrigin: 'summary' }}
