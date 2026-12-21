@@ -68,7 +68,7 @@ function useTestingWrite<A>(epic: string, fn: (args: A) => Promise<Schemas['Sour
     // A Tool view already being fetched is older than this write's answer: it must not land after it.
     onMutate: () => qc.cancelQueries({ queryKey: key(epic, 'source') }),
     // The cancelled fetch is not retried by itself: a refused write fetches the Tool view again.
-    onError: () => qc.invalidateQueries({ queryKey: key(epic, 'source') }),
+    onError: () => { void qc.invalidateQueries({ queryKey: key(epic, 'source') }); },
     onSuccess: (view) => {
       qc.setQueryData(key(epic, 'source'), view);
       return qc.invalidateQueries({ queryKey: key(epic), predicate: (q) => q.queryKey[2] !== 'source' });
@@ -150,7 +150,7 @@ export function useAutoLink(epic: string) {
     mutationFn: (files: number[]) => unwrap(http.POST('/api/v1/testing/{epic}/auto-link', { ...path(epic), body: { files } })),
     onMutate: () => qc.cancelQueries({ queryKey: key(epic, 'source') }),
     // The cancelled fetch is not retried by itself: a refused write fetches the Tool view again.
-    onError: () => qc.invalidateQueries({ queryKey: key(epic, 'source') }),
+    onError: () => { void qc.invalidateQueries({ queryKey: key(epic, 'source') }); },
     onSuccess: (view) => {
       qc.setQueryData(key(epic, 'source'), view.source);
       return qc.invalidateQueries({ queryKey: key(epic), predicate: (q) => q.queryKey[2] !== 'source' });
