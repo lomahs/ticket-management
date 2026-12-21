@@ -48,8 +48,10 @@ function caseOptions(rows: Schemas['CaseRow'][]) {
 
 function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] }) {
   const search = route.useSearch();
-  const v = ofPhase(whole, search.phase);
-  const ids = useMemo(() => filesOfPhase(whole.files, search.phase), [whole.files, search.phase]);
+  const eligible = useMemo(() => search.phased ? whole.files.filter((f) => f.phase != null) : whole.files, [whole.files, search.phased]);
+  const v = ofPhase({ ...whole, files: eligible }, search.phase);
+  const ids = useMemo(() => search.phased && !search.phase ? new Set(eligible.map((f) => f.id)) : filesOfPhase(eligible, search.phase),
+    [eligible, search.phase, search.phased]);
   const navigate = route.useNavigate();
   const review = v.statuses.filter((s) => s.review).map((s) => s.key);
   const counting = useMemo(() => v.scopes.filter((g) => !g.excluded).map((g) => g.key), [v.scopes]);
@@ -116,6 +118,8 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <Seg<Reach> outline label="Cases in scope" items={REACH} value={reach} onPick={(value) => set({ reach: value === 'all' ? undefined : value })} />
+          {search.phased && <Button size="sm" iconAfter="x" aria-label="Clear phased files filter"
+            onClick={() => set({ phased: undefined })}>Files with a Phase</Button>}
           <PhasePicker phases={whole.phases} value={search.phase} onChange={(p) => set({ phase: p, file: undefined, sheet: undefined })} />
           <select className="tc-select" aria-label="File" value={search.file ?? ''} style={{ width: 200 }}
             onChange={(e) => set({ sheet: undefined, file: e.target.value ? Number(e.target.value) : undefined })}>

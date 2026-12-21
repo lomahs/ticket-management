@@ -227,7 +227,7 @@ const testingDaily = createRoute({ getParentRoute: () => app, path: 'testing/dai
 const testingFile = createRoute({ getParentRoute: () => app, path: 'testing/file', ...needsAnken('testing'), validateSearch: testFileSearch,
   search: { middlewares: [dropCarriedOnAnkenChange('file', 'phase', 'scope', 'status', 'sheet', 'missing', 'by')] }, component: lazyRouteComponent(testingPages, 'TestFilePage') });
 const testingDetail = createRoute({ getParentRoute: () => app, path: 'testing/detail', ...needsAnken('testing'), validateSearch: testDetailSearch,
-  search: { middlewares: [dropCarriedOnAnkenChange('file', 'phase', 'sheet')] }, component: lazyRouteComponent(testingPages, 'TestDetailPage') });
+  search: { middlewares: [dropCarriedOnAnkenChange('file', 'phase', 'phased', 'sheet')] }, component: lazyRouteComponent(testingPages, 'TestDetailPage') });
 const testingTool = createRoute({
   getParentRoute: () => app, path: 'testing/tool', ...needsAnken('testing'), validateSearch: testToolSearch,
   search: { middlewares: [dropOnAnkenChange('view', 'attention')] },

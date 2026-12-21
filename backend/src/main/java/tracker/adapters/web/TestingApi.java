@@ -87,7 +87,11 @@ public class TestingApi {
     public record LinkIn(@Nullable String function) {
     }
 
-    /** @param task the Jira Task key; null to unlink the files */
+    public record PhaseIn(@NotEmpty List<@NotNull Long> files,
+                          @com.fasterxml.jackson.annotation.JsonProperty(required = true) @Nullable String phase) {
+    }
+
+    /** @param task the Jira Task key; null keeps the phase and clears the Task and function */
     public record TaskIn(@NotEmpty List<@NotNull Long> files, @Nullable String task) {
     }
 
@@ -212,7 +216,12 @@ public class TestingApi {
         return testing.remove(scope(viewer, epic), epic, id);
     }
 
-    /** Links the files uploaded together to one Execute Task (spec 2026-12-18, rule 1). */
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PutMapping("/{epic}/files/phase")
+    public SourceView setPhase(@PathVariable String epic, @Valid @RequestBody PhaseIn body, Viewer viewer) {
+        return testing.setPhase(scope(viewer, epic), epic, body.files(), body.phase());
+    }
+
     @Requires(feature = Feature.TESTING, level = Level.WRITE)
     @PutMapping("/{epic}/files/task")
     public SourceView setTask(@PathVariable String epic, @Valid @RequestBody TaskIn body, Viewer viewer) {
@@ -232,7 +241,7 @@ public class TestingApi {
         return testing.autoLink(scope(viewer, epic), epic, body.files() == null ? List.of() : body.files());
     }
 
-    /** The Execute Tasks of the anken in Jira with the functions of their sub-tasks (spec 2026-12-18, rules 2, 3). */
+    /** The tracked Jira Tasks and their Create functions. */
     @Requires(feature = Feature.TESTING, level = Level.READ)
     @GetMapping("/{epic}/tasks")
     public List<ExecuteTask> tasks(@PathVariable String epic, Viewer viewer) {

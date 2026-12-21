@@ -79,7 +79,9 @@ class DemoTestingTest {
         var uploaded = testing.upload(SCOPE, EPIC, List.of(), PIM);
         var task = testing.tasks(SCOPE, EPIC).stream().filter(t -> t.name().equals("ITA Execute")).findFirst().orElseThrow();
         assertThat(task.functions()).hasSize(3);
-        testing.setTask(SCOPE, EPIC, uploaded.files().stream().filter(f -> f.id() != null).map(TestingService.FileRow::id).toList(), task.key());
+        var ids = uploaded.files().stream().filter(f -> f.id() != null).map(TestingService.FileRow::id).toList();
+        testing.setPhase(SCOPE, EPIC, ids, "ITA");
+        testing.setTask(SCOPE, EPIC, ids, task.key());
         assertThat(testing.autoLink(SCOPE, EPIC, List.of()).results()).hasSize(3).allMatch(r -> r.outcome().equals("linked"));
         assertThat(testing.burndown(SCOPE, EPIC, null, "ITA").chart().total()).isPositive();
         assertThat(testing.functions(SCOPE, EPIC)).extracting(TestingService.FunctionOption::createPlanEstimateH)

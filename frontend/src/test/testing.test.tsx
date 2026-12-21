@@ -79,6 +79,7 @@ beforeEach(() => {
     http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json(summary)),
     http.get(`${API}/PAY-1100/functions`, () => HttpResponse.json(functions)),
     http.get(`${API}/PAY-1100/tasks`, () => HttpResponse.json(tasks)),
+    http.put(`${API}/PAY-1100/files/phase`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
     http.put(`${API}/PAY-1100/files/task`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
     http.post(`${API}/PAY-1100/auto-link`, async ({ request }) => { await log(request); return HttpResponse.json({ results: [], source }); }),
     http.get(`${API}/PAY-1100/burndown`, () => HttpResponse.json(burndownView)),
@@ -94,8 +95,8 @@ const asReader = () => server.use(http.get('*/api/v1/me', () => HttpResponse.jso
 const row = async (name: string) => screen.findByRole('row', { name: new RegExp(name.replace('.', '\\.')) });
 
 describe('Testing › Tool', () => {
-  it('distinguishes Execute Tasks with the same display name in the picker', async () => {
-    server.use(http.get('*/api/v1/testing/PAY-1100/tasks', () => HttpResponse.json(tasks.map((t) => ({ ...t, name: 'ITA Execute' })))));
+  it('distinguishes Tasks with the same display name in the picker', async () => {
+    server.use(http.get('*/api/v1/testing/PAY-1100/tasks', () => HttpResponse.json(tasks.map((t) => ({ ...t, phase: 'ITA', name: 'ITA Execute' })))));
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
     fireEvent.click(button('Edit the link of TC_Sample_04.xlsx'));
@@ -214,10 +215,10 @@ describe('Testing › Tool', () => {
       expect(files.queryByRole('button', { name })).toBeNull();
     }
     expect(files.getByText('Uploaded results kept on the server.')).toBeTruthy();
-    expect(files.queryByRole('checkbox')).toBeNull();
+    expect(old.getByRole('checkbox', { name: 'Select Old.xlsx' })).toBeTruthy();
     expect(files.queryByRole('columnheader', { name: 'Next' })).toBeNull();
-    expect(files.getAllByRole('columnheader')).toHaveLength(3);
-    expect(old.getAllByRole('cell')).toHaveLength(3);
+    expect(files.getAllByRole('columnheader')).toHaveLength(4);
+    expect(old.getAllByRole('cell')).toHaveLength(4);
     expect(old.getByRole('button', { name: 'Actions for Old.xlsx' })).toBeTruthy();
     expect(old.getByRole('button', { name: 'Edit the link of Old.xlsx' })).toBeTruthy();
     expect(old.queryByText(/^Uploaded by/)).toBeNull();
@@ -698,6 +699,11 @@ describe('Testing › Tool', () => {
         files = [uploaded, source.files[0]];
         return view();
       }),
+      http.put(`${API}/PAY-1100/files/phase`, async ({ request }) => {
+        await log(request);
+        files = [{ ...uploaded, phase: 'ITA' }, source.files[0]];
+        return view();
+      }),
       http.put(`${API}/PAY-1100/files/task`, async ({ request }) => {
         await log(request);
         files = [tasked, source.files[0]];
@@ -715,10 +721,12 @@ describe('Testing › Tool', () => {
     fireEvent.click(target.getByRole('button', { name: 'Create' }));
     await target.findByText('Ready to upload');
     fireEvent.click(target.getByRole('button', { name: 'Upload' }));
-    // the files just uploaded are linked to one Execute Task
     const ask = await screen.findByRole('region', { name: 'Link the files just uploaded' });
-    const task = within(ask).getByRole('combobox', { name: 'Execute Task of the files just uploaded' }) as HTMLSelectElement;
-    expect([...task.options].map((o) => o.text)).toEqual(['Pick a Task', 'ITA Execute', 'ITB Execute']);
+    const task = within(ask).getByRole('combobox', { name: 'Task of the files just uploaded' }) as HTMLSelectElement;
+    expect(task.disabled).toBe(true);
+    expect(button('Link').disabled).toBe(true);
+    fireEvent.change(within(ask).getByLabelText('Phase of the files just uploaded'), { target: { value: 'ITA' } });
+    expect([...task.options].map((o) => o.text)).toEqual(['Task (optional)', 'ITA Execute']);
     fireEvent.change(task, { target: { value: 'BARO-14' } });
     fireEvent.click(within(ask).getByRole('button', { name: 'Link' }));
     await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'PUT /PAY-1100/files/task', body: { files: [12], task: 'BARO-14' } }));
@@ -733,7 +741,45 @@ describe('Testing › Tool', () => {
     expect(document.activeElement).toBe(button('Edit the link of ' + uploaded.name));
   });
 
-  it('closes the Task question without a link', async () => {
+  it('offers a Phase alone for reuploads, without changing the Task separately', async () => {
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    fireEvent.click(within(await row('TC_Sample_02.xlsx')).getByRole('button', { name: 'Upload' }));
+    const ask = within(await screen.findByRole('region', { name: 'Link the files just uploaded' }));
+    fireEvent.change(ask.getByLabelText('Phase of the files just uploaded'), { target: { value: 'ITB' } });
+    fireEvent.click(ask.getByRole('button', { name: 'Link' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Link the files just uploaded' })).toBeNull());
+    expect(sent.filter((r) => r.call.startsWith('PUT'))).toEqual([{ call: 'PUT /PAY-1100/files/phase', body: { files: [7], phase: 'ITB' } }]);
+  });
+
+  it('links only checked uploads, keeping the selection for a Task of their common Phase', async () => {
+    const mixed = source.files.map((f) => f.id === 8 ? { ...f, phase: null, task_key: null, task: null } : f);
+    server.use(
+      http.get(`${API}/PAY-1100/source`, () => HttpResponse.json({ ...source, files: mixed })),
+      http.get(`${API}/PAY-1100/tasks`, () => HttpResponse.json([...tasks, { ...tasks[0], key: 'T3', name: 'ITA Prepare', functions: [] }])),
+    );
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    expect(screen.queryByLabelText('Phase for selected files')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Select TC_Sample_01.xlsx'));
+    expect(screen.queryByLabelText('Phase for selected files')).toBeNull();
+    for (const name of ['TC_Sample_02.xlsx', 'TC_Sample_04.xlsx']) fireEvent.click(screen.getByLabelText('Select ' + name));
+    expect(button('Link Task').disabled).toBe(true);
+    expect((screen.getByLabelText('Task for selected files') as HTMLSelectElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Phase for selected files'), { target: { value: 'ITA' } });
+    fireEvent.click(button('Link Phase'));
+    await waitFor(() => expect((screen.getByLabelText('Task for selected files') as HTMLSelectElement).disabled).toBe(false));
+    const task = screen.getByLabelText('Task for selected files') as HTMLSelectElement;
+    expect([...task.options].map((o) => o.text)).toEqual(['Pick a Task', 'ITA Execute', 'ITA Prepare']);
+    fireEvent.change(task, { target: { value: 'T3' } });
+    fireEvent.click(button('Link Task'));
+    await waitFor(() => expect(sent).toEqual([
+      { call: 'PUT /PAY-1100/files/phase', body: { files: [7, 8], phase: 'ITA' } },
+      { call: 'PUT /PAY-1100/files/task', body: { files: [7, 8], task: 'T3' } },
+    ]));
+  });
+
+  it('closes the upload question without a link', async () => {
     server.use(http.post(`${API}/PAY-1100/upload`, () => HttpResponse.json({ ...source,
       files: source.files.map((f) => f.name === 'TC_Sample_01.xlsx' ? { ...f, id: 20, state: 'same' } : f) })));
     renderApp('/testing/tool?anken=PAY-1100');
@@ -742,7 +788,7 @@ describe('Testing › Tool', () => {
     const ask = await screen.findByRole('region', { name: 'Link the files just uploaded' });
     fireEvent.click(within(ask).getByRole('button', { name: 'Not now' }));
     expect(screen.queryByRole('region', { name: 'Link the files just uploaded' })).toBeNull();
-    expect(sent.some((r) => r.call === 'PUT /PAY-1100/files/task')).toBe(false);
+    expect(sent.some((r) => r.call.startsWith('PUT /PAY-1100/files/'))).toBe(false);
   });
 
   it('keeps hidden selections for Upload while Check includes all checkable files', async () => {
@@ -1162,6 +1208,10 @@ describe('Testing › Tool', () => {
   });
 
   it('links a file to a function of its Task, and to another Task, from its pickers', async () => {
+    server.use(http.put(`${API}/PAY-1100/files/phase`, async ({ request }) => {
+      await log(request);
+      return HttpResponse.json({ ...source, files: source.files.map((f) => f.id === 8 ? { ...f, phase: 'ITB', task: null, task_key: null } : f) });
+    }));
     renderApp('/testing/tool?anken=PAY-1100');
     const file = within(await row('TC_Sample_04.xlsx'));
     expect(file.getByText('ITA Execute · Function not linked')).toBeTruthy();
@@ -1172,7 +1222,10 @@ describe('Testing › Tool', () => {
     await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'PUT /PAY-1100/files/8/function', body: { function: 'Checkout' } }));
     fireEvent.click(within(await row('TC_Sample_04.xlsx')).getByRole('button', { name: 'Edit the link of TC_Sample_04.xlsx' }));
     const task = within(await row('TC_Sample_04.xlsx')).getByRole('combobox', { name: 'Task of TC_Sample_04.xlsx' }) as HTMLSelectElement;
-    expect([...task.options].map((o) => o.text)).toEqual(['Not linked', 'ITA Execute', 'ITB Execute']);
+    expect([...task.options].map((o) => o.text)).toEqual(['Not linked', 'ITA Execute']);
+    fireEvent.change(screen.getByLabelText('Phase of TC_Sample_04.xlsx'), { target: { value: 'ITB' } });
+    await waitFor(() => expect([...task.options].map((o) => o.text)).toEqual(['Not linked', 'ITB Execute']));
+    expect(sent.at(-1)).toEqual({ call: 'PUT /PAY-1100/files/phase', body: { files: [8], phase: 'ITB' } });
     fireEvent.change(task, { target: { value: 'BARO-19' } });
     await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'PUT /PAY-1100/files/task', body: { files: [8], task: 'BARO-19' } }));
     // a file that is not on the server yet cannot be linked
@@ -1605,6 +1658,39 @@ describe('Testing › File', () => {
 describe('Testing › Summary and Detail', () => {
   beforeEach(() => server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json(summary))));
 
+  it('limits Summary counts to phased files in Detail and keeps direct Detail unrestricted', async () => {
+    const missing = { id: 9, name: 'Unassigned.xlsx', phase: null, task: null, function: null };
+    server.use(
+      http.get(`${API}/PAY-1100/summary`, ({ request }) => HttpResponse.json(new URL(request.url).searchParams.has('metadata')
+        ? { ...summary, files: [...summary.files, missing], rows: [] } : summary)),
+      http.get(`${API}/PAY-1100/cases`, () => HttpResponse.json([cases[0], { ...cases[0], file_id: 9, case_no: '999' }])),
+    );
+    const { router } = renderApp('/testing?anken=PAY-1100');
+    fireEvent.click(within(await screen.findByRole('group', { name: 'Totals' })).getByRole('link', { name: /^Total/ }));
+    const table = within(await screen.findByRole('table', { name: 'Cases' }));
+    expect(router.state.location.search).toMatchObject({ phased: true });
+    expect(table.getByText('4')).toBeTruthy();
+    expect(table.queryByText('999')).toBeNull();
+    expect(screen.queryByRole('option', { name: missing.name })).toBeNull();
+    await router.navigate({ to: '/testing/detail', search: { anken: 'PAY-1100', status: [] } });
+    expect(await screen.findByText('999')).toBeTruthy();
+    expect(screen.getByRole('option', { name: missing.name })).toBeTruthy();
+  });
+
+  it('explains how to include uploaded results when no file has a Phase', async () => {
+    server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({ ...summary, files: [], rows: [], phases: [] })));
+    renderApp('/testing?anken=PAY-1100');
+    expect(await screen.findByText(/link a Phase in Tool/)).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Totals' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Burndown chart' })).toBeNull();
+  });
+
+  it('lets the user leave a stale Summary file filter', async () => {
+    renderApp('/testing?anken=PAY-1100&file=999');
+    fireEvent.click(await screen.findByRole('button', { name: 'Show every file' }));
+    expect(await screen.findByRole('group', { name: 'Totals' })).toBeTruthy();
+  });
+
   it('narrows Detail to In scope or Out scope cases', async () => {
     server.use(http.get('*/api/v1/testing/PAY-1100/cases', () => HttpResponse.json(cases)));
     const { router } = renderApp('/testing/detail?anken=PAY-1100');
@@ -1835,7 +1921,7 @@ describe('Testing › Summary and Detail', () => {
   });
 
   it('pages each scope table by 5, 10 or every file, 10 by default, and shows no function under the file name', async () => {
-    const many = Array.from({ length: 12 }, (_, i) => ({ id: 100 + i, name: `TC_Many_${String(i + 1).padStart(2, '0')}.xlsx`, task: null, function: null, phase: null }));
+    const many = Array.from({ length: 12 }, (_, i) => ({ id: 100 + i, name: `TC_Many_${String(i + 1).padStart(2, '0')}.xlsx`, task: null, function: null, phase: 'ITA' }));
     server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({
       ...summary, files: many,
       rows: many.map((f) => ({ scope_group: 'FPT', file_id: f.id, device: 'iPhone 15', family: 'iPhone', counts: { OK: 1 }, total: 1 })),
@@ -1890,7 +1976,7 @@ describe('Testing › Summary and Detail', () => {
   });
 
   it('counts the files of a scope table by state and shows the files of one state', async () => {
-    const f = (id: number) => ({ id, name: `TC_State_${id}.xlsx`, task: null, function: null, phase: null });
+    const f = (id: number) => ({ id, name: `TC_State_${id}.xlsx`, task: null, function: null, phase: 'ITA' });
     const r = (file_id: number, scope_group: string, c: Record<string, number>) => ({
       scope_group, file_id, device: 'iPhone 15', family: 'iPhone', counts: c, total: Object.values(c).reduce((a, b) => a + b, 0) });
     server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({
@@ -1923,7 +2009,7 @@ describe('Testing › Summary and Detail', () => {
   });
 
   it('pages the rows of the Rows mode: files when combined, a device of a file when split', async () => {
-    const many = Array.from({ length: 6 }, (_, i) => ({ id: 100 + i, name: `TC_Many_${i + 1}.xlsx`, task: null, function: null, phase: null }));
+    const many = Array.from({ length: 6 }, (_, i) => ({ id: 100 + i, name: `TC_Many_${i + 1}.xlsx`, task: null, function: null, phase: 'ITA' }));
     server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({
       ...summary, files: many,
       rows: many.flatMap((f) => ['iPhone 15', 'iPad Air'].map((device) => ({ scope_group: 'FPT', file_id: f.id, device, family: device.startsWith('iPad') ? 'iPad' : 'iPhone', counts: { OK: 1 }, total: 1 }))),
@@ -1975,7 +2061,7 @@ describe('Testing › Summary and Detail', () => {
     const fpt = await screen.findByRole('region', { name: 'In scope' });
     expect(within(fpt).getByText('TC_Sample_04.xlsx')).toBeTruthy();
     const picker = screen.getByRole('combobox', { name: 'Phase' }) as HTMLSelectElement;
-    expect([...picker.options].map((o) => o.text)).toEqual(['Every phase', 'ITA']);
+    expect([...picker.options].map((o) => o.text)).toEqual(['Every phase', 'ITA', 'ITB']);
     fireEvent.change(picker, { target: { value: 'ITA' } });
     await waitFor(() => expect(router.state.location.search).toMatchObject({ phase: 'ITA' }));
     await waitFor(() => expect(within(screen.getByRole('region', { name: 'In scope' })).queryByText('TC_Sample_04.xlsx')).toBeNull());
@@ -2197,7 +2283,7 @@ describe('Testing › another anken', () => {
   it.each([
     ['/testing', 'file=7&phase=ITA'],
     ['/testing/daily', 'file=7&phase=ITA&pic=Lan'],
-    ['/testing/detail', 'file=7&phase=ITA'],
+    ['/testing/detail', 'file=7&phase=ITA&phased=true'],
   ])('%s drops the file, phase and tester of the anken left', async (path, query) => {
     const asked: string[] = [];
     server.use(
@@ -2212,6 +2298,6 @@ describe('Testing › another anken', () => {
     await waitFor(() => expect(asked).toContain('PAY-1300'));
     expect(router.state.location.search).toMatchObject({ anken: 'PAY-1300' });
     const search = router.state.location.search as Record<string, unknown>;
-    expect([search.file, search.phase, search.pic]).toEqual([undefined, undefined, undefined]);
+    expect([search.file, search.phase, search.phased, search.pic]).toEqual([undefined, undefined, undefined, undefined]);
   });
 });

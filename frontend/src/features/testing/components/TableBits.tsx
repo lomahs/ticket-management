@@ -57,7 +57,7 @@ export const pct = (part: number, whole: number) => `${whole ? Math.round((part 
 export function PhasePicker({ phases, value, onChange }: { phases: string[]; value?: string; onChange: (phase: string | undefined) => void }) {
   return (
     <select className="tc-select" aria-label="Phase" value={value ?? ''} style={{ width: 150 }} disabled={!phases.length && !value}
-      title={phases.length ? undefined : 'No file is linked to the function of an Execute Task yet'} onChange={(e) => onChange(e.target.value || undefined)}>
+      title={phases.length ? undefined : 'No file is linked to a Phase yet'} onChange={(e) => onChange(e.target.value || undefined)}>
       <option value="">Every phase</option>
       {phases.map((p) => <option key={p} value={p}>{p}</option>)}
       {value && !phases.includes(value) && <option value={value}>{value}</option>}

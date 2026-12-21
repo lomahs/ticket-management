@@ -11,14 +11,19 @@ import tracker.domain.testing.TestCase;
 /** The uploaded test case files of each anken, their cases and function link, the folders and the testing config. */
 public interface TestingRepository {
     /**
+     * @param phase        the selected phase when the file has no Task
      * @param taskKey      the Jira Task the file is linked to; null when not linked
      * @param taskName     that Task's name as the Detail plan names it (without its leading {@code [...]} groups)
      * @param functionName the function of the Task's sub-tasks the file is linked to; null until it is picked
      */
-    record TestFile(long id, String epic, String name, @Nullable String taskKey, @Nullable String taskName, @Nullable String functionName,
+    record TestFile(long id, String epic, String name, @Nullable String phase, @Nullable String taskKey, @Nullable String taskName, @Nullable String functionName,
                     int blocks, String uploadedAt, String uploadedBy) {
         public TestFile withLink(@Nullable String key, @Nullable String task, @Nullable String function) {
-            return new TestFile(id, epic, name, key, task, function, blocks, uploadedAt, uploadedBy);
+            return new TestFile(id, epic, name, phase, key, task, function, blocks, uploadedAt, uploadedBy);
+        }
+
+        public TestFile withPhase(@Nullable String selected) {
+            return new TestFile(id, epic, name, selected, null, null, null, blocks, uploadedAt, uploadedBy);
         }
     }
 
@@ -46,7 +51,10 @@ public interface TestingRepository {
 
     void remove(long fileId);
 
-    /** Links the file to a Task, or unlinks it with nulls; its function is cleared. */
+    /** Stores a phase without a Task or function. */
+    void setPhase(long fileId, @Nullable String phase);
+
+    /** Links the file to a Task and clears its function. */
     void setTask(long fileId, @Nullable String taskKey, @Nullable String taskName);
 
     /** Links the file to a function of its Task, or unlinks it with null; a function linked to another file is refused by the store. */
