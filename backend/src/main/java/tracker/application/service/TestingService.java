@@ -1015,7 +1015,8 @@ public class TestingService {
         for (MatrixLine l : view.lines()) {
             if (l.step() == null || l.removed() || blank(l.function())) continue;
             String key = l.issueKey() == null ? rowTasks.get(l.rowId()) : jira.parentKeys().get(l.issueKey());
-            if (key != null) out.computeIfAbsent(List.of(key, l.function()), k -> new ArrayList<>()).add(l);
+            // only a tracked Task plans a file's Create step (CLAUDE.md, tracked tickets)
+            if (key != null && jira.phases().containsKey(key)) out.computeIfAbsent(List.of(key, l.function()), k -> new ArrayList<>()).add(l);
         }
         return out;
     }

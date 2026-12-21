@@ -1222,6 +1222,20 @@ describe('Testing › Tool', () => {
     await waitFor(() => expect(sourceReads).toBe(2));
   });
 
+  it('fetches the Tool view again when a link write is refused', async () => {
+    let reads = 0;
+    server.use(
+      http.get(`${API}/PAY-1100/source`, () => { reads++; return HttpResponse.json(source); }),
+      http.post(`${API}/PAY-1100/auto-link`, () => HttpResponse.json({ code: 'invalid', detail: 'Choose a tracked Task' },
+        { status: 422, headers: { 'Content-Type': 'application/problem+json' } })),
+    );
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const before = reads;
+    fireEvent.click(button('Auto-detect functions'));
+    await waitFor(() => expect(reads).toBe(before + 1));
+  });
+
   it('links a file to a function of its Task, and to another Task, from its pickers', async () => {
     server.use(http.put(`${API}/PAY-1100/files/phase`, async ({ request }) => {
       await log(request);
