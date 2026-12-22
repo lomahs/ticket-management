@@ -13,6 +13,7 @@ docs/
 .mcp.json
 .vscode/
 .idea
+*.iml
 backend/config/
 .archify/
 data/
