@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 const fileId = z.coerce.number().int().positive().optional().catch(undefined);
+const report = { group: fileId, epic: z.string().min(1).optional().catch(undefined) };
 const words = z.array(z.string()).optional().catch(undefined);
 /** One test phase (spec 2026-12-13, rule 9): unset for every phase. */
 const phase = z.string().min(1).optional().catch(undefined);
@@ -18,12 +19,14 @@ const fileState = z.enum(['done', 'wip', 'nys']).optional().catch(undefined);
  * of one state only (`inState`, `outState`: done, wip or nys; unset, every file).
  */
 export const summarySearch = z.object({
+  ...report,
   phase, file: fileId, inRows: rowMode, outRows: rowMode, inPer: perPage, outPer: perPage, inScopes: words, outScopes: words, inState: fileState, outState: fileState,
 });
 /** Burndown: `file` draws one linked file; without it, every linked file of the anken. */
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().catch(undefined);
 /** Daily: one file, device or tester (`pic`: the plan is then hidden) and a range of days. */
 export const testDailySearch = z.object({
+  ...report,
   phase, file: fileId, device: z.string().optional().catch(undefined), pic: z.string().optional().catch(undefined), from: day, to: day,
 });
 /**
@@ -31,6 +34,7 @@ export const testDailySearch = z.object({
  * groups that count), of one file, device or device type.
  */
 export const testDetailSearch = z.object({
+  ...report,
   phased: z.boolean().optional().catch(undefined),
   sheet: z.union([z.string().min(1), z.array(z.string()).min(1)]).optional().catch(undefined),
   phase, status: words, scope: words, file: fileId, device: z.string().optional().catch(undefined), family: z.string().optional().catch(undefined),
@@ -46,9 +50,9 @@ export const testFileSearch = z.object({
   reach,
 });
 
-/** Config: which of the four settings is open. */
+/** Config: which setting is open. */
 export const testConfigSearch = z.object({
-  tab: z.enum(['result_status', 'scope_groups', 'device_groups', 'sheet_labels']).optional().catch(undefined),
+  tab: z.enum(['result_status', 'scope_groups', 'device_groups', 'sheet_labels', 'groups']).optional().catch(undefined),
 });
 
 export const testToolSearch = z.object({

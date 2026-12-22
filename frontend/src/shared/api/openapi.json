@@ -4441,6 +4441,274 @@
         "tags" : [ "system-api" ]
       }
     },
+    "/api/v1/testing-groups" : {
+      "get" : {
+        "operationId" : "reportGroups",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ReportGroup"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-group-api" ]
+      },
+      "post" : {
+        "operationId" : "createReportGroup",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReportGroupIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TestingReportGroup"
+                }
+              }
+            },
+            "description" : "Created"
+          }
+        },
+        "tags" : [ "testing-group-api" ]
+      }
+    },
+    "/api/v1/testing-groups/{id}" : {
+      "delete" : {
+        "operationId" : "deleteReportGroup",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "No Content"
+          }
+        },
+        "tags" : [ "testing-group-api" ]
+      },
+      "put" : {
+        "operationId" : "updateReportGroup",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ReportGroupIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TestingReportGroup"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-group-api" ]
+      }
+    },
+    "/api/v1/testing-groups/{id}/burndown" : {
+      "get" : {
+        "operationId" : "groupBurndown",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "in" : "query",
+          "name" : "epic",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "file",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "in" : "query",
+          "name" : "phase",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TestBurndownView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-group-api" ]
+      }
+    },
+    "/api/v1/testing-groups/{id}/cases" : {
+      "get" : {
+        "operationId" : "groupCases",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "in" : "query",
+          "name" : "epic",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "status",
+          "required" : false,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }, {
+          "in" : "query",
+          "name" : "file",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/CaseRow"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-group-api" ]
+      }
+    },
+    "/api/v1/testing-groups/{id}/daily" : {
+      "get" : {
+        "operationId" : "groupDaily",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TestDailyView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-group-api" ]
+      }
+    },
+    "/api/v1/testing-groups/{id}/summary" : {
+      "get" : {
+        "operationId" : "groupSummary",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }, {
+          "in" : "query",
+          "name" : "metadata",
+          "required" : false,
+          "schema" : {
+            "type" : "boolean",
+            "default" : false
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SummaryView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-group-api" ]
+      }
+    },
     "/api/v1/testing/browse" : {
       "post" : {
         "operationId" : "browse",
@@ -8538,6 +8806,9 @@
       "FileInfo" : {
         "type" : "object",
         "properties" : {
+          "epic" : {
+            "type" : "string"
+          },
           "function" : {
             "type" : [ "string", "null" ]
           },
@@ -8555,7 +8826,7 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "function", "id", "name", "phase", "task" ]
+        "required" : [ "epic", "function", "id", "name", "phase", "task" ]
       },
       "FileProgress" : {
         "type" : "object",
@@ -10949,6 +11220,57 @@
         },
         "required" : [ "name" ]
       },
+      "ReportGroup" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "members" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReportGroupMember"
+            }
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "members", "name" ]
+      },
+      "ReportGroupIn" : {
+        "type" : "object",
+        "properties" : {
+          "epics" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "minLength" : 1
+            }
+          },
+          "name" : {
+            "type" : "string",
+            "minLength" : 1
+          }
+        },
+        "required" : [ "epics", "name" ]
+      },
+      "ReportGroupMember" : {
+        "type" : "object",
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "prefix" : {
+            "type" : [ "string", "null" ]
+          },
+          "title" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "key", "prefix", "title" ]
+      },
       "Rework" : {
         "type" : "object",
         "properties" : {
@@ -12064,6 +12386,25 @@
           }
         },
         "required" : [ "plan", "rows" ]
+      },
+      "TestingReportGroup" : {
+        "type" : "object",
+        "properties" : {
+          "epics" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "name" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "epics", "id", "name" ]
       },
       "Thresholds" : {
         "type" : "object",

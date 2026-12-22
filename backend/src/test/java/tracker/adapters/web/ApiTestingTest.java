@@ -2,6 +2,7 @@ package tracker.adapters.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -50,6 +51,62 @@ class ApiTestingTest extends ApiTestSupport {
         access.saveStatus("pia", AccessStatus.ACTIVE);
         access.saveAnkenScope("pia", AnkenScopeSetting.MEMBERS);
         ankenMembers.add("PAY-1100", "pia", "test", now);
+    }
+
+    static final String GROUPS = "/api/v1/testing-groups";
+
+    @Test
+    void combinedReportCountsOnlyVisibleAnken(@Autowired TestingRepository repo) throws Exception {
+        var epics = List.of("PAY-1100", "PAY-1300", "PAY-1420", "PAY-0980");
+        String now = Instant.now().toString();
+        ankenMembers.add(epics.get(2), "pia", "test", now);
+        for (int i = 0; i < epics.size(); i++) {
+            var cases = java.util.stream.IntStream.rangeClosed(1, 10 * (i + 1))
+                    .mapToObj(n -> new TestCase("Login", "Phone", n, "" + n, "FPT", "OK", "2026-10-01", "an", "", "")).toList();
+            repo.setPhase(repo.upload(epics.get(i), "Same.xlsx", 1, cases, "Pia", now), "Prepare");
+        }
+        var created = call(json(post(GROUPS), Map.of("name", " Release A ", "epics", epics)));
+        assertThat(created.status()).as(created.text()).isEqualTo(201);
+        String path = GROUPS + "/" + created.json().get("id").asLong();
+        JsonNode all = call(get(path + "/summary")).json();
+        assertThat(all.get("files")).extracting(f -> f.get("epic").asText()).containsExactlyElementsOf(epics);
+        assertThat(all.get("files")).extracting(f -> f.get("id").asLong()).doesNotHaveDuplicates();
+        assertThat(all.findValues("total")).extracting(JsonNode::asInt).containsExactly(10, 20, 30, 40);
+        assertThat(call(get(path + "/daily").with(as(PIM))).json().get("rows")).hasSize(2);
+        assertThat(call(get(path + "/cases?epic=PAY-1420&status=OK").with(as(PIM))).json()).hasSize(30);
+        assertThat(call(get(path + "/cases").with(as(PIM))).json()).hasSize(40);
+        assertThat(call(get(path + "/burndown").with(as(PIM))).json().at("/chart/total").asInt()).isZero();
+        var mine = call(get(path + "/summary").with(as(PIM)));
+        assertThat(mine.text()).doesNotContain("PAY-1300", "PAY-0980");
+        assertThat(mine.json().findValues("total")).extracting(JsonNode::asInt).containsExactly(10, 30);
+    }
+
+    @Test
+    void reportGroupAccessAndValidation() throws Exception {
+        var body = Map.of("name", "Private", "epics", List.of("PAY-1300", "PAY-1420"));
+        problem(call(json(post(GROUPS), body).with(as(PIM))), 403, "forbidden");
+        for (var invalid : List.of(List.of("PAY-1100"), List.of("PAY-1100", "PAY-1100"), List.of("PAY-1100", "draft-1"),
+                List.of("PAY-1100", "UNKNOWN-1"))) {
+            problem(call(json(post(GROUPS), Map.of("name", "Invalid", "epics", invalid))), 422, "invalid");
+        }
+        var created = call(json(post(GROUPS), body)).json();
+        var path = GROUPS + "/" + created.get("id").asLong();
+        problem(call(json(post(GROUPS), body)), 409, "conflict");
+        problem(call(json(put(path), body).with(as(PIM))), 403, "forbidden");
+        problem(call(delete(path).with(as(PIM))), 403, "forbidden");
+        assertThat(call(get(GROUPS).with(as(PIM))).json()).isEmpty();
+        for (var resource : List.of("summary", "daily", "cases", "burndown")) {
+            var error = problem(call(get(path + "/" + resource).with(as(PIM))), 404, "not_found");
+            assertThat(error.findValuesAsText("field")).containsExactly("group");
+        }
+        var update = Map.of("name", " Release B ", "epics", List.of("PAY-1420", "PAY-1100"));
+        assertThat(call(json(put(path), update)).json().get("name").asText()).isEqualTo("Release B");
+        var list = call(get(GROUPS).with(as(PIM))).json();
+        assertThat(list.at("/0/members")).hasSize(1);
+        assertThat(list.at("/0/members/0/key").asText()).isEqualTo("PAY-1100");
+        problem(call(get(path + "/cases?epic=PAY-1420").with(as(PIM))), 404, "not_found");
+        assertThat(call(delete(path)).status()).isEqualTo(204);
+        problem(call(get(path + "/summary")), 404, "not_found");
     }
 
     @Test

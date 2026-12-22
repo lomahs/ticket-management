@@ -182,7 +182,7 @@ public class TestingService {
     }
 
     /** @param phase the file's effective phase, if any */
-    public record FileInfo(long id, String name, @Nullable String task, @Nullable String function, @Nullable String phase) {
+    public record FileInfo(long id, String epic, String name, @Nullable String task, @Nullable String function, @Nullable String phase) {
     }
 
     /**
@@ -773,17 +773,43 @@ public class TestingService {
     }
 
     public SummaryView summary(AnkenScope scope, String epic, boolean metadata) {
-        TestingConfig c = config(epic);
-        Jira j = jira(epic);
-        List<TestFile> stored = repo.files(epic);
-        rememberPhases(stored, j);
-        List<FileInfo> files = stored.stream().map(f -> fileInfo(f, j))
-                .filter(f -> metadata || f.phase() != null).toList();
+        return summary(List.of(epic), metadata, metadata);
+    }
+
+    SummaryView groupSummary(List<String> epics, boolean metadata) {
+        return summary(epics, metadata, false);
+    }
+
+    private SummaryView summary(List<String> epics, boolean metadata, boolean includeUnphased) {
+        var storedConfig = repo.configs();
+        List<FileInfo> files = new ArrayList<>();
+        List<SummaryRow> rows = new ArrayList<>();
+        Set<String> declared = new LinkedHashSet<>();
         Set<String> used = new HashSet<>();
-        files.forEach(f -> { if (f.phase() != null) used.add(f.phase()); });
-        List<String> phases = j.phaseOrder().stream().filter(used::contains).toList();
-        return new SummaryView(c.manageScope(), c.statuses().showTotalItem(), c.statuses().statuses(), c.scopes().groups(), files,
-                metadata ? List.of() : TestFigures.summary(repo.casesForFiles(epic, files.stream().map(FileInfo::id).toList()), c), phases);
+        Map<Boolean, TestingConfig> modes = new HashMap<>();
+        for (String epic : epics) {
+            TestingConfig c = modes.computeIfAbsent(repo.manageScope(epic), mode -> TestingConfig.of(storedConfig, mode));
+            Jira j = jira(epic);
+            declared.addAll(j.phaseOrder());
+            List<TestFile> stored = repo.files(epic);
+            rememberPhases(stored, j);
+            List<Long> ids = new ArrayList<>();
+            for (TestFile f : stored) {
+                FileInfo info = fileInfo(f, j);
+                if (info.phase() != null) used.add(info.phase());
+                else if (!includeUnphased) continue;
+                files.add(info);
+                ids.add(info.id());
+            }
+            if (!metadata) rows.addAll(TestFigures.summary(repo.casesForFiles(epic, ids), c));
+        }
+        boolean managed = modes.containsKey(true);
+        TestingConfig config = modes.get(managed);
+        Map<String, Group> groups = new LinkedHashMap<>();
+        config.scopes().groups().forEach(g -> groups.put(g.key(), g));
+        if (modes.size() > 1) modes.get(false).scopes().groups().forEach(g -> groups.putIfAbsent(g.key(), g));
+        return new SummaryView(managed, config.statuses().showTotalItem(), config.statuses().statuses(), List.copyOf(groups.values()),
+                files, rows, declared.stream().filter(used::contains).toList());
     }
 
     /** The cases of the files with a Phase: "every phase" on Summary, Daily and Detail counts the same files. */
@@ -806,10 +832,35 @@ public class TestingService {
 
     /** The burndown in cases of every linked file, of one, or of one phase's (R14–R17; spec 2026-12-13, rule 11). */
     public TestBurndownView burndown(AnkenScope scope, String epic, @Nullable Long fileId, @Nullable String phase) {
-        TestingConfig c = config(epic);
-        var data = functionTests(scope, epic, c, null, null, (j, f) -> (fileId == null || f.id() == fileId)
+        return burndown(List.of(burndownData(scope, epic, fileId, phase)));
+    }
+
+    TestDailyView groupDaily(List<String> epics) {
+        List<DailyRow> rows = new ArrayList<>();
+        List<PlanCell> plan = new ArrayList<>();
+        for (String epic : epics) {
+            var view = daily(new AnkenScope(Set.of(epic)), epic);
+            rows.addAll(view.rows());
+            plan.addAll(view.plan());
+        }
+        return new TestDailyView(rows, plan);
+    }
+
+    TestBurndownView groupBurndown(List<String> epics, @Nullable Long file, @Nullable String phase) {
+        return burndown(epics.stream().map(e -> burndownData(new AnkenScope(Set.of(e)), e, file, phase)).toList());
+    }
+
+    private LinkedFigures burndownData(AnkenScope scope, String epic, @Nullable Long fileId, @Nullable String phase) {
+        return functionTests(scope, epic, config(epic), null, null, (j, f) -> (fileId == null || f.id() == fileId)
                 && j.phaseOf(f) != null && (blank(phase) || phase.equals(j.phaseOf(f))));
-        return new TestBurndownView(TestPlan.burndown(data.tests(), context.today(), data.visible()), data.options());
+    }
+
+    private TestBurndownView burndown(List<LinkedFigures> members) {
+        // Only a nonempty selection loaded the shared working-day calendar.
+        var visible = members.stream().filter(m -> !m.tests().isEmpty()).map(LinkedFigures::visible).findFirst().orElse(d -> true);
+        var tests = members.stream().flatMap(m -> m.tests().stream()).toList();
+        var linked = members.stream().flatMap(m -> m.options().stream()).toList();
+        return new TestBurndownView(TestPlan.burndown(tests, context.today(), visible), linked);
     }
 
     /** The cases whose status is one of {@code statuses} (all when none is given), classified by the config now. */
@@ -818,6 +869,18 @@ public class TestingService {
     }
 
     public List<CaseRow> cases(AnkenScope scope, String epic, List<String> statuses, @Nullable Long file) {
+        return cases(epic, statuses, file, false);
+    }
+
+    List<CaseRow> groupCases(List<String> epics, List<String> statuses, @Nullable Long file) {
+        return epics.stream().flatMap(e -> cases(e, statuses, file, true).stream()).toList();
+    }
+
+    private List<CaseRow> cases(String epic, List<String> statuses, @Nullable Long file, boolean phasedOnly) {
+        if (phasedOnly && file != null) {
+            Jira j = jira(epic);
+            if (repo.files(epic).stream().noneMatch(f -> f.id() == file && j.phaseOf(f) != null)) return List.of();
+        }
         TestingConfig c = config(epic);
         Set<String> wanted = statuses == null ? Set.of() : new HashSet<>(statuses);
         List<CaseRow> out = new ArrayList<>();
@@ -996,7 +1059,7 @@ public class TestingService {
     }
 
     private static FileInfo fileInfo(TestFile f, Jira jira) {
-        return new FileInfo(f.id(), f.name(), jira.taskName(f), f.functionName(), jira.phaseOf(f));
+        return new FileInfo(f.id(), f.epic(), f.name(), jira.taskName(f), f.functionName(), jira.phaseOf(f));
     }
 
     /** Cases with any cell different between the upload and the file (result, date, PIC, scope, ticket, note…), rows added or gone included. */

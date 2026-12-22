@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { filterCases, sortCases } from '../features/testing/model/detail';
 import { pivot, sortDaily } from '../features/testing/model/daily';
-import { executedOf, fileStates, groupRows, itemCount, sortSummary, statusTotals } from '../features/testing/model/summary';
-import { statuses } from './fixtures/testing';
+import { executedOf, ofPhase, fileStates, groupRows, itemCount, sortSummary, statusTotals } from '../features/testing/model/summary';
+import { releaseSummary, statuses } from './fixtures/testing';
 import type { Schemas } from '../shared/api/types';
 
 const sr = (file_id: number, device: string, family: string, counts: Record<string, number>, scope_group = 'FPT', items: number[] = []): Schemas['SummaryRow'] =>
@@ -23,6 +23,15 @@ const sums = (list: Schemas['SummaryRow'][]) => ({
 });
 
 describe('Testing models', () => {
+  it('filters by file owner and phase while recomputing group totals and distinct items', () => {
+    const v = releaseSummary as Schemas['SummaryView'];
+    expect(statusTotals(ofPhase(v, undefined, 'PAY-1100')).total).toBe(30);
+    expect(statusTotals(ofPhase(v, 'ITA', 'PAY-1300')).total).toBe(0);
+    expect(statusTotals(v).total).toBe(42);
+    expect(executedOf(statusTotals(v), statuses)).toBe(30);
+    expect(itemCount(v.rows.filter((r) => r.scope_group === 'FPT'))).toBe(32);
+  });
+
   it('adds up each status over the scope groups that count, for every file or one', () => {
     const view = {
       statuses, files: [], phases: [],

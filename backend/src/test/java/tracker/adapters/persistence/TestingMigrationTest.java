@@ -14,6 +14,20 @@ import org.sqlite.SQLiteDataSource;
 
 class TestingMigrationTest {
     @Test
+    void v38PreservesExistingUploads(@TempDir Path dir) {
+        var ds = new SQLiteDataSource();
+        ds.setUrl("jdbc:sqlite:" + dir.resolve("groups.db") + "?foreign_keys=on");
+        Flyway.configure().dataSource(ds).target("37").load().migrate();
+        var sql = JdbcClient.create(ds);
+        sql.sql("INSERT INTO test_file(epic_key,name,phase,blocks,uploaded_at,uploaded_by) VALUES ('E','A.xlsx','ITA',1,'then','Lan')").update();
+        sql.sql("INSERT INTO test_case VALUES(1,'Login','Phone',3,'1','FPT','NG',NULL,'Lan','','note')").update();
+        Flyway.configure().dataSource(ds).load().migrate();
+        assertThat(sql.sql("SELECT note FROM test_case JOIN test_file ON id=file_id WHERE id=1 AND phase='ITA'")
+                .query(String.class).single()).isEqualTo("note");
+        assertThat(sql.sql("SELECT * FROM test_report_group").query().listOfRows()).isEmpty();
+    }
+
+    @Test
     void v37PreservesExistingLinksCasesAndUniqueness(@TempDir Path dir) {
         var ds = new SQLiteDataSource();
         ds.setUrl("jdbc:sqlite:" + dir.resolve("phase.db") + "?foreign_keys=on");

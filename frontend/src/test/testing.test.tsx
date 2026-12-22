@@ -5,7 +5,7 @@ import * as detailModel from '../features/testing/model/detail';
 import { toolIssue } from '../features/testing/model/toolIssue';
 import type { Schemas } from '../shared/api/types';
 import meBa from './fixtures/me-ba.json';
-import { burndownView, cases, dailyView, day, fileView, functions, source, summary, tasks, testingConfig } from './fixtures/testing';
+import { burndownView, cases, dailyView, day, fileView, functions, release, releaseSummary, source, summary, tasks, testingConfig } from './fixtures/testing';
 import { pickAnken } from './ankenSwitcher';
 import { renderApp, server } from './renderApp';
 
@@ -72,6 +72,7 @@ beforeEach(() => {
   sourceReads = 0;
   sent = [];
   server.use(
+    http.get('*/api/v1/testing-groups', () => HttpResponse.json([])),
     http.get(`${API}/config`, () => HttpResponse.json(testingConfig)),
     http.get(`${API}/PAY-1100/source`, () => { sourceReads++; return HttpResponse.json(source); }),
     http.get(`${API}/PAY-1100/runs/current`, () => current ? HttpResponse.json(current) : new HttpResponse(null, { status: 204 })),
@@ -2379,5 +2380,169 @@ describe('Testing › another anken', () => {
     expect(router.state.location.search).toMatchObject({ anken: 'PAY-1300' });
     const search = router.state.location.search as Record<string, unknown>;
     expect([search.file, search.phase, search.phased, search.pic]).toEqual([undefined, undefined, undefined, undefined]);
+  });
+});
+
+describe('Testing report groups', () => {
+  const base = '*/api/v1/testing-groups';
+  const longTitle = 'Payment flow revision for the new customer portal';
+  function checkAnkenCell(cell: HTMLElement, title: string) {
+    expect(cell.title).toBe(title);
+    expect(cell.style.whiteSpace).toBe('nowrap');
+  }
+  const queries: string[] = [];
+  beforeEach(() => {
+    queries.length = 0;
+    server.use(
+      http.get(base, () => HttpResponse.json([{ ...release,
+        members: release.members.map((m) => {
+          if (m.key === 'PAY-1100') return { ...m, title: longTitle };
+          return m.key === 'PAY-1300' ? { ...m, prefix: 'ShopUI' } : m;
+        }),
+      }])),
+      http.get(base + '/12/summary', () => HttpResponse.json(releaseSummary)),
+      http.get(base + '/12/burndown', ({ request }) => {
+        queries.push(request.url);
+        return HttpResponse.json(burndownView);
+      }),
+      http.get(base + '/12/daily', () => HttpResponse.json({
+        rows: [...dailyView.rows, day(8, 'Mobile', '2026-10-06', 'Lan', 3)], plan: dailyView.plan,
+      })),
+      http.get(base + '/12/cases', ({ request }) => {
+        queries.push(request.url);
+        return HttpResponse.json([{ ...cases[0], file_id: 8 }]);
+      }),
+    );
+  });
+
+  it('opens from All my anken and compares all counted statuses while filtering one member', async () => {
+    asReader();
+    const { router } = renderApp('/testing');
+    fireEvent.change(await screen.findByLabelText('Report group'), { target: { value: '12' } });
+    const table = await screen.findByRole('table', { name: 'By anken' });
+    const scope = within(screen.getByRole('region', { name: 'In scope' }));
+    checkAnkenCell(scope.getByRole('cell', { name: 'ShopUI' }), 'PAY-1300 · ShopUI');
+    checkAnkenCell(scope.getByRole('cell', { name: 'PAY-1100' }), `PAY-1100 · ${longTitle}`);
+    expect(within(screen.getByLabelText('Filter by anken')).getByText(`PAY-1100 · ${longTitle}`)).toBeTruthy();
+    expect(scope.getByRole('separator').parentElement).toBe(scope.getByRole('columnheader', { name: /File/ }));
+    expect(within(table).getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
+      'Anken', 'Total', ...summary.statuses.filter((s) => !s.excluded).map((s) => s.label), '% Executed',
+    ]);
+    expect(within(table).getByRole('row', { name: /Total 42 .*71%/ })).toBeTruthy();
+    expect(within(table).getByRole('row', { name: /PAY-1420 0/ })).toBeTruthy();
+    expect(await screen.findByText(/PAY-1300 · TC_Sample_02.xlsx/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Filter by anken'), { target: { value: 'PAY-1300' } });
+    const total = await screen.findByRole('link', { name: 'Total: 12 cases in scope' });
+    expect(screen.getByRole('row', { name: /PAY-1300 · ShopUI Selected 12/ })).toBeTruthy();
+    expect(within(screen.getByRole('table', { name: 'By anken' })).getByText(`PAY-1100 · ${longTitle}`)).toBeTruthy();
+    await waitFor(() => expect(queries.some((q) => q.includes('burndown?epic=PAY-1300'))).toBe(true));
+    fireEvent.click(total);
+    const detail = await screen.findByRole('table', { name: 'Cases' });
+    checkAnkenCell(within(detail).getByRole('cell', { name: 'ShopUI' }), 'PAY-1300 · ShopUI');
+    expect(screen.queryByText('Files with a Phase')).toBeNull();
+    expect(router.state.location.search).toMatchObject({ group: 12, epic: 'PAY-1300' });
+    expect(queries.some((q) => q.includes('/cases?') && q.includes('epic=PAY-1300'))).toBe(true);
+  });
+
+  it('keeps the owner file on navigation and restores the exact group on Back and exits on reselection', async () => {
+    server.use(http.get(API + '/PAY-1300/files/8', () => HttpResponse.json({ ...fileView, file: releaseSummary.files[1] })));
+    const { router } = renderApp('/testing?anken=PAY-1100&group=12&epic=PAY-1300&file=8&phase=ITB');
+    fireEvent.click(await screen.findByRole('link', { name: 'TC_Sample_02.xlsx' }));
+    const back = await screen.findByRole('button', { name: 'Back' });
+    expect(router.state.location.search).toEqual({ anken: 'PAY-1300', file: 8, phase: 'ITB' });
+    fireEvent.click(back);
+    await screen.findByRole('table', { name: 'By anken' });
+    expect(router.state.location.search).toMatchObject({ group: 12, epic: 'PAY-1300', file: 8, phase: 'ITB' });
+    await pickAnken('PAY-1100');
+    await waitFor(() => expect(router.state.location.search).toEqual({ anken: 'PAY-1100' }));
+  });
+
+  it('distinguishes Daily files and clears dependent filters when changing anken', async () => {
+    const { router } = renderApp('/testing/daily?group=12&file=7&pic=Lan');
+    const file = await screen.findByLabelText('File');
+    expect(within(file).getByText('PAY-1100 · TC_Sample_02.xlsx')).toBeTruthy();
+    expect(within(file).getByText('PAY-1300 · TC_Sample_02.xlsx')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Filter by anken'), { target: { value: 'PAY-1300' } });
+    await waitFor(() => expect(router.state.location.search).toEqual({ group: 12, epic: 'PAY-1300' }));
+    checkAnkenCell(await screen.findByRole('cell', { name: 'ShopUI' }), 'PAY-1300 · ShopUI');
+    expect(screen.queryByRole('cell', { name: 'PAY-1100' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Detail' }));
+    await screen.findByRole('table', { name: 'Cases' });
+    expect(router.state.location.search).toEqual({ group: 12, epic: 'PAY-1300' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Config' }));
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+  });
+
+  it('invalidates cached group reports on upload while retaining the new Tool view', async () => {
+    const { queryClient } = renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const key = ['testing', 'groups', 12, 'summary'];
+    queryClient.setQueryData(key, releaseSummary);
+    fireEvent.click(button('Upload all results'));
+    await waitFor(() => expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true));
+    expect(queryClient.getQueryState(['testing', 'PAY-1100', 'source'])?.isInvalidated).toBe(false);
+  });
+
+  it('keeps empty groups available only for administration', async () => {
+    server.use(http.get(base, () => HttpResponse.json([{ ...release, members: [] }])));
+    const { router } = renderApp('/testing?group=12');
+    await screen.findByText(/report group or anken is unavailable/);
+    expect(screen.queryByRole('option', { name: 'Release A' })).toBeNull();
+    await router.navigate({ to: '/testing/config', search: { tab: 'groups' } });
+    await screen.findByText('No tracked anken');
+    expect(button('Edit').disabled).toBe(false);
+    expect(button('Delete').disabled).toBe(false);
+  });
+
+  it('keeps unfinished group edits across Config tabs', async () => {
+    renderApp('/testing/config?tab=groups');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(document.activeElement).toBe(screen.getByLabelText('Group name'));
+    fireEvent.change(screen.getByLabelText('Group name'), { target: { value: 'Draft name' } });
+    fireEvent.click(button('Remove PAY-1420 from group'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Result statuses' }));
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Group name' })).toBeNull());
+    fireEvent.click(screen.getByRole('tab', { name: 'Report groups' }));
+    expect(await screen.findByRole('textbox', { name: 'Group name' })).toHaveProperty('value', 'Draft name');
+    expect(screen.queryByRole('button', { name: 'Remove PAY-1420 from group' })).toBeNull();
+    expect(button('Remove PAY-1100 from group')).toBeTruthy();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('focuses Cancel and dismisses the delete dialog with Escape without deleting', async () => {
+    renderApp('/testing/config?tab=groups');
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete report group' });
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('saves ordered members and confirms deletion', async () => {
+    server.use(
+      http.post(base, async ({ request }) => { await log(request); return HttpResponse.json({ id: 13 }, { status: 201 }); }),
+      http.put(base + '/12', async ({ request }) => { await log(request); return HttpResponse.json({ id: 12 }); }),
+      http.delete(base + '/12', async ({ request }) => { await log(request); return new HttpResponse(null, { status: 204 }); }),
+    );
+    renderApp('/testing/config?tab=groups');
+    fireEvent.click(await screen.findByRole('button', { name: 'New group' }));
+    fireEvent.change(screen.getByLabelText('Group name'), { target: { value: ' B ' } });
+    for (const key of ['PAY-1100', 'PAY-1300']) {
+      await screen.findByRole('option', { name: new RegExp(key) });
+      fireEvent.change(screen.getByLabelText('Add anken'), { target: { value: key } });
+    }
+    fireEvent.click(button('Move PAY-1300 up'));
+    fireEvent.click(button('Save group'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(sent[0].body).toEqual({ name: 'B', epics: ['PAY-1300', 'PAY-1100'] });
+    fireEvent.change(screen.getByLabelText('Group name'), { target: { value: 'Release C' } });
+    fireEvent.click(button('Remove PAY-1420 from group'));
+    fireEvent.click(button('Save group'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(sent[1].body).toEqual({ name: 'Release C', epics: ['PAY-1100', 'PAY-1300'] });
+    expect(sent).toHaveLength(2);
+    fireEvent.click(button('Confirm delete'));
+    await waitFor(() => expect(sent[2]?.call).toBe('DELETE -groups/12'));
   });
 });

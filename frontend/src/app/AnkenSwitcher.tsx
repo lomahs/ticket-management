@@ -1,4 +1,4 @@
-import { getRouteApi, useMatch, useNavigate, useParams } from '@tanstack/react-router';
+import { getRouteApi, useLocation, useMatch, useNavigate, useParams } from '@tanstack/react-router';
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { useDraftAnken, useVisibleAnken } from '../shared/api/queries';
 import { Icon } from '../shared/ds';
@@ -62,7 +62,15 @@ export function AnkenSwitcher() {
   const picked = all.find((c) => c.key === key)
     ?? { key, label: key, title: key, prefix: null, tile: tileOf(key), plain: true, draft: false, project: '', status: null };
   const close = (focus: boolean) => { setOpen(false); setFind(''); if (focus) buttonRef.current?.focus(); };
-  const pick = (c: Choice) => { setAnken(c.key || null); close(true); };
+  const path = useLocation({ select: (l) => l.pathname });
+  const pick = (c: Choice) => {
+    const clear = path === '/testing/file' && c.key !== key
+      ? ['file', 'phase', 'scope', 'status', 'sheet', 'missing', 'by']
+      : ['/testing', '/testing/daily', '/testing/detail'].includes(path)
+        ? ['group', 'epic', 'file', 'phase', 'pic', 'phased', 'sheet'] : [];
+    setAnken(c.key || null, clear);
+    close(true);
+  };
   useEscape(() => close(true), open);
   useEffect(() => {
     if (!open) return;

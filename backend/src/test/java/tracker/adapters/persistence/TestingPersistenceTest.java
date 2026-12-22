@@ -15,6 +15,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import tracker.TrackerTest;
+import tracker.application.ports.TestingGroupRepository;
+import tracker.domain.testing.TestingReportGroup;
 import tracker.application.ports.TestingRepository;
 import tracker.application.ports.TestingRepository.TestFile;
 import tracker.domain.testing.TestCase;
@@ -27,6 +29,16 @@ class TestingPersistenceTest {
     @Autowired TestingRepository repo;
     @MockitoSpyBean JdbcTemplate template;
     @Autowired JdbcClient jdbc;
+
+    @Test
+    void reportMembershipIsOrderedAndCascades(@Autowired TestingGroupRepository groups) {
+        var a = groups.save(new TestingReportGroup(0, "A", List.of("X", "Y")), "Minh", AT);
+        var b = groups.save(new TestingReportGroup(0, "B", List.of("Y", "X")), "Minh", AT);
+        var edited = groups.save(new TestingReportGroup(a.id(), "C", List.of("Y", "X")), "Minh", AT);
+        assertThat(groups.find(a.id())).contains(edited);
+        assertThat(groups.delete(a.id())).isTrue();
+        assertThat(jdbc.sql("SELECT group_id FROM test_report_group_member").query(Long.class).list()).containsExactly(b.id(), b.id());
+    }
 
     @Test
     void manageScopeDefaultsOnAndIsIndependentOfFoldersAndOtherAnkens() {

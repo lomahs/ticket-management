@@ -885,8 +885,7 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 /* Count columns of one width (Total and each status), so the numbers line up from table to table */
 .tc-table col.tc-eq { width: 88px; }
 /* Summary: the file column keeps room for a file name; a narrow window scrolls the table instead */
-.tc-sum th:first-child { min-width: 220px; }
-.tc-sum th:first-child { position: relative; }
+.tc-sum th:has(> .tc-col-resize) { min-width: 220px; position: relative; }
 .tc-col-resize { position: absolute; top: 0; right: 0; width: 8px; height: 100%; cursor: col-resize; touch-action: none; }
 .tc-col-resize::after { content: ''; position: absolute; top: 6px; bottom: 6px; right: 0; width: 2px; border-radius: var(--radius-pill); }
 .tc-col-resize:hover::after, .tc-col-resize:focus-visible::after { background: var(--border-focus); }

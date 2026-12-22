@@ -28,15 +28,15 @@ export const ankenParam = (anken: string | null): { anken?: string } => (anken ?
  * `setAnken` stores the choice and puts it in the URL. On a route that carries an epic (`/anken/$epic/...`) it opens
  * the same screen of the picked anken; "All" there goes to the Overview of every anken.
  */
-export function useAnkenScope(): { anken: string | null; setAnken: (k: string | null) => void } {
+export function useAnkenScope(): { anken: string | null; setAnken: (k: string | null, clear?: string[]) => void } {
   const inUrl = root.useSearch({ select: (s) => s.anken });
   const [stored] = usePref(KEY, '');
   const epic = useParams({ strict: false, select: (p) => (p as { epic?: string }).epic });
   // Not root.useNavigate(): that resolves '.' from '/' (see useOpenTicket).
   const navigate = useNavigate();
-  const setAnken = (k: string | null) => {
+  const setAnken = (k: string | null, clear: string[] = []) => {
     writePref(KEY, k ?? '');
-    if (epic === undefined) void navigate({ to: '.', search: (prev) => ({ ...prev, anken: k ?? undefined }) });
+    if (epic === undefined) void navigate({ to: '.', search: (prev) => ({ ...prev, ...Object.fromEntries(clear.map((key) => [key, undefined])), anken: k ?? undefined }) });
     else if (k) void navigate({ to: '.', params: (p: Record<string, string>) => ({ ...p, epic: k }), search: { anken: k } });
     else void navigate({ to: '/anken', search: {} });
   };

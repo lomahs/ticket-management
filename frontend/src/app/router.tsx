@@ -101,18 +101,6 @@ function dropOnAnkenChange<K extends string>(...keys: K[]) {
   };
 }
 
-/**
- * As {@link dropOnAnkenChange}, but only the values carried over from the anken left: a value the link itself sets (it
- * differs from the one left) is the new anken's own and stays, as the Function matrix's test chip opens its file.
- */
-function dropCarriedOnAnkenChange<K extends string>(...keys: K[]) {
-  return <S extends { anken?: string } & Partial<Record<K, unknown>>>({ search, next }: { search: S; next: (s: S) => S }): S => {
-    const out = next(search);
-    if (out.anken === search.anken) return out;
-    return { ...out, ...Object.fromEntries(keys.filter((k) => out[k] === search[k]).map((k) => [k, undefined])) };
-  };
-}
-
 // A member picked in another anken may not be a person of the new one; without it My Work shows the viewer's own work.
 const myWork = createRoute({
   getParentRoute: () => app,
@@ -218,16 +206,15 @@ const burndown = createRoute({
   component: lazyRouteComponent(effortPages, 'BurndownPage'),
 });
 
-// A test case file (`file`), a phase and a tester (`pic`) belong to the anken the file was uploaded to (each anken sees only
-// its own files): picking another anken drops them.
+// The switcher clears report filters on an explicit pick, including a repeat pick.
 const testing = createRoute({ getParentRoute: () => app, path: 'testing', ...needsAnken('testing'), validateSearch: summarySearch,
-  search: { middlewares: [dropCarriedOnAnkenChange('file', 'phase')] }, component: lazyRouteComponent(testingPages, 'TestSummaryPage') });
+  component: lazyRouteComponent(testingPages, 'TestSummaryPage') });
 const testingDaily = createRoute({ getParentRoute: () => app, path: 'testing/daily', ...needsAnken('testing'), validateSearch: testDailySearch,
-  search: { middlewares: [dropCarriedOnAnkenChange('file', 'phase', 'pic')] }, component: lazyRouteComponent(testingPages, 'TestDailyPage') });
+  component: lazyRouteComponent(testingPages, 'TestDailyPage') });
 const testingFile = createRoute({ getParentRoute: () => app, path: 'testing/file', ...needsAnken('testing'), validateSearch: testFileSearch,
-  search: { middlewares: [dropCarriedOnAnkenChange('file', 'phase', 'scope', 'status', 'sheet', 'missing', 'by')] }, component: lazyRouteComponent(testingPages, 'TestFilePage') });
+  component: lazyRouteComponent(testingPages, 'TestFilePage') });
 const testingDetail = createRoute({ getParentRoute: () => app, path: 'testing/detail', ...needsAnken('testing'), validateSearch: testDetailSearch,
-  search: { middlewares: [dropCarriedOnAnkenChange('file', 'phase', 'phased', 'sheet')] }, component: lazyRouteComponent(testingPages, 'TestDetailPage') });
+  component: lazyRouteComponent(testingPages, 'TestDetailPage') });
 const testingTool = createRoute({
   getParentRoute: () => app, path: 'testing/tool', ...needsAnken('testing'), validateSearch: testToolSearch,
   search: { middlewares: [dropOnAnkenChange('view', 'attention')] },

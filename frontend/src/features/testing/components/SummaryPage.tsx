@@ -5,13 +5,13 @@ import type { Schemas } from '../../../shared/api/types';
 import { Button, Icon, IconButton } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
-import { summaryQuery } from '../api';
+import { summaryQuery, type ReportTarget } from '../api';
 import { executedOf, fileStates, groupRows, itemCount, type FileState, sortSummary, statusTotals, type RowMode, type SummaryKey, ofPhase } from '../model/summary';
 import type { SortBy } from '../model/sort';
 import { BurndownCard } from './BurndownCard';
 import { usePref } from '../../../shared/state/prefs';
 import { ColumnResizer, countColor, pct, ResultRing, segColor, SortTh, StackBar, PhasePicker } from './TableBits';
-import { TestingHead, WithAnken } from './TestingTabs';
+import { TestingHead, WithReport, AnkenCell, fileOwners, type FileOwners, memberLabel } from './TestingTabs';
 
 const route = getRouteApi('/app/testing');
 
@@ -46,17 +46,17 @@ export function SummaryPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%', minWidth: 0 }}>
       <TestingHead at="/testing" title="Summary" />
-      <WithAnken>{(epic) => <Summary epic={epic} file={search.file} phase={search.phase} views={views} setView={setView}
+      <WithReport>{(target, members) => <Summary members={members} target={target} file={search.file} phase={search.phase} views={views} setView={setView}
         clearFile={() => void navigate({ search: (s) => ({ ...s, file: undefined }) })}
-        setPhase={(p) => void navigate({ search: (s) => ({ ...s, phase: p, file: undefined }) })} />}</WithAnken>
+        setPhase={(p) => void navigate({ search: (s) => ({ ...s, phase: p, file: undefined }) })} />}</WithReport>
     </div>
   );
 }
 
-function Summary({ epic, file, phase, views, setView, clearFile, setPhase }: {
-  epic: string; file?: number; phase?: string; views: Record<Side, TableView>; setView: SetView; clearFile: () => void; setPhase: (phase: string | undefined) => void;
+function Summary({ members, target, file, phase, views, setView, clearFile, setPhase }: {
+  members: Schemas['ReportGroupMember'][]; target: ReportTarget; file?: number; phase?: string; views: Record<Side, TableView>; setView: SetView; clearFile: () => void; setPhase: (phase: string | undefined) => void;
 }) {
-  const q = useQuery(summaryQuery(epic));
+  const q = useQuery(summaryQuery(target));
   const [why, setWhy] = useState(false);
   const navigate = route.useNavigate();
   useEffect(() => {
@@ -75,7 +75,10 @@ function Summary({ epic, file, phase, views, setView, clearFile, setPhase }: {
   }, [navigate, q.data, views.in.picked, views.out.picked]);
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
-  const v = ofPhase(q.data, phase);
+  const whole = ofPhase(q.data, phase);
+  const v = ofPhase(whole, undefined, target.epic);
+  const owners = fileOwners(v.files, members);
+  const comparison = target.group && <Comparison v={whole} members={members} selected={target.epic} />;
   const picker = (
     <>
       <PhasePicker phases={q.data.phases} value={phase} onChange={setPhase} />
@@ -91,11 +94,11 @@ function Summary({ epic, file, phase, views, setView, clearFile, setPhase }: {
     );
   }
   if (!v.rows.length) {
-    return (
+    return (<>
       <section className="card" aria-label="Summary" style={{ minWidth: 0 }}>
         <div className="tc-bar"><span className="title">Summary</span>{picker}</div>
         <div style={{ padding: 20, color: 'var(--text-muted)' }}>{phase ? `No results for phase ${phase}.` : 'No results for files with a Phase. Upload results and link a Phase in Tool.'}</div>
-      </section>
+      </section>{comparison}</>
     );
   }
   const shown = file == null ? v.rows : v.rows.filter((r) => r.file_id === file);
@@ -110,26 +113,27 @@ function Summary({ epic, file, phase, views, setView, clearFile, setPhase }: {
           </button>
         </div>
       )}
-      <SummaryCard v={v} file={file} phase={phase} epic={epic} controls={picker} />
-      <BurndownCard epic={epic} file={file} phase={phase} files={v.files} />
+      <SummaryCard v={v} file={file} phase={phase} target={target} controls={picker} />
+      {comparison}
+      <BurndownCard target={target} file={file} phase={phase} files={v.files} />
       {(['in', 'out'] as const).map((side) => {
         const groups = v.scopes.filter((g) => g.excluded === (side === 'out'));
         const keys = new Set(groups.map((g) => g.key));
         const rows = shown.filter((r) => keys.has(r.scope_group));
-        return rows.length ? <ScopeTable phase={phase} key={side} epic={epic} v={v} side={side} groups={groups} rows={rows} view={views[side]} setView={(n) => setView(side, n)} /> : null;
+        return rows.length ? <ScopeTable owners={owners} phase={phase} key={side} target={target} v={v} side={side} groups={groups} rows={rows} view={views[side]} setView={(n) => setView(side, n)} /> : null;
       })}
     </>
   );
 }
 
 /** The cases that count, in all and per status with its share (each opens those cases in Detail), and the ring of the shares. */
-function SummaryCard({ v, file, phase, epic, controls }: {
-  v: Schemas['SummaryView']; file?: number; phase?: string; epic: string; controls: ReactNode;
+function SummaryCard({ v, file, phase, target, controls }: {
+  v: Schemas['SummaryView']; file?: number; phase?: string; target: ReportTarget; controls: ReactNode;
 }) {
   const t = statusTotals(v, file);
   const shown = v.statuses.filter((s) => !s.excluded);
   const inScope = v.scopes.filter((g) => !g.excluded).map((g) => g.key);
-  const to = (status: string[]) => ({ anken: epic, phased: true, phase, file, status, scope: v.manage_scope ? inScope : undefined });
+  const to = (status: string[]) => ({ ...target, phased: target.group ? undefined : true, phase, file, status, scope: v.manage_scope ? inScope : undefined });
   const executed = executedOf(t, v.statuses);
   return (
     <section className="card" aria-label="Summary" style={{ minWidth: 0 }}>
@@ -182,8 +186,8 @@ function SummaryCard({ v, file, phase, epic, controls }: {
  * The In scope or Out scope table: the rows of the scope groups ticked in its header, added up per file (and device or device
  * type); its Rows mode, rows per page and ticks are its own.
  */
-function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }: {
-  epic: string; phase?: string; v: Schemas['SummaryView']; side: Side; groups: Schemas['Group'][]; rows: Schemas['SummaryRow'][];
+function ScopeTable({ owners, target, phase, v, side, groups, rows: every, view, setView }: {
+  owners?: FileOwners; target: ReportTarget; phase?: string; v: Schemas['SummaryView']; side: Side; groups: Schemas['Group'][]; rows: Schemas['SummaryRow'][];
   view: TableView; setView: (next: Partial<TableView>) => void;
 }) {
   const { mode, per } = view;
@@ -236,10 +240,11 @@ function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }
     const name = nameOf(r.file_id);
     const where = mode === 'split' ? { device: r.device } : mode === 'family' ? { family: r.family } : {};
     const on = mode === 'combined' ? '' : ` on ${r.device}`;
-    const search = (status: string[]) => ({ anken: epic, phased: true, phase, status, file: r.file_id, scope: scopeOf, ...where });
+    const search = (status: string[]) => ({ ...target, phased: target.group ? undefined : true, phase, status, file: r.file_id, scope: scopeOf, ...where });
     return (
       <tr key={`${r.file_id}|${r.device}`}>
-        <td><Link to="/testing/file" search={{ anken: epic, phase, file: r.file_id }} state={{ testingOrigin: 'summary' }}
+        {owners && <AnkenCell owner={owners.get(r.file_id)} />}
+        <td><Link to="/testing/file" search={{ anken: files.get(r.file_id)?.epic ?? target.anken, phase, file: r.file_id }} state={{ testingOrigin: 'summary' }}
           className="tc-count" style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</Link></td>
         {mode === 'combined' ? <td className="num mono">{devicesIn(r.file_id)}</td> : <td>{r.device}</td>}
         {items && <td className="num mono">{r.items.length}</td>}
@@ -292,13 +297,14 @@ function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }
       <div className="tc-tool-scroll">
         <table className="tc-table tc-sum">
           <colgroup>
-            <col /><col />
+            {target.group && <col />}<col /><col />
             {items && <col className="tc-eq" />}
             {[{ key: 'total' }, ...cols].map((s) => <col key={s.key} className="tc-eq" />)}
             <col />
           </colgroup>
           <thead>
             <tr>
+              {target.group && <th>Anken</th>}
               <SortTh k="file" label="File" sort={sort} onSort={setSort} width={fileW}>
                 <ColumnResizer label="Resize the File column" width={fileW} onChange={(px) => setFileWidth(px == null ? '' : String(px))} />
               </SortTh>{th('device', mode === 'split' ? 'Device' : mode === 'family' ? 'Device type' : 'Devices', mode === 'combined')}
@@ -313,7 +319,7 @@ function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }
           </tbody>
           <tfoot>
             <tr>
-              <td>Total</td><td />
+              <td>Total</td>{target.group && <td />}<td />
               {items && <td className="num mono">{itemCount(rows)}</td>}
               <td className="num mono">{sum.total}</td>
               {cols.map((s) => <td key={s.key} className="num mono" style={{ color: countColor(s, sum.counts[s.key] ?? 0) }}>{sum.counts[s.key] ?? 0}</td>)}
@@ -335,6 +341,39 @@ function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }
         </div>
       )}
       </>}
+    </section>
+  );
+}
+
+/** Use the full phase selection, even when the other cards show just one anken. */
+function Comparison({ v, members, selected }: {
+  v: Schemas['SummaryView']; members: Schemas['ReportGroupMember'][]; selected?: string;
+}) {
+  const statuses = v.statuses.filter((s) => !s.excluded);
+  const cells = (t: ReturnType<typeof statusTotals>) => <>
+    <td className="num mono">{t.total}</td>
+    {statuses.map((s) => <td key={s.key} className="num mono" style={{ color: countColor(s, t.counts[s.key] ?? 0) }}>
+      {t.counts[s.key] ?? 0}
+    </td>)}
+    <td className="num mono">{pct(executedOf(t, statuses), t.total)}</td>
+  </>;
+  return (
+    <section className="card" style={{ minWidth: 0 }}>
+      <div className="tc-bar"><span className="title">By anken</span><span className="eyebrow">In Scope</span></div>
+      <div className="tc-tool-scroll">
+        <table className="tc-table" aria-label="By anken">
+          <thead><tr><th>Anken</th><th className="num">Total</th>
+            {statuses.map((s) => <th key={s.key} className="num">{s.label}</th>)}<th className="num">% Executed</th>
+          </tr></thead>
+          <tbody>{members.map((m) => (
+            <tr key={m.key} className={m.key === selected ? 'tc-group' : undefined}>
+              <td>{memberLabel(m)} {m.key === selected && <strong>Selected</strong>}</td>
+              {cells(statusTotals(ofPhase(v, undefined, m.key)))}
+            </tr>
+          ))}</tbody>
+          <tfoot><tr><td>Total</td>{cells(statusTotals(v))}</tr></tfoot>
+        </table>
+      </div>
     </section>
   );
 }

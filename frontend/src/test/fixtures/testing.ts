@@ -64,7 +64,7 @@ const items = (from: number, to: number) => Array.from({ length: to - from }, (_
 export const summary = {
   manage_scope: true, show_total_item: true,
   statuses, scopes,
-  files: [{ id: 7, name: 'TC_Sample_02.xlsx', task: TASK, function: 'Login', phase: 'ITA' }, { id: 8, name: 'TC_Sample_04.xlsx', task: null, function: null, phase: 'ITB' }],
+  files: [{ id: 7, epic: 'PAY-1100', name: 'TC_Sample_02.xlsx', task: TASK, function: 'Login', phase: 'ITA' }, { id: 8, epic: 'PAY-1100', name: 'TC_Sample_04.xlsx', task: null, function: null, phase: 'ITB' }],
   phases: ['ITA', 'ITB'],
   rows: [
     { scope_group: 'FPT', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: counts({ OK: 10, NG: 2, 'NG-OK': 1, Pending: 1, NYS: 6 }), total: 20, items: items(0, 20) },
@@ -115,4 +115,12 @@ export const fileView = {
     kase({ case_no: 'E2', sheet: 'Login extra', row: 4, status: 'OK', result: 'OK' }),
     kase({ case_no: 'E3', sheet: 'Login extra', row: 5, status: 'OK', result: 'OK', test_date: null, missing_data: true }),
   ],
+};
+
+export const release = {
+  id: 12, name: 'Release A',
+  members: ['PAY-1100', 'PAY-1300', 'PAY-1420'].map((key) => ({ key, title: '', prefix: null })),
+};
+export const releaseSummary = {
+  ...summary, files: [summary.files[0], { ...summary.files[1], epic: 'PAY-1300', name: summary.files[0].name }],
 };

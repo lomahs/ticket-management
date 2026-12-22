@@ -54,6 +54,7 @@ import tracker.domain.Permission;
 import tracker.domain.Role;
 import tracker.domain.StepKind;
 import tracker.domain.Worklog;
+import tracker.domain.testing.TestCase;
 
 /** A viewer only ever receives the anken they may see; `an` is a member of PAY-1100 only, `zoe` of PAY-1300 only. */
 @DemoTest
@@ -68,6 +69,8 @@ class AnkenScopeApiTest extends ApiTestSupport {
     /** A PIM whose anken scope is limited to their membership (PAY-1100); see {@link #pimOfPay1100Only()}. */
     static final String PIM = "pia@acme.vn";
     static final String CURRENT_RUN = "/api/v1/testing/{epic}/runs/current";
+    static final String GROUPS = "/api/v1/testing-groups";
+    static final String GROUP = GROUPS + "/{id}";
     static final String FILE_DETAIL = "/api/v1/testing/{epic}/files/{id}";
     /** A sub-task of PAY-1100. */
     static final String PAY_1100_SUBTASK = "PAY-1213";
@@ -273,6 +276,11 @@ class AnkenScopeApiTest extends ApiTestSupport {
                 Arguments.of("/api/v1/testing/{epic}/burndown", List.of("/api/v1/testing/PAY-1300/burndown"), "/api/v1/testing/PAY-1100/burndown"),
                 Arguments.of("/api/v1/testing/{epic}/cases", List.of("/api/v1/testing/PAY-1300/cases"), "/api/v1/testing/PAY-1100/cases"),
                 Arguments.of("/api/v1/testing/{epic}/tasks", List.of("/api/v1/testing/PAY-1300/tasks"), "/api/v1/testing/PAY-1100/tasks"),
+                Arguments.of(GROUPS, List.of(), GROUPS),
+                Arguments.of(GROUP + "/summary", List.of(GROUP + "/summary?metadata=true"), GROUP + "/summary"),
+                Arguments.of(GROUP + "/daily", List.of(), GROUP + "/daily"),
+                Arguments.of(GROUP + "/burndown", List.of(GROUP + "/burndown?epic=PAY-1300"), GROUP + "/burndown"),
+                Arguments.of(GROUP + "/cases", List.of(GROUP + "/cases?epic=PAY-1300"), GROUP + "/cases"),
                 Arguments.of("/api/v1/testing/config", List.of("/api/v1/testing/config"), "/api/v1/testing/config"),
                 Arguments.of("/api/v1/anken/{epic}/matrix", List.of("/api/v1/anken/PAY-1300/matrix"), "/api/v1/anken/PAY-1100/matrix"),
                 Arguments.of("/api/v1/daily", List.of("/api/v1/daily?" + other), "/api/v1/daily?anken=PAY-1100"),
@@ -319,6 +327,20 @@ class AnkenScopeApiTest extends ApiTestSupport {
                 Arguments.of("/api/v1/leaves/template", List.of("/api/v1/leaves/template"), "/api/v1/leaves/template"));
     }
 
+    /** A dated case reaches Daily and Detail. A linked function without a plan also appears on the burndown. */
+    private String seedReportGroup(String pattern) throws Exception {
+        var epics = List.of("PAY-1100", "PAY-1300");
+        for (String epic : epics) {
+            var test = new TestCase("Login", "Phone", 3, "1", "FPT", "OK", "2026-10-05", epic, "", "");
+            long file = testing.upload(epic, epic + ".xlsx", 1, List.of(test), "test", Instant.now().toString());
+            testing.setTask(file, "Prepare", epic + "-task", "Execute");
+            testing.link(file, epic + "-function");
+        }
+        var created = call(json(post(GROUPS), Map.of("name", "Scope " + pattern.substring(pattern.lastIndexOf('/') + 1), "epics", epics)));
+        assertThat(created.status()).as(created.text()).isEqualTo(201);
+        return created.json().get("id").asText();
+    }
+
     @ParameterizedTest(name = "{0}")
     @MethodSource("scopedGets")
     void noEndpointLeaksAnotherAnken(String pattern, List<String> probes, String plain) throws Exception {
@@ -328,6 +350,11 @@ class AnkenScopeApiTest extends ApiTestSupport {
             pimOfPay1100Only();
             viewer = PIM;
             assertThat(call(post("/api/v1/testing/PAY-1100/runs/load").with(as(viewer))).status()).isEqualTo(202);
+        } else if (pattern.startsWith(GROUPS)) {
+            String id = seedReportGroup(pattern);
+            probes = probes.stream().map(url -> url.replace("{id}", id)).toList();
+            plain = plain.replace("{id}", id);
+            assertThat(call(get(plain)).text()).as("admin sees both members on " + plain).contains("PAY-1100", "PAY-1300");
         } else if (pattern.equals(FILE_DETAIL)) {
             // Both uploads exist, so a missing file cannot mask a missing anken check.
             String at = Instant.now().toString();
@@ -338,7 +365,15 @@ class AnkenScopeApiTest extends ApiTestSupport {
         }
         for (String url : probes) {
             Res r = call(get(url).with(as(viewer)));
-            if (pattern.equals(CURRENT_RUN) || pattern.equals(FILE_DETAIL)) assertThat(r.status()).as(url).isEqualTo(404);
+            if (pattern.startsWith(GROUPS) && url.contains("?epic=")) {
+                assertThat(problem(r, 404, "not_found").at("/errors/0/field").asText()).isEqualTo("group");
+                assertThat(r.text()).doesNotContain("PAY-1300");
+            } else if (pattern.equals(CURRENT_RUN) || pattern.equals(FILE_DETAIL)) {
+                assertThat(r.status()).as(url).isEqualTo(404);
+            } else if (pattern.startsWith(GROUPS)) {
+                assertThat(r.status()).as(url).isEqualTo(200);
+                assertThat(r.text()).contains("PAY-1100");
+            }
             if (r.status() != 404) {
                 assertThat(r.status()).as(url + " " + r.text()).isEqualTo(200);
                 assertThat(r.text()).as(url).doesNotContain("PAY-13").doesNotContain("\"" + OUTSIDER + "\"").doesNotContain("Zoe Outsider");
@@ -346,6 +381,12 @@ class AnkenScopeApiTest extends ApiTestSupport {
         }
         Res r = call(get(plain).with(as(viewer)));
         assertThat(r.status()).as(plain + " " + r.text()).isEqualTo(200);
+        if (pattern.equals(GROUPS)) {
+            assertThat(r.json().findValuesAsText("key")).isNotEmpty().containsOnly("PAY-1100");
+        } else if (pattern.startsWith(GROUP + "/")) {
+            String single = "/api/v1/testing/PAY-1100" + pattern.substring(GROUP.length());
+            assertThat(r.json()).as(plain).isEqualTo(call(get(single).with(as(viewer))).json());
+        }
         for (String epic : Dataset.TRACKED_EPICS) {
             if (!epic.equals("PAY-1100")) {
                 assertThat(r.text()).as(plain).doesNotContain(epic);

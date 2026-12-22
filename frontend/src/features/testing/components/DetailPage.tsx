@@ -7,14 +7,14 @@ import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { REACH } from '../model/file';
 import type { Reach } from '../search';
-import { casesQuery, testingMetadataQuery } from '../api';
+import { casesQuery, testingMetadataQuery, type ReportTarget } from '../api';
 import { PhasePicker } from './TableBits';
 import type { SortBy } from '../model/sort';
 import { filesOfPhase, ofPhase } from '../model/summary';
 import { filterCases, sortCases, type CaseKey } from '../model/detail';
 import { CaseTable } from './CaseTable';
 import { FilterChip } from './StatusCells';
-import { TestingHead, WithAnken } from './TestingTabs';
+import { TestingHead, WithReport, fileOwners, type FileOwners } from './TestingTabs';
 
 const route = getRouteApi('/app/testing/detail');
 const PAGE = 50;
@@ -22,17 +22,17 @@ export function DetailPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%', minWidth: 0 }}>
       <TestingHead at="/testing/detail" title="Detail" />
-      <WithAnken>{(epic) => <Meta epic={epic} />}</WithAnken>
+      <WithReport>{(target, members) => <Meta target={target} members={members} />}</WithReport>
     </div>
   );
 }
 
 /** The statuses, scope groups and files come with the Summary. */
-function Meta({ epic }: { epic: string }) {
-  const q = useQuery(testingMetadataQuery(epic));
+function Meta({ target, members }: { target: ReportTarget; members: Schemas['ReportGroupMember'][] }) {
+  const q = useQuery(testingMetadataQuery(target));
   if (q.isPending) return <Loading />;
   if (q.isError) return <QueryError error={q.error} />;
-  return <Detail key={epic} epic={epic} v={q.data} />;
+  return <Detail target={target} v={q.data} owners={fileOwners(q.data.files, members)} />;
 }
 
 /** Detail's normal order: by file, each file's cases as the tool lists them. */
@@ -46,12 +46,14 @@ function caseOptions(rows: Schemas['CaseRow'][]) {
   };
 }
 
-function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] }) {
+function Detail({ target, v: whole, owners }: { owners?: FileOwners; target: ReportTarget; v: Schemas['SummaryView'] }) {
   const search = route.useSearch();
-  const eligible = useMemo(() => search.phased ? whole.files.filter((f) => f.phase != null) : whole.files, [whole.files, search.phased]);
+  const phased = !!target.group || search.phased;
+  const eligible = useMemo(() => whole.files.filter((f) => (!phased || f.phase != null)
+    && (!target.epic || f.epic === target.epic)), [whole.files, phased, target.epic]);
   const v = ofPhase({ ...whole, files: eligible }, search.phase);
-  const ids = useMemo(() => search.phased && !search.phase ? new Set(eligible.map((f) => f.id)) : filesOfPhase(eligible, search.phase),
-    [eligible, search.phase, search.phased]);
+  const ids = useMemo(() => phased && !search.phase ? new Set(eligible.map((f) => f.id)) : filesOfPhase(eligible, search.phase),
+    [eligible, search.phase, phased]);
   const navigate = route.useNavigate();
   const review = v.statuses.filter((s) => s.review).map((s) => s.key);
   const counting = useMemo(() => v.scopes.filter((g) => !g.excluded).map((g) => g.key), [v.scopes]);
@@ -70,7 +72,7 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
   const [page, setPage] = useState(0);
   // the server's order of the statuses, so the same set is one query
   const asked = v.statuses.map((s) => s.key).filter((k) => statuses.includes(k));
-  const cases = useQuery(casesQuery(epic, asked, search.file));
+  const cases = useQuery(casesQuery(target, asked, search.file));
   const set = (patch: Partial<typeof search>) => { setPage(0); void navigate({ search: (s) => ({ ...s, ...patch }) }); };
   const toggle = (list: string[], k: string) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
   const files = new Map(v.files.map((f) => [f.id, f.name]));
@@ -80,7 +82,7 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
   const checkSelection = cases.isSuccess && asked.length > 0 && Boolean(
     (search.device && !options.devices.includes(search.device)) ||
     (search.family && !options.families.includes(search.family)) || (pic && !options.pics.includes(pic)));
-  const full = useQuery({ ...casesQuery(epic, [], search.file), enabled: checkSelection });
+  const full = useQuery({ ...casesQuery(target, [], search.file), enabled: checkSelection });
   const { devices, families, pics } = useMemo(() => {
     if (!checkSelection || !full.data) return options;
     return caseOptions(full.data.filter((c) => ids == null || ids.has(c.file_id)));
@@ -118,13 +120,13 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <Seg<Reach> outline label="Cases in scope" items={REACH} value={reach} onPick={(value) => set({ reach: value === 'all' ? undefined : value })} />
-          {search.phased && <Button size="sm" iconAfter="x" aria-label="Clear phased files filter"
+          {!target.group && search.phased && <Button size="sm" iconAfter="x" aria-label="Clear phased files filter"
             onClick={() => set({ phased: undefined })}>Files with a Phase</Button>}
           <PhasePicker phases={whole.phases} value={search.phase} onChange={(p) => set({ phase: p, file: undefined, sheet: undefined })} />
           <select className="tc-select" aria-label="File" value={search.file ?? ''} style={{ width: 200 }}
             onChange={(e) => set({ sheet: undefined, file: e.target.value ? Number(e.target.value) : undefined })}>
             <option value="">Every file</option>
-            {v.files.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            {v.files.map((f) => <option key={f.id} value={f.id}>{target.group ? f.epic + ' · ' : ''}{f.name}</option>)}
           </select>
           {search.sheet && (
             <Button appearance="secondary" size="sm" iconAfter="x" title={sheets.join(', ')} aria-label={`Clear sheet filter for ${sheets.join(', ')}`}
@@ -165,7 +167,7 @@ function Detail({ epic, v: whole }: { epic: string; v: Schemas['SummaryView'] })
           )}
         </div>
         {cases.isError ? <QueryError error={cases.error} /> : cases.isPending ? <Loading /> : (
-          <CaseTable rows={shown.slice(at * PAGE, (at + 1) * PAGE)} files={files} statuses={v.statuses} manageScope={v.manage_scope}
+          <CaseTable rows={shown.slice(at * PAGE, (at + 1) * PAGE)} files={files} owners={owners} statuses={v.statuses} manageScope={v.manage_scope}
             sort={sort} onSort={(x) => { setPage(0); setSort(x); }} empty="No case matches these filters." />
         )}
       </section>

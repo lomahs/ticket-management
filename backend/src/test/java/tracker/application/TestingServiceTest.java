@@ -93,6 +93,7 @@ class TestingServiceTest {
 
         assertThat(testing.summary(SCOPE, EPIC).files()).isEmpty();
         assertThat(testing.summary(SCOPE, EPIC).rows()).isEmpty();
+        assertThat(testing.summary(SCOPE, EPIC, true).files()).extracting(TestingService.FileInfo::epic).containsExactly(EPIC);
         assertThat(testing.summary(SCOPE, EPIC, true).files()).extracting(TestingService.FileInfo::id).containsExactly(id);
         assertThat(testing.daily(SCOPE, EPIC).rows()).isEmpty();
         assertThat(testing.cases(SCOPE, EPIC, List.of())).isEmpty();

@@ -34,30 +34,70 @@ export const fileQuery = (epic: string, id: number) => ({
   queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/files/{id}', { params: { path: { epic, id } } })),
 });
 
-export const summaryQuery = (epic: string) => ({
-  queryKey: key(epic, 'summary'),
-  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/summary', path(epic))),
+export type ReportTarget = { anken: string; group?: undefined; epic?: undefined }
+  | { anken?: string; group: number; epic?: string };
+
+const groupKey = ['testing', 'groups'] as const;
+export const groupsQuery = {
+  queryKey: [...groupKey, 'list'],
+  queryFn: () => unwrap(http.GET('/api/v1/testing-groups')),
+};
+
+export function useSaveGroup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id?: number; body: Schemas['ReportGroupIn'] }) => id
+      ? unwrap(http.PUT('/api/v1/testing-groups/{id}', { params: { path: { id } }, body }))
+      : unwrap(http.POST('/api/v1/testing-groups', { body })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: groupKey }),
+  });
+}
+
+export function useDeleteGroup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => unwrap(http.DELETE('/api/v1/testing-groups/{id}', { params: { path: { id } } })),
+    onSuccess: () => qc.invalidateQueries({ queryKey: groupKey }),
+  });
+}
+
+const reportKey = (t: ReportTarget, ...parts: unknown[]) => t.group === undefined
+  ? key(t.anken, ...parts) : [...groupKey, t.group, ...parts];
+
+export const summaryQuery = (t: ReportTarget, metadata = false) => ({
+  queryKey: reportKey(t, metadata ? 'metadata' : 'summary'),
+  queryFn: () => {
+    const query = metadata ? { metadata } : {};
+    return t.group === undefined
+      ? unwrap(http.GET('/api/v1/testing/{epic}/summary', { params: { path: { epic: t.anken }, query } }))
+      : unwrap(http.GET('/api/v1/testing-groups/{id}/summary', { params: { path: { id: t.group }, query } }));
+  },
 });
 
-/** Filter options without computing the Summary rows. */
-export const testingMetadataQuery = (epic: string) => ({
-  queryKey: key(epic, 'metadata'),
-  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/summary', { params: { path: { epic }, query: { metadata: true } } })),
+export const testingMetadataQuery = (t: ReportTarget) => summaryQuery(t, true);
+
+export const dailyQuery = (t: ReportTarget) => ({
+  queryKey: reportKey(t, 'daily'),
+  queryFn: () => t.group === undefined
+    ? unwrap(http.GET('/api/v1/testing/{epic}/daily', path(t.anken)))
+    : unwrap(http.GET('/api/v1/testing-groups/{id}/daily', { params: { path: { id: t.group } } })),
 });
 
-export const dailyQuery = (epic: string) => ({
-  queryKey: key(epic, 'daily'),
-  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/daily', path(epic))),
+export const burndownQuery = (t: ReportTarget, file?: number, phase?: string) => ({
+  queryKey: reportKey(t, 'burndown', file ?? null, phase ?? null, t.epic ?? null),
+  queryFn: () => t.group === undefined
+    ? unwrap(http.GET('/api/v1/testing/{epic}/burndown', { params: { path: { epic: t.anken }, query: { file, phase } } }))
+    : unwrap(http.GET('/api/v1/testing-groups/{id}/burndown', { params: { path: { id: t.group }, query: { epic: t.epic, file, phase } } })),
 });
 
-export const burndownQuery = (epic: string, file?: number, phase?: string) => ({
-  queryKey: key(epic, 'burndown', file ?? null, phase ?? null),
-  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/burndown', { params: { path: { epic }, query: { ...(file ? { file } : {}), ...(phase ? { phase } : {}) } } })),
-});
-
-export const casesQuery = (epic: string, statuses: string[], file?: number) => ({
-  queryKey: key(epic, 'cases', statuses, file ?? null),
-  queryFn: () => unwrap(http.GET('/api/v1/testing/{epic}/cases', { params: { path: { epic }, query: { file, status: statuses.length ? statuses : undefined } } })),
+export const casesQuery = (t: ReportTarget, statuses: string[], file?: number) => ({
+  queryKey: reportKey(t, 'cases', statuses, file ?? null, t.epic ?? null),
+  queryFn: () => {
+    const query = { file, status: statuses.length ? statuses : undefined };
+    return t.group === undefined
+      ? unwrap(http.GET('/api/v1/testing/{epic}/cases', { params: { path: { epic: t.anken }, query } }))
+      : unwrap(http.GET('/api/v1/testing-groups/{id}/cases', { params: { path: { id: t.group }, query: { ...query, epic: t.epic } } }));
+  },
 });
 
 /** A write of the anken's test cases: the answer is the new Tool view, and the anken's other Testing queries are invalidated. */
@@ -71,7 +111,10 @@ function useTestingWrite<A>(epic: string, fn: (args: A) => Promise<Schemas['Sour
     onError: () => { void qc.invalidateQueries({ queryKey: key(epic, 'source') }); },
     onSuccess: (view) => {
       qc.setQueryData(key(epic, 'source'), view);
-      return qc.invalidateQueries({ queryKey: key(epic), predicate: (q) => q.queryKey[2] !== 'source' });
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: key(epic), predicate: (q) => q.queryKey[2] !== 'source' }),
+        qc.invalidateQueries({ queryKey: groupKey }),
+      ]);
     },
   });
 }
@@ -153,7 +196,10 @@ export function useAutoLink(epic: string) {
     onError: () => { void qc.invalidateQueries({ queryKey: key(epic, 'source') }); },
     onSuccess: (view) => {
       qc.setQueryData(key(epic, 'source'), view.source);
-      return qc.invalidateQueries({ queryKey: key(epic), predicate: (q) => q.queryKey[2] !== 'source' });
+      return Promise.all([
+        qc.invalidateQueries({ queryKey: key(epic), predicate: (q) => q.queryKey[2] !== 'source' }),
+        qc.invalidateQueries({ queryKey: groupKey }),
+      ]);
     },
   });
 }

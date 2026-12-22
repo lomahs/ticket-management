@@ -5,13 +5,13 @@ import type { Schemas } from '../../../shared/api/types';
 import { Icon, IconButton } from '../../../shared/ds';
 import { BurndownChart } from '../../../shared/ui/BurndownChart';
 import { Loading, QueryError } from '../../../shared/ui/states';
-import { burndownQuery } from '../api';
+import { burndownQuery, type ReportTarget } from '../api';
 import { functionLabel } from '../model/tone';
 
 /** Summary's burndown: cases left to test per day, of the phase and file Summary shows. Plan from the Create hours of the Detail plan, actual from the uploaded results. */
-export function BurndownCard({ epic, file, phase, files }: { epic: string; file?: number; phase?: string; files: Schemas['FileInfo'][] }) {
+export function BurndownCard({ target, file, phase, files }: { target: ReportTarget; file?: number; phase?: string; files: Schemas['FileInfo'][] }) {
   const today = useMeta().data?.today;
-  const q = useQuery(burndownQuery(epic, file, phase));
+  const q = useQuery(burndownQuery(target, file, phase));
   const [how, setHow] = useState(false);
   const byId = new Map(files.map((f) => [f.id, f]));
   // Linked files with no Create plan stay out of Plan and Actual (2026-12-20): they are listed so the link gets fixed.
@@ -39,7 +39,7 @@ export function BurndownCard({ epic, file, phase, files }: { epic: string; file?
           <div className="tc-warn" role="status">
             <Icon name="triangle-alert" size={14} />
             <span>
-              Missing a Create plan link, so left out of Plan and Actual: {unplanned.map((f) => (f.task && f.function
+              Missing a Create plan link, so left out of Plan and Actual: {unplanned.map((f) => (target.group ? f.epic + ' · ' : '') + (f.task && f.function
                 ? `${f.name} (${functionLabel(f.task, f.function)})` : f.name)).join(', ')}. Plan the function's Create step on the Detail
               plan or give its Create sub-task an estimate.
             </span>

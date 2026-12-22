@@ -7,13 +7,13 @@ import { D, dm, WDN, ymd } from '../../../shared/format/dates';
 import { Legend } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { useMeta } from '../../../shared/api/queries';
-import { dailyQuery, testingMetadataQuery } from '../api';
+import { dailyQuery, testingMetadataQuery, type ReportTarget } from '../api';
 import { filesOfPhase } from '../model/summary';
 import { pivot, roundedPlan, sortDaily, type DailyCounts, type DailyFilter, type DailyKey } from '../model/daily';
 import type { SortBy } from '../model/sort';
 import { functionLabel } from '../model/tone';
 import { countColor, SortTh, PhasePicker } from './TableBits';
-import { TestingHead, WithAnken } from './TestingTabs';
+import { TestingHead, WithReport, AnkenCell, fileOwners, type FileOwners } from './TestingTabs';
 
 /** Daily's normal order: the days newest first. */
 const NEWEST_FIRST: SortBy<DailyKey> = { key: 'date', dir: 'desc' };
@@ -25,18 +25,18 @@ export function DailyPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%', minWidth: 0 }}>
       <TestingHead at="/testing/daily" title="Daily" />
-      <WithAnken>{(epic) => <Daily epic={epic} />}</WithAnken>
+      <WithReport>{(target, members) => <Daily target={target} members={members} />}</WithReport>
     </div>
   );
 }
 
-function Daily({ epic }: { epic: string }) {
+function Daily({ target, members }: { target: ReportTarget; members: Schemas['ReportGroupMember'][] }) {
   const f = route.useSearch();
   const navigate = route.useNavigate();
-  const daily = useQuery(dailyQuery(epic));
-  const meta = useQuery(testingMetadataQuery(epic));
+  const daily = useQuery(dailyQuery(target));
+  const meta = useQuery(testingMetadataQuery(target));
   const today = useMeta().data?.today;
-  const ids = filesOfPhase(meta.data?.files ?? [], f.phase);
+  const ids = filesOfPhase(meta.data?.files ?? [], f.phase, target.epic);
   const rows = (daily.data?.rows ?? []).filter((r) => ids == null || ids.has(r.file_id));
   const devices = [...new Set(rows.map((r) => r.device))].sort();
   const pics = [...new Set(rows.map((r) => r.pic).filter(Boolean))].sort();
@@ -62,7 +62,7 @@ function Daily({ epic }: { epic: string }) {
         <PhasePicker phases={meta.data.phases} value={f.phase} onChange={(p) => set({ phase: p, file: undefined })} />
         <select className="tc-select" aria-label="File" value={f.file ?? ''} style={{ width: 200 }} onChange={(e) => set({ file: e.target.value ? Number(e.target.value) : undefined })}>
           <option value="">Every file</option>
-          {files.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+          {files.map((x) => <option key={x.id} value={x.id}>{target.group ? x.epic + ' · ' : ''}{x.name}</option>)}
         </select>
         <select className="tc-select" aria-label="Device" value={device ?? ''} style={{ width: 180 }} onChange={(e) => set({ device: e.target.value || undefined })}>
           <option value="">Every device</option>
@@ -80,7 +80,7 @@ function Daily({ epic }: { epic: string }) {
       ) : (
         <>
           <Bars days={p.days} byDay={p.byDay} planByDay={p.planByDay} plan={p.plan} />
-          <DailyTable p={p} files={meta.data.files} statuses={meta.data.statuses} />
+          <DailyTable owners={fileOwners(files, members)} p={p} files={meta.data.files} statuses={meta.data.statuses} />
         </>
       )}
     </>
@@ -123,7 +123,7 @@ function Bars({ days, byDay, planByDay, plan }: { days: string[]; byDay: Record<
 const planText = (n: number) => String(roundedPlan(n));
 
 /** Each day, then its files, then each device and PIC of a file, with the results by status, and the plan. */
-function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files: Schemas['FileInfo'][]; statuses: Schemas['Status'][] }) {
+function DailyTable({ owners, p, files, statuses }: { owners?: FileOwners; p: ReturnType<typeof pivot>; files: Schemas['FileInfo'][]; statuses: Schemas['Status'][] }) {
   const [sort, setSort] = useState<SortBy<DailyKey> | null>(null); // null: the normal order, newest day first
   const [closedDays, setClosedDays] = useState<string[]>([]);
   const [closedFiles, setClosedFiles] = useState<string[]>([]);
@@ -159,7 +159,7 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
         <table className="tc-table">
           <thead>
             <tr>
-              {th('date', 'Date')}{th('file', 'File')}{th('device', 'Device')}{th('pic', 'PIC')}
+              {th('date', 'Date')}{owners && <th>Anken</th>}{th('file', 'File')}{th('device', 'Device')}{th('pic', 'PIC')}
               {th('total', 'Total', true)}
               {cols.map((s) => th(`s:${s.key}`, s.label, true, countColor(s, 1)))}
               {th('executed', 'Executed', true)}{th('plan', 'Plan', true)}
@@ -172,7 +172,7 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
               return (
                 <Fragment key={d.date}>
                   <tr className="tc-day">
-                    <td colSpan={4}>
+                    <td colSpan={owners ? 5 : 4}>
                       <span className="tc-daily-row">
                         <IconButton icon={dayOpen ? 'chevron-down' : 'chevron-right'} size="sm" label={`${dayOpen ? 'Hide' : 'Show'} the files of ${ymd(d.date)}`}
                           aria-expanded={dayOpen} onClick={() => setClosedDays((c) => (dayOpen ? [...c, d.date] : c.filter((x) => x !== d.date)))} />
@@ -191,6 +191,7 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
                       <Fragment key={key}>
                         <tr className="tc-group">
                           <td />
+                          {owners && <AnkenCell owner={owners.get(x.fileId)} />}
                           <td colSpan={3}>
                             <span className="tc-daily-row" style={{ minWidth: 280 }}>
                               {x.rows.length > 0 && (
@@ -208,7 +209,7 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
                         </tr>
                         {fileOpen && x.rows.map((r) => (
                           <tr key={`${r.device}|${r.pic}`} className="tc-sub">
-                            <td /><td />
+                            <td />{owners && <td />}<td />
                             <td>{r.device}</td>
                             <td>{r.pic || <span className="muted">—</span>}</td>
                             {figures(r, false)}
@@ -224,7 +225,7 @@ function DailyTable({ p, files, statuses }: { p: ReturnType<typeof pivot>; files
           </tbody>
           <tfoot>
             <tr>
-              <td colSpan={4}>Total</td>
+              <td colSpan={owners ? 5 : 4}>Total</td>
               {figures(p.totals, p.plan)}
               <td className="num mono">{p.totals.pics || ''}</td>
             </tr>

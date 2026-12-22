@@ -7,6 +7,7 @@ import type { CaseKey } from '../model/detail';
 import type { SortBy } from '../model/sort';
 import { StatusChip } from './StatusCells';
 import { SortTh } from './TableBits';
+import { AnkenCell, type FileOwners } from './TestingTabs';
 
 /** A ticket id that is a Jira key of a synced project opens the ticket (a bug tracker's own ids look the same). */
 const JIRA_KEY = /^([A-Z][A-Z0-9]+)-\d+$/;
@@ -16,8 +17,8 @@ const COLUMNS: [CaseKey, string][] = [
   ['test_date', 'Date'], ['pic', 'PIC'], ['ticket_id', 'Ticket'], ['note', 'Note'],
 ];
 
-export function CaseTable({ rows, files, statuses, manageScope, sort, onSort, empty, missing }: {
-  rows: Schemas['CaseRow'][]; files?: Map<number, string>; statuses: Schemas['Status'][]; manageScope: boolean;
+export function CaseTable({ rows, files, owners, statuses, manageScope, sort, onSort, empty, missing }: {
+  rows: Schemas['CaseRow'][]; files?: Map<number, string>; owners?: FileOwners; statuses: Schemas['Status'][]; manageScope: boolean;
   sort: SortBy<CaseKey> | null; onSort: (sort: SortBy<CaseKey> | null) => void; empty: string;
   missing?: (row: Schemas['CaseRow']) => boolean;
 }) {
@@ -28,12 +29,14 @@ export function CaseTable({ rows, files, statuses, manageScope, sort, onSort, em
       <table className="tc-table" aria-label="Cases">
         <thead>
           <tr>
+            {owners && <th>Anken</th>}
             {columns.map(([k, l]) => <SortTh key={k} k={k} label={l} sort={sort} onSort={onSort} />)}
           </tr>
         </thead>
         <tbody>
           {rows.map((c) => (
             <tr key={`${c.file_id}|${c.sheet}|${c.device}|${c.row}`}>
+              {owners && <AnkenCell owner={owners.get(c.file_id)} />}
               {files && <td className="ellipsis" style={{ maxWidth: 200 }} title={files.get(c.file_id)}>{files.get(c.file_id) ?? c.file_id}</td>}
               <td style={{ whiteSpace: 'nowrap' }}>{c.sheet} <span className="muted mono">· {c.row}</span></td>
               <td>{c.device}</td>
