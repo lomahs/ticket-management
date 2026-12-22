@@ -116,7 +116,7 @@ class TestingPersistenceTest {
     }
 
     @Test
-    void untrackIsAtomicAndScopedToTheExactRelativeNameAndAnken() {
+    void untrackKeepsTheUploadAndLinkAndIsScopedToTheExactRelativeNameAndAnken() {
         String name = "ITA/A.xlsx";
         long id = repo.upload(EPIC, name, 1, List.of(tc(3, "OK")), "Minh", AT);
         repo.setTask(id, "PAY-9101", "ITA Execute");
@@ -129,8 +129,9 @@ class TestingPersistenceTest {
 
         repo.untrack(EPIC, name, "Lan", AT);
         assertThat(repo.untracked(EPIC)).containsExactly(name);
-        assertThat(repo.files(EPIC)).extracting(TestFile::name).containsExactly("ITB/A.xlsx");
-        assertThat(jdbc.sql("SELECT count(*) FROM test_case WHERE file_id = :id").param("id", id).query(Integer.class).single()).isZero();
+        assertThat(repo.files(EPIC)).extracting(TestFile::name, TestFile::functionName)
+                .containsExactlyInAnyOrder(tuple(name, "Login"), tuple("ITB/A.xlsx", null));
+        assertThat(repo.cases(EPIC, id)).hasSize(1);
         assertThat(repo.files("PAY-2000")).extracting(TestFile::name).containsExactly(name);
         assertThat(repo.untracked("PAY-2000")).isEmpty();
     }

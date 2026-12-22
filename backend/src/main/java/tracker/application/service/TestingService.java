@@ -255,11 +255,15 @@ public class TestingService {
         for (String name : names) {
             TestFile f = stored.get(name);
             Loaded l = p == null ? null : p.files().get(name);
+            List<TestCase> up = f == null ? List.of() : storedCases.getOrDefault(f.id(), List.of());
             if (untracked.contains(name)) {
-                if (l != null) rows.add(new FileRow(null, name, "untracked", false, 0, 0, 0, null, null, null, null, null, null, null, null));
+                // Left out of workbook actions; its last upload and link still count (2026-12-22).
+                if (l != null || f != null) rows.add(f == null
+                        ? new FileRow(null, name, "untracked", false, 0, 0, 0, null, null, null, null, null, null, null, null)
+                        : new FileRow(f.id(), name, "untracked", false, 0, TestFigures.functionCounts(up, c).total(), 0, null,
+                                f.taskKey(), j.taskName(f), f.functionName(), f.uploadedAt(), f.uploadedBy(), j.phaseOf(f), null));
                 continue;
             }
-            List<TestCase> up = f == null ? List.of() : storedCases.getOrDefault(f.id(), List.of());
             String state;
             int changed = 0;
             int cases;

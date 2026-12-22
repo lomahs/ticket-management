@@ -551,12 +551,12 @@ function Workbook({ epic, file: f, phases, onPhase, tasks, write, showWorkbookCo
           {f.id == null ? f.name : <Link className="tc-count" to="/testing/file" state={{ testingOrigin: 'tool' }}
             search={{ anken: epic, file: f.id, phase: f.phase ?? undefined }}>{f.name}</Link>}
         </div>
-        {f.id != null && f.state !== 'untracked' && (
-          editing && write ? <LinkPicker file={f} phases={phases} onPhase={onPhase} tasks={tasks} busy={linking} onTask={onTask} onFunction={onFunction} close={() => setPicker('closed')} />
+        {f.id != null && (
+          editing && write && f.state !== 'untracked' ? <LinkPicker file={f} phases={phases} onPhase={onPhase} tasks={tasks} busy={linking} onTask={onTask} onFunction={onFunction} close={() => setPicker('closed')} />
             : <div className="tc-tool-line">
               {f.function ? linked : <span className={f.state === 'missing' ? 'tc-unlinked tc-unlinked-missing' : 'tc-unlinked'}><Icon name="link" size={14} /> {linked ?? (f.phase ? 'Task not linked' : 'Not linked')}</span>}
-              {write && (!linkNext || canDetect) && <IconButton autoFocus={picker === 'closed'} size="sm" icon="pencil" label={`Edit the link of ${f.name}`} disabled={linking} onClick={edit} />}
-              {write && canDetect && !linkNext && <Button appearance="subtle" size="sm" iconBefore="wand-sparkles" disabled={linking} onClick={detect}>Auto-detect</Button>}
+              {write && f.state !== 'untracked' && (!linkNext || canDetect) && <IconButton autoFocus={picker === 'closed'} size="sm" icon="pencil" label={`Edit the link of ${f.name}`} disabled={linking} onClick={edit} />}
+              {write && f.state !== 'untracked' && canDetect && !linkNext && <Button appearance="subtle" size="sm" iconBefore="wand-sparkles" disabled={linking} onClick={detect}>Auto-detect</Button>}
             </div>
         )}
         {write && f.task_key && !f.function && f.suggestion && f.state !== 'untracked' && !editing
@@ -613,7 +613,9 @@ function RowMenu({ f, busy, tool, clear, remove, track }: {
           )}
           {f.state === 'untracked'
             ? <MenuItem onSelect={() => { close(); track(); }}><Icon name="rotate-ccw" size={14} />Track again</MenuItem>
-            : <MenuItem onSelect={() => { close(); remove(); }}><Icon name="trash-2" size={14} />{missing ? 'Remove' : 'Delete…'}</MenuItem>}
+            : <MenuItem onSelect={() => { close(); remove(); }}>
+              <Icon name={missing ? 'trash-2' : 'eye-off'} size={14} />{missing ? 'Remove' : 'Stop tracking…'}
+            </MenuItem>}
         </>
       )}
     </Menu>
@@ -716,7 +718,7 @@ function ClearLines({ r }: { r: ClearResult }) {
 function RemoveDialog({ f, busy, close, confirm }: { f: FileRow; busy: boolean; close: () => void; confirm: () => void }) {
   useEscape(close, !busy);
   const missing = f.state === 'missing';
-  const action = missing ? 'Remove' : 'Delete';
+  const action = missing ? 'Remove' : 'Stop tracking';
   const title = `${action} ${f.name}`;
   const link = f.function ? ` and its link to ${f.function}` : '';
   return (
@@ -726,7 +728,7 @@ function RemoveDialog({ f, busy, close, confirm }: { f: FileRow; busy: boolean; 
         <p style={{ margin: 0 }}>
           {missing
             ? `The file is no longer in the folder. Removing it deletes its uploaded results${link} from Team Tracker.`
-            : `Team Tracker will stop tracking this file${f.id == null ? '' : ` and delete its uploaded results${link}`}.`}{' '}
+            : `Team Tracker will leave this file out of workbook actions${f.id == null ? '' : `. Its uploaded results${link} stay and still count; Track again brings it back`}.`}{' '}
           The workbook itself is not touched.
         </p>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>

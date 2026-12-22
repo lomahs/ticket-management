@@ -190,7 +190,7 @@ class TestingServiceTest {
     }
 
     @Test
-    void untrackingDeletesResultsAndLinkAndKeepsTheWorkbookOutOfBulkOperations() throws IOException {
+    void untrackingKeepsResultsAndLinkAndKeepsTheWorkbookOutOfBulkOperations() throws IOException {
         jiraPhases();
         String name = "ITA-Execute_Login.xlsx";
         long id = uploaded(name, 2, 1);
@@ -203,15 +203,19 @@ class TestingServiceTest {
         testing.link(SCOPE, EPIC, other, "Login");
         Path path = dir.resolve(name);
         byte[] before = Files.readAllBytes(path);
+        Files.write(path, Files.readAllBytes(dir.resolve("ITB-Execute_Login.xlsx")));
+        before = Files.readAllBytes(path);
         testing.untrack(SCOPE, EPIC, name, PIM);
-        assertThat(rowOf(name)).isEqualTo(new FileRow(null, name, "untracked", false, 0, 0, 0, null, null, null, null, null, null, null, null));
+        assertThat(rowOf(name)).extracting(FileRow::id, FileRow::state, FileRow::taskKey, FileRow::function, FileRow::phase, FileRow::cases)
+                .containsExactly(id, "untracked", ITA, "Login", "ITA", 2);
         workspace.drop(EPIC);
         testing.load(SCOPE, EPIC);
         testing.upload(SCOPE, EPIC, List.of(), PIM);
-        assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::id).containsExactly(other);
-        assertThat(testing.cases(SCOPE, EPIC, List.of())).extracting(TestingService.CaseRow::fileId).containsOnly(other);
-        assertThat(testing.burndown(SCOPE, EPIC, null, null).linked()).extracting(FunctionOption::fileId).containsExactly(other);
-        assertThat(testing.functions(SCOPE, EPIC)).extracting(FunctionOption::fileId).containsExactly(other);
+        assertThat(repo.cases(EPIC, id)).hasSize(3);
+        assertThat(testing.summary(SCOPE, EPIC).files()).extracting(TestingService.FileInfo::id).containsExactlyInAnyOrder(id, other);
+        assertThat(testing.cases(SCOPE, EPIC, List.of())).extracting(TestingService.CaseRow::fileId).contains(id, other);
+        assertThat(testing.burndown(SCOPE, EPIC, null, null).linked()).extracting(FunctionOption::fileId).containsExactlyInAnyOrder(id, other);
+        assertThat(testing.functions(SCOPE, EPIC)).extracting(FunctionOption::fileId).containsExactlyInAnyOrder(id, other);
         var plan = testing.clear(SCOPE, EPIC, List.of(), List.of(), false, Map.of()).getFirst();
         assertThat(plan.file()).isEqualTo("ITB-Execute_Login.xlsx");
         var applied = testing.clear(SCOPE, EPIC, List.of(), List.of(), true, Map.of(plan.file(), plan.token()));
@@ -221,9 +225,19 @@ class TestingServiceTest {
         });
         assertThat(Files.readAllBytes(path)).isEqualTo(before);
         testing.track(SCOPE, EPIC, name);
-        assertThat(rowOf(name)).extracting(FileRow::state, FileRow::id, FileRow::task, FileRow::cases)
-                .containsExactly("new", null, null, 2);
-        assertThat(repo.files(EPIC)).hasSize(1);
+        assertThat(rowOf(name)).extracting(FileRow::state, FileRow::id, FileRow::taskKey, FileRow::function)
+                .containsExactly("changed", id, ITA, "Login");
+        assertThat(repo.files(EPIC)).hasSize(2);
+    }
+
+    @Test
+    void anUntrackedUploadOutOfTheFolderStaysListed() throws IOException {
+        long id = uploaded("B.xlsx", 1, 1);
+        Files.delete(dir.resolve("B.xlsx"));
+        testing.untrack(SCOPE, EPIC, "B.xlsx", PIM);
+        workspace.drop(EPIC);
+        testing.load(SCOPE, EPIC);
+        assertThat(rowOf("B.xlsx")).extracting(FileRow::id, FileRow::state).containsExactly(id, "untracked");
     }
 
     @Test
@@ -251,13 +265,14 @@ class TestingServiceTest {
         uploaded("B.xlsx", 1, 1);
         workspace.drop(EPIC);
         assertThat(rowOf("B.xlsx").state()).isEqualTo("uploaded");
-        assertThat(testing.untrack(SCOPE, EPIC, "B.xlsx", PIM).files()).isEmpty();
+        assertThat(testing.untrack(SCOPE, EPIC, "B.xlsx", PIM).files()).extracting(FileRow::name, FileRow::state)
+                .containsExactly(tuple("B.xlsx", "untracked"));
         Path a = file("A.xlsx", 2, 1);
         byte[] before = Files.readAllBytes(a);
         testing.load(SCOPE, EPIC);
         var mixed = List.of("A.xlsx", "B.xlsx");
         assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, mixed, PIM)).hasMessageContaining("B.xlsx is not tracked");
-        assertThat(repo.files(EPIC)).isEmpty();
+        assertThat(repo.files(EPIC)).extracting(TestingRepository.TestFile::name).containsExactly("B.xlsx");
         assertThatThrownBy(() -> testing.clear(SCOPE, EPIC, mixed, List.of(), true, Map.of())).hasMessageContaining("B.xlsx is not tracked");
         assertThat(Files.readAllBytes(a)).isEqualTo(before);
     }

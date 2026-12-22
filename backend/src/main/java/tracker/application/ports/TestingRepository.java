@@ -38,7 +38,7 @@ public interface TestingRepository {
 
     Set<String> untracked(String epic);
 
-    /** Delete any upload and mark the folder-relative name in one transaction. */
+    /** Marks the folder-relative name untracked; its upload and link are kept. */
     void untrack(String epic, String name, String by, String at);
 
     void track(String epic, String name);

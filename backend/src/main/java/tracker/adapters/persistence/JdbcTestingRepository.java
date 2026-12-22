@@ -61,11 +61,9 @@ class JdbcTestingRepository implements TestingRepository {
                 .param("epic", epic).query(String.class).list());
     }
 
+    /** Leaves the file out of workbook actions; its last upload and its link stay (2026-12-22). */
     @Override
-    @Transactional
     public void untrack(String epic, String name, String by, String at) {
-        jdbc.sql("DELETE FROM test_file WHERE epic_key = :epic AND name = :name")
-                .param("epic", epic).param("name", name).update();
         jdbc.sql("""
                 INSERT INTO test_untracked (epic_key, name, untracked_by, untracked_at) VALUES (:epic, :name, :by, :at)
                 ON CONFLICT (epic_key, name) DO NOTHING
