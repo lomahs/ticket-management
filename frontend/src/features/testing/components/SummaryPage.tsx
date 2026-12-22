@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
+import { useMe } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, Icon, IconButton } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { summaryQuery, type ReportTarget } from '../api';
+import { testingAccess } from '../access';
 import { executedOf, fileStates, groupRows, itemCount, type FileState, sortSummary, statusTotals, type RowMode, type SummaryKey, ofPhase } from '../model/summary';
 import type { SortBy } from '../model/sort';
 import { BurndownCard } from './BurndownCard';
@@ -57,6 +59,7 @@ function Summary({ members, target, file, phase, views, setView, clearFile, setP
   members: Schemas['ReportGroupMember'][]; target: ReportTarget; file?: number; phase?: string; views: Record<Side, TableView>; setView: SetView; clearFile: () => void; setPhase: (phase: string | undefined) => void;
 }) {
   const q = useQuery(summaryQuery(target));
+  const { tool } = testingAccess(useMe().data);
   const [why, setWhy] = useState(false);
   const navigate = route.useNavigate();
   useEffect(() => {
@@ -97,7 +100,10 @@ function Summary({ members, target, file, phase, views, setView, clearFile, setP
     return (<>
       <section className="card" aria-label="Summary" style={{ minWidth: 0 }}>
         <div className="tc-bar"><span className="title">Summary</span>{picker}</div>
-        <div style={{ padding: 20, color: 'var(--text-muted)' }}>{phase ? `No results for phase ${phase}.` : 'No results for files with a Phase. Upload results and link a Phase in Tool.'}</div>
+        <div style={{ padding: 20, color: 'var(--text-muted)' }}>
+          {phase ? `No results for phase ${phase}.` : tool ? 'No results for files with a Phase. Upload results and link a Phase in Tool.'
+            : 'No results for files with a Phase. An admin or a PIM uploads results and links a Phase in Tool.'}
+        </div>
       </section>{comparison}</>
     );
   }

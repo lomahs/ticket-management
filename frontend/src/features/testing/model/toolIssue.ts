@@ -17,10 +17,12 @@ const fields: Record<string, string> = {
 const words = (values: string[] = []) => values.map((v) => `“${v}”`).join(' or ');
 const cellList = (issue: Schemas['ToolIssue']) => (issue.cells ?? []).map((c) => `${c.ref} “${c.text}”`).join(', ');
 
-export function toolIssue(issue: Schemas['ToolIssue']): string {
+export function toolIssue(issue: Schemas['ToolIssue'], canConfigure = false): string {
   const { code, sheet, device, labels, message, field } = issue;
   const row = issue.header_row ?? 1;
   const limit = issue.scan_limit ?? 0;
+  const familyFix = canConfigure ? 'add a word of it to a family in Config › Device families.'
+    : 'ask an admin to add a word from the device name to a device family.';
   const block = device ? `Sheet ${sheet} · ${device}` : `Sheet ${sheet}`;
   switch (code) {
     case 'NO_TEST_SHEET':
@@ -36,11 +38,11 @@ export function toolIssue(issue: Schemas['ToolIssue']): string {
       const cells = cellList(issue);
       const seen = cells ? ` Nearest cells above the result columns: ${cells}.` : '';
       return `${at} · No device name matching Device families (${words(issue.keywords ?? [])}) above the result columns.${seen} `
-        + 'Write each device name over its own result columns, or add a word of it to a family in Config › Device families.';
+        + `Write each device name over its own result columns, or ${familyFix}`;
     }
     case 'DEVICE_INVALID':
       return `Sheet ${sheet} · Header row ${row} · Device name is invalid: ${cellList(issue)} matches no word of Device families `
-        + `(${words(issue.keywords ?? [])}). Fix the name, or add a word of it to a family in Config › Device families.`;
+        + `(${words(issue.keywords ?? [])}). Fix the name, or ${familyFix}`;
     case 'DEVICE_MANY':
       return `Sheet ${sheet} · Header row ${row} · Many device names in the same result block: ${cellList(issue)}. `
         + 'Keep one device name over each set of result columns.';

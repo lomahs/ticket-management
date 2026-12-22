@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { useCallback, useEffect, useState } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
-import { useCan } from '../../../shared/api/queries';
+import { useMe } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, Icon, IconButton, TextField, type IconName } from '../../../shared/ds';
 import { relTime } from '../../../shared/format/dates';
@@ -12,6 +12,7 @@ import { Seg } from '../../../shared/ui/bits';
 import { Menu, MenuItem } from '../../../shared/ui/Menu';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { useEscape } from '../../../shared/ui/useEscape';
+import { testingAccess } from '../access';
 import {
   sourceQuery, tasksQuery, testingConfigQuery, useAutoLink, useBrowse, useClear, useLinkFunction, useRemoveFile,
   useSetFolder, useSetManageScope, useSetPhase, useSetTask, useTestingRun, useTrackFile, useUntrackFile, useUpload,
@@ -80,7 +81,7 @@ export function ToolPage() {
 }
 
 function Tool({ epic }: { epic: string }) {
-  const write = useCan('testing', 'write');
+  const { tool: write, config } = testingAccess(useMe().data);
   const src = useQuery(sourceQuery(epic));
   const tasks = useQuery(tasksQuery(epic));
   const cfg = useQuery(testingConfigQuery);
@@ -91,7 +92,7 @@ function Tool({ epic }: { epic: string }) {
     {write && cfg.isError && <QueryError error={cfg.error} />}
     {write && tasks.isError && <QueryError error={tasks.error} />}
     <ToolView epic={epic} view={src.data} tasks={tasks.data ?? []} phases={src.data.phases}
-      statuses={cfg.isSuccess ? statusesOf(cfg.data.result_status) : []} write={write} />
+      statuses={cfg.isSuccess ? statusesOf(cfg.data.result_status) : []} write={write} canConfigure={config} />
   </>;
 }
 
@@ -110,8 +111,8 @@ function autoLinkMessage(results: Schemas['AutoLink'][]) {
     ...results.filter((r) => r.outcome !== 'linked').map((r) => `${r.file}: ${why[r.outcome]?.(r) ?? r.outcome}`)].join(' · ');
 }
 
-function ToolView({ epic, view, tasks, phases, statuses, write }: {
-  epic: string; view: Schemas['SourceView']; tasks: Schemas['ExecuteTask'][]; phases: string[]; statuses: StatusDef[]; write: boolean;
+function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: {
+  epic: string; view: Schemas['SourceView']; tasks: Schemas['ExecuteTask'][]; phases: string[]; statuses: StatusDef[]; write: boolean; canConfigure: boolean;
 }) {
   const toast = useToast();
   const qc = useQueryClient();
@@ -387,7 +388,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
                 <tr key={r.file}>
                   <td colSpan={columns}>
                     <span className="heading">{r.file}</span> · <span>{progressLabels[r.state]}</span>
-                    <FileIssues result={r} kind={feedback?.kind} busy={busy} onForce={write ? (op) => tool(op, [r.file], true) : undefined} />
+                    <FileIssues result={r} kind={feedback?.kind} busy={busy} canConfigure={canConfigure} onForce={write ? (op) => tool(op, [r.file], true) : undefined} />
                   </td>
                 </tr>
               ))}
@@ -399,7 +400,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write }: {
                     </td>
                   </tr>,
                   ...g.files.map((f) => (
-                    <Workbook epic={epic} key={'file:' + f.name} file={f} tasks={tasks} phases={phases} write={write} showWorkbookControls={showWorkbookControls}
+                    <Workbook epic={epic} key={'file:' + f.name} file={f} tasks={tasks} phases={phases} write={write} canConfigure={canConfigure} showWorkbookControls={showWorkbookControls}
                       busy={busy} linking={linking || upload.isPending}
                       run={feedback} result={results.get(f.name)} canUpdate={updates.includes(f.name)}
                       selected={selected.includes(f.name)} select={(on) => setPicked((p) => on ? [...p, f.name] : p.filter((n) => n !== f.name))}
@@ -505,9 +506,9 @@ function fileStatus(f: FileRow, run: Run | null, result: Result | undefined, can
   return chip('Up to date', 'ok', 'circle-check', '');
 }
 
-function Workbook({ epic, file: f, phases, onPhase, tasks, write, showWorkbookControls, busy, linking, run, result, canUpdate, selected, select, onTask, onFunction, onSuggestion, detect, process, upload, clear, track, remove }: {
+function Workbook({ epic, file: f, phases, onPhase, tasks, write, canConfigure, showWorkbookControls, busy, linking, run, result, canUpdate, selected, select, onTask, onFunction, onSuggestion, detect, process, upload, clear, track, remove }: {
   phases: string[]; onPhase: (phase: string | null) => void;
-  epic: string; file: FileRow; tasks: Schemas['ExecuteTask'][]; write: boolean; showWorkbookControls: boolean; busy: boolean; linking: boolean;
+  epic: string; file: FileRow; tasks: Schemas['ExecuteTask'][]; write: boolean; canConfigure: boolean; showWorkbookControls: boolean; busy: boolean; linking: boolean;
   run: Run | null; result?: Result; canUpdate: boolean; selected: boolean; select: (on: boolean) => void;
   onTask: (task: string | null) => void; onFunction: (fn: string | null) => void; detect: () => void;
   onSuggestion: (s: Schemas['Suggestion']) => void;
@@ -561,7 +562,7 @@ function Workbook({ epic, file: f, phases, onPhase, tasks, write, showWorkbookCo
         )}
         {write && f.task_key && !f.function && f.suggestion && f.state !== 'untracked' && !editing
           && <Suggestion file={f} suggestion={f.suggestion} busy={linking} onLink={onSuggestion} />}
-        <FileIssues key={run?.run_id} result={result} error={f.error} kind={run?.kind} busy={busy}
+        <FileIssues key={run?.run_id} result={result} error={f.error} kind={run?.kind} busy={busy} canConfigure={canConfigure}
           onForce={write && (eligible(f) || checkable(f)) ? (op) => process(op, true) : undefined} />
       </td>
       <td>

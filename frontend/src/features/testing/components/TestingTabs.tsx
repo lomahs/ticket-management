@@ -1,23 +1,27 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Fragment, type ReactNode } from 'react';
+import { useMe } from '../../../shared/api/queries';
 import { useAnkenScope } from '../../../shared/state/anken';
 import { PageHead, SubTabs } from '../../../shared/ui/bits';
 import { Select } from '../../../shared/ds';
 import type { Schemas } from '../../../shared/api/types';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { groupsQuery, type ReportTarget } from '../api';
+import { testingAccess } from '../access';
 
 const TABS = [
   ['/testing', 'Summary'], ['/testing/daily', 'Daily'],
-  ['/testing/detail', 'Detail'], ['/testing/tool', 'Tool'], ['/testing/config', 'Config'],
+  ['/testing/detail', 'Detail'], ['/testing/tool', 'Tool', 'tool'], ['/testing/config', 'Config', 'config'],
 ] as const;
 export type TestingPath = (typeof TABS)[number][0];
 
 /** The tabs of Testing: the figures of the uploaded test case files, the Tool that reads them and the shared settings. */
 export function TestingTabs({ at }: { at: TestingPath }) {
-  return <SubTabs label="Testing" items={TABS.map(([to, label]) => ({ to, label, on: to === at, search: (p) =>
-    p.group && to !== '/testing/tool' && to !== '/testing/config'
+  const access = testingAccess(useMe().data);
+  const tabs = TABS.filter(([, , page]) => !page || access[page]);
+  return <SubTabs label="Testing" items={tabs.map(([to, label, page]) => ({ to, label, on: to === at, search: (p) =>
+    p.group && !page
       ? { anken: p.anken, group: p.group, epic: p.epic } : { anken: p.anken } }))} />;
 }
 

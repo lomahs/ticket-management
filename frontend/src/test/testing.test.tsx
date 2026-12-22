@@ -15,6 +15,7 @@ afterAll(() => server.close());
 
 const API = '*/api/v1/testing';
 const reader = { ...meBa, permissions: { ...meBa.permissions, testing: 'read' } };
+const pim = { ...reader, role: 'PIM', permissions: { ...reader.permissions, testing: 'write' } };
 /** The requests the screen sent, as "METHOD path" plus the JSON body. */
 let sent: { call: string; body: unknown }[] = [];
 
@@ -859,7 +860,7 @@ describe('Testing › Tool', () => {
     const tab = await screen.findByRole('link', { name: 'Testing' });
     expect(tab.getAttribute('aria-current')).toBeTruthy();
     const tabs = await screen.findByRole('tablist', { name: 'Testing' });
-    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Summary', 'Daily', 'Detail', 'Tool', 'Config']);
+    expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Summary', 'Daily', 'Detail']);
     expect(within(tabs).getByRole('tab', { name: 'Summary' }).getAttribute('aria-selected')).toBe('true');
   });
 
@@ -926,11 +927,11 @@ describe('Testing › Tool', () => {
 
   it('names the device cells and a fix for each device issue', () => {
     const base = { sheet: 'Login', header_row: 3, keywords: ['iPhone', 'iPad'] };
-    expect(toolIssue(issue('DEVICE_MISSING', { ...base, cells: [{ ref: 'H2', text: 'Round 1' }] })))
+    expect(toolIssue(issue('DEVICE_MISSING', { ...base, cells: [{ ref: 'H2', text: 'Round 1' }] }), true))
       .toBe('Sheet Login · Header row 3 · No device name matching Device families (“iPhone” or “iPad”) above the result columns. '
         + 'Nearest cells above the result columns: H2 “Round 1”. Write each device name over its own result columns, or add a word of it to a family in Config › Device families.');
     expect(toolIssue(issue('DEVICE_MISSING', { ...base, cells: [] }))).not.toContain('Nearest cells');
-    expect(toolIssue(issue('DEVICE_INVALID', { ...base, cells: [{ ref: 'H2', text: 'Android' }] })))
+    expect(toolIssue(issue('DEVICE_INVALID', { ...base, cells: [{ ref: 'H2', text: 'Android' }] }), true))
       .toBe('Sheet Login · Header row 3 · Device name is invalid: H2 “Android” matches no word of Device families (“iPhone” or “iPad”). '
         + 'Fix the name, or add a word of it to a family in Config › Device families.');
     expect(toolIssue(issue('DEVICE_MANY', { ...base, cells: [{ ref: 'C2', text: 'iPhone' }, { ref: 'E2', text: 'iPad' }] })))
@@ -1435,21 +1436,40 @@ describe('Testing › Tool', () => {
     expect(screen.queryByRole('menuitem', { name: 'Remove' })).toBeNull();
   });
 
-  it('is read-only without testing write', async () => {
-    asReader();
+  it.each([reader, { ...reader, role: 'PIM' }])('replaces Tool with Summary for a $role with Testing read', async (me) => {
+    server.use(http.get('*/api/v1/me', () => HttpResponse.json(me)));
+    const { router } = renderApp('/testing/tool?anken=PAY-1100&view=missing&attention=true&ticket=PAY-1213');
+    await screen.findByRole('tab', { name: 'Summary', selected: true });
+    expect(router.state.location.href).toBe('/testing?anken=PAY-1100');
+    expect(router.history.length).toBe(1);
+    expect(sourceReads).toBe(0);
+    expect(screen.queryByRole('tab', { name: 'Tool' })).toBeNull();
+  });
+
+  it('keeps Tool and its config data for a PIM with write and directs device fixes to an admin', async () => {
+    const config = vi.fn(() => HttpResponse.json(testingConfig));
+    const issues = [issue('DEVICE_MISSING', { sheet: 'Login' }), issue('DEVICE_INVALID', { sheet: 'Login' })];
+    server.use(
+      http.get('*/api/v1/me', () => HttpResponse.json(pim)),
+      http.get(`${API}/config`, config),
+      http.post(`${API}/PAY-1100/runs/load`, () => accepted('load', [progress(source.files[0].name, 'failed', { issues })])),
+    );
     renderApp('/testing/tool?anken=PAY-1100');
-    const r = await row('TC_Sample_02.xlsx');
-    expect(within(r).getByText(/ITA Execute › Login/)).toBeTruthy();
-    expect(within(r).queryByRole('combobox')).toBeNull();
-    expect(within(r).queryByRole('button')).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'Next' })).toBeNull();
-    fireEvent.click(button('Needs attention · 2'));
-    expect(within(await row('TC_Sample_04.xlsx')).queryByRole('button')).toBeNull();
-    expect(within(r).queryByRole('checkbox')).toBeNull();
-    expect(within(r).queryByRole('button', { name: /Actions for/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Load' })).toBeNull();
-    expect((screen.getByRole('switch', { name: 'Manage scope' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.queryByRole('button', { name: /Upload/ })).toBeNull();
+    await ready();
+    expect(screen.getByRole('tab', { name: 'Tool', selected: true })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Config' })).toBeNull();
+    expect(config).toHaveBeenCalled();
+    fireEvent.click(button('Load'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all 2 issues' }));
+    expect(screen.getAllByText(/ask an admin/)).toHaveLength(2);
+    expect(screen.queryByText(/Config › Device families/)).toBeNull();
+  });
+
+  it.each(['tool', 'config'])('keeps the shell no-access view for %s without Testing read', async (page) => {
+    server.use(http.get('*/api/v1/me', () => HttpResponse.json(meBa)));
+    renderApp(`/testing/${page}?anken=PAY-1100`);
+    await screen.findByText("You don't have access to this screen");
+    expect(screen.queryByRole('tablist', { name: 'Testing' })).toBeNull();
   });
 });
 
@@ -1561,13 +1581,21 @@ describe('Testing › Config', () => {
     expect(within(devices).getByText('Add at least one word: this family finds no device.')).toBeTruthy();
   });
 
-  it('is read-only for non-admins', async () => {
-    asReader();
-    renderApp('/testing/config?anken=PAY-1100');
-    const card = await screen.findByRole('region', { name: 'Result statuses' });
-    expect(within(card).getByRole('textbox', { name: 'Label of NG' }).matches(':disabled')).toBe(true);
-    expect(within(card).queryByRole('button', { name: 'Save' })).toBeNull();
-    expect(within(card).getByText('Only admins change these settings.')).toBeTruthy();
+  it.each([reader, pim])('replaces Config including Report groups with Summary for a $role', async (me) => {
+    server.use(http.get('*/api/v1/me', () => HttpResponse.json(me)));
+    const { router } = renderApp('/testing/config?anken=PAY-1100&tab=groups&group=12');
+    await screen.findByRole('tab', { name: 'Summary', selected: true });
+    expect(router.state.location.href).toBe('/testing?anken=PAY-1100');
+    expect(router.history.length).toBe(1);
+    expect(screen.queryByRole('tab', { name: 'Config' })).toBeNull();
+  });
+
+  it('lets an admin open Report groups and shows all Testing tabs', async () => {
+    renderApp('/testing/config?tab=groups');
+    await screen.findByRole('region', { name: 'Report groups' });
+    const tabs = within(screen.getByRole('tablist', { name: 'Testing' }));
+    expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Summary', 'Daily', 'Detail', 'Tool', 'Config']);
+    expect(tabs.getByRole('tab', { name: 'Config', selected: true })).toBeTruthy();
   });
 });
 
@@ -1579,6 +1607,16 @@ describe('Testing › File', () => {
       return HttpResponse.json(fileView.cases.filter((c) => !keys.length || keys.includes(c.status)));
     }),
   ));
+
+  it('points readers to Summary even with a saved Tool origin', async () => {
+    asReader();
+    const { router } = renderApp('/testing/file?anken=PAY-1100');
+    await screen.findByText('Choose an uploaded file in Summary.');
+    await router.navigate({ to: '/testing/file', search: { anken: 'PAY-1100', file: 7 }, state: { testingOrigin: 'tool' } });
+    await screen.findByRole('region', { name: 'Case count' });
+    expect(screen.getByRole('tab', { name: 'Summary', selected: true })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Tool' })).toBeNull();
+  });
 
   it('returns to Tool after opening and closing a ticket', async () => {
     server.use(http.get('*/api/v1/testing/PAY-1100/files/7', () => HttpResponse.json({ ...fileView,
@@ -1680,6 +1718,7 @@ describe('Testing › File', () => {
     expect(screen.queryByRole('link', { name: 'TC_Sample_01.xlsx' })).toBeNull();
     fireEvent.click(link);
     const counts = within(await screen.findByRole('region', { name: 'Case count' }));
+    expect(screen.getByRole('tab', { name: 'Tool', selected: true })).toBeTruthy();
     expect(counts.getByText('iPad Air')).toBeTruthy();
     expect(screen.queryByLabelText('Scope')).toBeNull();
     expect(screen.queryByRole('button', { name: 'By scope' })).toBeNull();
@@ -1722,6 +1761,13 @@ describe('Testing › Summary and Detail', () => {
     await router.navigate({ to: '/testing/detail', search: { anken: 'PAY-1100', status: [] } });
     expect(await screen.findByText('999')).toBeTruthy();
     expect(screen.getByRole('option', { name: missing.name })).toBeTruthy();
+  });
+
+  it('explains who uploads results to a reader when no file has a Phase', async () => {
+    asReader();
+    server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({ ...summary, files: [], rows: [], phases: [] })));
+    renderApp('/testing?anken=PAY-1100');
+    await screen.findByText('No results for files with a Phase. An admin or a PIM uploads results and links a Phase in Tool.');
   });
 
   it('explains how to include uploaded results when no file has a Phase', async () => {
@@ -2413,6 +2459,15 @@ describe('Testing report groups', () => {
         return HttpResponse.json([{ ...cases[0], file_id: 8 }]);
       }),
     );
+  });
+
+  it.each(['/testing', '/testing/daily', '/testing/detail'])('keeps both group pickers for readers on %s', async (path) => {
+    asReader();
+    renderApp(path + '?group=12');
+    await screen.findByLabelText('Filter by anken');
+    expect(screen.getByLabelText('Report group')).toBeTruthy();
+    const tabs = within(screen.getByRole('tablist', { name: 'Testing' }));
+    expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Summary', 'Daily', 'Detail']);
   });
 
   it('opens from All my anken and compares all counted statuses while filtering one member', async () => {

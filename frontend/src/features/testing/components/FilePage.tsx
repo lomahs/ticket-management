@@ -1,12 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useCanGoBack, useLocation, useRouter } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
+import { useMe } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, Icon, Select } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
 import type { Reach } from '../search';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { fileQuery } from '../api';
+import { testingAccess } from '../access';
 import { sortCases, type CaseKey } from '../model/detail';
 import { bySheet, caseCounts, inReach, lacksReason, REACH, sumRows, type Breakdown, type SheetFigures } from '../model/file';
 import { sortBy, type SortBy } from '../model/sort';
@@ -27,6 +29,7 @@ type SetFilters = (patch: Partial<Search>) => void;
 type Drill = { anken: string; phase?: string; file: number; scope?: string[]; status: string[]; sheet?: string | string[]; device?: string };
 
 export function FilePage() {
+  const { tool } = testingAccess(useMe().data);
   const search = route.useSearch();
   const origin = useLocation({ select: (l) => l.state.testingOrigin });
   const router = useRouter();
@@ -37,10 +40,10 @@ export function FilePage() {
   };
   return (
     <div className="tc-workbook">
-      <TestingHead at={origin === 'tool' ? '/testing/tool' : '/testing'} title="File" />
+      <TestingHead at={origin === 'tool' && tool ? '/testing/tool' : '/testing'} title="File" />
       <div><Button appearance="subtle" iconBefore="chevron-left" size="sm" onClick={back}>Back</Button></div>
       <WithAnken>{(epic) => search.file ? <Upload epic={epic} id={search.file} />
-        : <div className="card empty-row">Choose an uploaded file in Summary or Tool.</div>}</WithAnken>
+        : <div className="card empty-row">{tool ? 'Choose an uploaded file in Summary or Tool.' : 'Choose an uploaded file in Summary.'}</div>}</WithAnken>
     </div>
   );
 }

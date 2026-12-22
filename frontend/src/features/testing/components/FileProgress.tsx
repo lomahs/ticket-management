@@ -39,7 +39,8 @@ export function FileProgress({ run, inFolder, busy, dismiss, update, updates, vi
   );
 }
 
-export function FileIssues({ result, error, kind, busy, onForce }: {
+export function FileIssues({ result, error, kind, busy, canConfigure, onForce }: {
+  canConfigure: boolean;
   result?: Schemas['FileProgress']; error?: string | null; kind?: Run['kind']; busy: boolean;
   onForce?: (operation: 'create' | 'update') => void;
 }) {
@@ -63,7 +64,7 @@ export function FileIssues({ result, error, kind, busy, onForce }: {
       </div>
     );
   }
-  const messages = result?.issues.map(toolIssue).filter((message) => message !== error) ?? [];
+  const messages = result?.issues.map((issue) => toolIssue(issue, canConfigure)).filter((message) => message !== error) ?? [];
   const first = messages[0];
   const truncated = first?.length > 90;
   if (!error && !first) return null;

@@ -15,6 +15,7 @@ import { myWorkSearch } from '../features/my-work/search';
 import { UsersPage } from '../features/users';
 import { detailSearch, planningSearch } from '../features/planning/search';
 import { isSettingsTab, settingsSearch } from '../features/settings/search';
+import { testingAccess } from '../features/testing/access';
 import { summarySearch, testConfigSearch, testDailySearch, testDetailSearch, testFileSearch, testToolSearch } from '../features/testing/search';
 import { ApiError } from '../shared/api/errors';
 import { SelectMenus } from '../shared/ui/SelectMenus';
@@ -206,6 +207,13 @@ const burndown = createRoute({
   component: lazyRouteComponent(effortPages, 'BurndownPage'),
 });
 
+function requireTestingPage(page: 'tool' | 'config') {
+  return async ({ context, search }: { context: Ctx; search: { anken?: string } }) => {
+    const me = await context.queryClient.ensureQueryData(meQuery);
+    if (!testingAccess(me)[page]) throw redirect({ to: '/testing', search: { anken: search.anken }, replace: true });
+  };
+}
+
 // The switcher clears report filters on an explicit pick, including a repeat pick.
 const testing = createRoute({ getParentRoute: () => app, path: 'testing', ...needsAnken('testing'), validateSearch: summarySearch,
   component: lazyRouteComponent(testingPages, 'TestSummaryPage') });
@@ -217,10 +225,15 @@ const testingDetail = createRoute({ getParentRoute: () => app, path: 'testing/de
   component: lazyRouteComponent(testingPages, 'TestDetailPage') });
 const testingTool = createRoute({
   getParentRoute: () => app, path: 'testing/tool', ...needsAnken('testing'), validateSearch: testToolSearch,
+  beforeLoad: requireTestingPage('tool'),
   search: { middlewares: [dropOnAnkenChange('view', 'attention')] },
   component: lazyRouteComponent(testingPages, 'TestToolPage'),
 });
-const testingConfig = createRoute({ getParentRoute: () => app, path: 'testing/config', ...needsAnken('testing'), validateSearch: testConfigSearch, component: lazyRouteComponent(testingPages, 'TestConfigPage') });
+const testingConfig = createRoute({
+  getParentRoute: () => app, path: 'testing/config', ...needsAnken('testing'), validateSearch: testConfigSearch,
+  beforeLoad: requireTestingPage('config'),
+  component: lazyRouteComponent(testingPages, 'TestConfigPage'),
+});
 
 const calendar = createRoute({ getParentRoute: () => app, path: 'calendar', ...needsAnken('calendar'), validateSearch: calendarSearch, component: lazyRouteComponent(calendarPages, 'CalendarPage') });
 const newLeave = createRoute({ getParentRoute: () => calendar, path: 'leave/new', validateSearch: newLeaveSearch, component: lazyRouteComponent(calendarPages, 'LeaveDialogRoute') });
