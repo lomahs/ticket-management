@@ -185,8 +185,11 @@ public class TestingService {
     public record FileInfo(long id, String name, @Nullable String task, @Nullable String function, @Nullable String phase) {
     }
 
-    /** @param phases the anken's declared phases that have a linked file, in their order (spec 2026-12-13, rule 12) */
-    public record SummaryView(boolean manageScope, List<Status> statuses, List<Group> scopes, List<FileInfo> files,
+    /**
+     * @param phases        the anken's declared phases that have a linked file, in their order (spec 2026-12-13, rule 12)
+     * @param showTotalItem Summary shows the Total Item column (config Result statuses)
+     */
+    public record SummaryView(boolean manageScope, boolean showTotalItem, List<Status> statuses, List<Group> scopes, List<FileInfo> files,
                               List<SummaryRow> rows, List<String> phases) {
     }
 
@@ -779,7 +782,7 @@ public class TestingService {
         Set<String> used = new HashSet<>();
         files.forEach(f -> { if (f.phase() != null) used.add(f.phase()); });
         List<String> phases = j.phaseOrder().stream().filter(used::contains).toList();
-        return new SummaryView(c.manageScope(), c.statuses().statuses(), c.scopes().groups(), files,
+        return new SummaryView(c.manageScope(), c.statuses().showTotalItem(), c.statuses().statuses(), c.scopes().groups(), files,
                 metadata ? List.of() : TestFigures.summary(repo.casesForFiles(epic, files.stream().map(FileInfo::id).toList()), c), phases);
     }
 

@@ -39,8 +39,11 @@ public final class ResultStatuses {
     private final String fallbackKey;
     private final Set<String> remaining;
     private final String json;
+    private final boolean showTotalItem;
 
-    private ResultStatuses(List<Status> statuses, List<String> needsReason, Map<String, String> lookup, String json) {
+    private ResultStatuses(List<Status> statuses, List<String> needsReason, Map<String, String> lookup, String json,
+                           boolean showTotalItem) {
+        this.showTotalItem = showTotalItem;
         this.statuses = List.copyOf(statuses);
         this.needsReason = List.copyOf(needsReason);
         this.lookup = Map.copyOf(lookup);
@@ -164,7 +167,16 @@ public final class ResultStatuses {
                 throw new RuleError(src + ": status '" + s.key() + "' is both 'remaining' and 'executed'");
             }
         }
-        return new ResultStatuses(out, needsReason, lookup, json);
+        JsonNode show = root.get("show_total_item");
+        if (show != null && !show.isNull() && !show.isBoolean()) {
+            throw new RuleError(src + ": 'show_total_item' must be true or false");
+        }
+        return new ResultStatuses(out, needsReason, lookup, json, show == null || show.isNull() || show.booleanValue());
+    }
+
+    /** Summary shows the Total Item column (a test item: one row of a sheet, its cases on every device); on when not set. */
+    public boolean showTotalItem() {
+        return showTotalItem;
     }
 
     /** The status key of a case from its Result cell and its PIC. */

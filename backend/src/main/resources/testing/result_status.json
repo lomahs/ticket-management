@@ -1,4 +1,5 @@
 {
+  "show_total_item": true,
   "needs_reason": [
     "NG",
     "NG-OK",

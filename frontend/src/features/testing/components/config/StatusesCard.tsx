@@ -9,7 +9,7 @@ interface StatusJson {
   executed?: boolean; remaining?: boolean; issue?: boolean; review?: boolean; excluded?: boolean; empty?: boolean; fallback?: boolean;
   [other: string]: unknown;
 }
-interface ResultStatusJson { statuses: StatusJson[]; needs_reason?: string[]; [other: string]: unknown }
+interface ResultStatusJson { statuses: StatusJson[]; needs_reason?: string[]; show_total_item?: boolean; [other: string]: unknown }
 
 const TONES = [['success', 'Green'], ['danger', 'Red'], ['warn', 'Amber'], ['neutral', 'Grey'], ['muted', 'Muted']] as const;
 /** The flags, as the old app named them; the tip says what each one counts. */
@@ -31,6 +31,17 @@ export function StatusesCard({ json, editable }: { json: string; editable: boole
       sub="How a result cell is read: its words, its colour and what it counts as. The first status whose word matches wins.">
       {(d, edit) => (
         <div style={{ overflowX: 'auto' }}>
+          <div style={{ padding: 'var(--space-3) var(--space-4)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <label className="tc-check">
+              <input type="checkbox" checked={d.show_total_item !== false} aria-describedby="tc-total-item-help"
+                onChange={(e) => edit((x) => { x.show_total_item = e.target.checked; })} />
+              Show Total Item on Summary
+            </label>
+            <span id="tc-total-item-help" className="muted" style={{ fontSize: 12 }}>
+              The In scope and Out scope tables count test items beside test cases. A test item is one row (one No) of a sheet;
+              it has a test case on each device it is tested on.
+            </span>
+          </div>
           <table className="tc-table tc-form">
             <thead>
               <tr>

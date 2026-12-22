@@ -11680,6 +11680,13 @@
             "type" : "integer",
             "format" : "int64"
           },
+          "items" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          },
           "scope_group" : {
             "type" : "string"
           },
@@ -11688,7 +11695,7 @@
             "format" : "int32"
           }
         },
-        "required" : [ "counts", "device", "family", "file_id", "scope_group", "total" ]
+        "required" : [ "counts", "device", "family", "file_id", "items", "scope_group", "total" ]
       },
       "SummaryView" : {
         "type" : "object",
@@ -11720,6 +11727,9 @@
               "$ref" : "#/components/schemas/Group"
             }
           },
+          "show_total_item" : {
+            "type" : "boolean"
+          },
           "statuses" : {
             "type" : "array",
             "items" : {
@@ -11727,7 +11737,7 @@
             }
           }
         },
-        "required" : [ "files", "manage_scope", "phases", "rows", "scopes", "statuses" ]
+        "required" : [ "files", "manage_scope", "phases", "rows", "scopes", "show_total_item", "statuses" ]
       },
       "SyncIn" : {
         "type" : "object",

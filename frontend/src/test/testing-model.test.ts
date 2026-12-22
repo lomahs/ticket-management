@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { filterCases, sortCases } from '../features/testing/model/detail';
 import { pivot, sortDaily } from '../features/testing/model/daily';
-import { executedOf, fileStates, groupRows, sortSummary, statusTotals } from '../features/testing/model/summary';
+import { executedOf, fileStates, groupRows, itemCount, sortSummary, statusTotals } from '../features/testing/model/summary';
 import { statuses } from './fixtures/testing';
 import type { Schemas } from '../shared/api/types';
 
-const sr = (file_id: number, device: string, family: string, counts: Record<string, number>, scope_group = 'FPT'): Schemas['SummaryRow'] =>
-  ({ scope_group, file_id, device, family, counts, total: Object.values(counts).reduce((a, b) => a + b, 0) });
+const sr = (file_id: number, device: string, family: string, counts: Record<string, number>, scope_group = 'FPT', items: number[] = []): Schemas['SummaryRow'] =>
+  ({ scope_group, file_id, device, family, counts, total: Object.values(counts).reduce((a, b) => a + b, 0), items });
 
 const rows = [
   sr(1, 'iPhone 15', 'iPhone', { OK: 3, NG: 1, NYS: 2 }),
@@ -44,6 +44,18 @@ describe('Testing models', () => {
     expect(sums(split)).toEqual(sums(rows));
     expect(sums(family)).toEqual(sums(rows));
     expect(sums(combined)).toEqual(sums(rows));
+  });
+
+  it('joins test items across devices: an item tested on 4 devices is 1 item and 4 cases', () => {
+    const four = ['iPhone 15', 'iPhone SE', 'iPad Air', 'iPad mini'].map((d) => sr(1, d, d.startsWith('iPad') ? 'iPad' : 'iPhone', { OK: 1 }, 'FPT', [0]));
+    const more = [...four, sr(1, 'iPhone 15', 'iPhone', { OK: 1 }, 'FPT', [1]), sr(2, 'iPhone 15', 'iPhone', { OK: 1 }, 'FPT', [0])];
+    const combined = groupRows(more, 'combined');
+    expect(combined.map((r) => [r.file_id, r.total, r.items])).toEqual([[1, 5, [0, 1]], [2, 1, [0]]]);
+    expect(groupRows(more, 'family').map((r) => [r.family, r.items])).toEqual([['iPhone', [0, 1]], ['iPad', [0]], ['iPhone', [0]]]);
+    expect(groupRows(four, 'split').map((r) => r.items)).toEqual([[0], [0], [0], [0]]);
+    expect(itemCount(four)).toBe(1);
+    expect(itemCount(more)).toBe(3);
+    expect(more[0].items).toEqual([0]); // the rows given are not changed
   });
 
   it('sorts Summary rows by a column, executed as a share of the total', () => {

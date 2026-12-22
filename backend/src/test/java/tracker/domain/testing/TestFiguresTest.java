@@ -1,6 +1,8 @@
 package tracker.domain.testing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.groups.Tuple.tuple;
 
 import java.util.List;
 import java.util.Map;
@@ -11,6 +13,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
+import tracker.domain.RuleError;
 import tracker.domain.testing.TestFigures.DailyRow;
 import tracker.domain.testing.TestFigures.FileCounts;
 import tracker.domain.testing.TestFigures.SummaryRow;
@@ -39,6 +42,45 @@ class TestFiguresTest {
         List<SummaryRow> rows = TestFigures.summary(Map.of(1L, List.of(tc(3, "FPT", "OK", null, "an"), tc(4, "JP", "OK", null, "an"),
                 tc(5, "??", "OK", null, "an"))), config);
         assertThat(rows).extracting(SummaryRow::scopeGroup).containsExactly("FPT", "JP", "Other");
+    }
+
+    static TestCase on(String sheet, String device, int row, String result) {
+        // 対象外 without a PIC is Out Of Scope: an excluded status.
+        return new TestCase(sheet, device, row, Integer.toString(row), "FPT", result, null, result.equals("対象外") ? "" : "an", "", "");
+    }
+
+    /** A test item is one row of a sheet; each row lists the items with a counted case on it, by their index in the file. */
+    @Test
+    void summaryRowsListTheirCountedItems() {
+        var cases = List.of(on("Login", "iPhone Max", 3, "OK"), on("Login", "Galaxy S", 3, "OK"),
+                on("Login", "iPhone Max", 4, "対象外"), on("Login", "Galaxy S", 4, "NG"), on("Account", "Galaxy S", 3, ""));
+        List<SummaryRow> rows = TestFigures.summary(Map.of(1L, cases), config);
+        assertThat(rows).extracting(SummaryRow::device, SummaryRow::items).containsExactly(
+                tuple("iPhone Max", List.of(0)),
+                tuple("Galaxy S", List.of(0, 1, 2)));
+    }
+
+    @Test
+    void summaryListsNoItemsWhenTotalItemIsOff() throws Exception {
+        var m = new ObjectMapper();
+        ObjectNode json = (ObjectNode) m.readTree(TestingConfig.defaultJson(TestingConfig.RESULT_STATUS));
+        json.put("show_total_item", false);
+        var off = TestingConfig.of(Map.of(TestingConfig.RESULT_STATUS, json.toString()));
+        assertThat(off.statuses().showTotalItem()).isFalse();
+        assertThat(config.statuses().showTotalItem()).isTrue();
+        assertThat(TestFigures.summary(Map.of(1L, List.of(on("Login", "iPhone Max", 3, "OK"))), off))
+                .allSatisfy(r -> assertThat(r.items()).isEmpty());
+    }
+
+    @Test
+    void totalItemIsOnWhenTheSavedConfigPredatesIt() throws Exception {
+        var m = new ObjectMapper();
+        ObjectNode json = (ObjectNode) m.readTree(TestingConfig.defaultJson(TestingConfig.RESULT_STATUS));
+        json.remove("show_total_item");
+        assertThat(ResultStatuses.parse(json.toString()).showTotalItem()).isTrue();
+        json.put("show_total_item", "yes");
+        assertThatThrownBy(() -> ResultStatuses.parse(json.toString()))
+                .isInstanceOf(RuleError.class).hasMessageContaining("show_total_item");
     }
 
     @Test

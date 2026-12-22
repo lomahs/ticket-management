@@ -4368,6 +4368,7 @@ export interface components {
             family: string;
             /** Format: int64 */
             file_id: number;
+            items: number[];
             scope_group: string;
             /** Format: int32 */
             total: number;
@@ -4378,6 +4379,7 @@ export interface components {
             phases: string[];
             rows: components["schemas"]["SummaryRow"][];
             scopes: components["schemas"]["Group"][];
+            show_total_item: boolean;
             statuses: components["schemas"]["Status"][];
         };
         SyncIn: {

@@ -59,16 +59,18 @@ export const scopes = [
 
 const zero = Object.fromEntries(statuses.map((s) => [s.key, 0]));
 const counts = (c: Record<string, number>) => ({ ...zero, ...c });
+/** Test items `from`..`to - 1` of a file. */
+const items = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i);
 export const summary = {
-  manage_scope: true,
+  manage_scope: true, show_total_item: true,
   statuses, scopes,
   files: [{ id: 7, name: 'TC_Sample_02.xlsx', task: TASK, function: 'Login', phase: 'ITA' }, { id: 8, name: 'TC_Sample_04.xlsx', task: null, function: null, phase: 'ITB' }],
   phases: ['ITA', 'ITB'],
   rows: [
-    { scope_group: 'FPT', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: counts({ OK: 10, NG: 2, 'NG-OK': 1, Pending: 1, NYS: 6 }), total: 20 },
-    { scope_group: 'FPT', file_id: 7, device: 'iPad Air', family: 'iPad', counts: counts({ OK: 5, NYS: 5 }), total: 10 },
-    { scope_group: 'FPT', file_id: 8, device: 'iPhone 15', family: 'iPhone', counts: counts({ OK: 12 }), total: 12 },
-    { scope_group: 'JP', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: counts({ OK: 3 }), total: 3 },
+    { scope_group: 'FPT', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: counts({ OK: 10, NG: 2, 'NG-OK': 1, Pending: 1, NYS: 6 }), total: 20, items: items(0, 20) },
+    { scope_group: 'FPT', file_id: 7, device: 'iPad Air', family: 'iPad', counts: counts({ OK: 5, NYS: 5 }), total: 10, items: items(0, 10) },
+    { scope_group: 'FPT', file_id: 8, device: 'iPhone 15', family: 'iPhone', counts: counts({ OK: 12 }), total: 12, items: items(0, 12) },
+    { scope_group: 'JP', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: counts({ OK: 3 }), total: 3, items: items(20, 23) },
   ],
 };
 

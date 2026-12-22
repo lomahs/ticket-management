@@ -2,9 +2,11 @@ package tracker.domain.testing;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 
 /** The counts of Summary, Daily and a function's test chip, classified with the config of the moment (not of the upload). */
 public final class TestFigures {
@@ -14,8 +16,11 @@ public final class TestFigures {
     /**
      * @param counts every status key, zero included
      * @param total  the counted (not excluded) statuses only
+     * @param items  the test items (rows of a sheet) with a counted case on this row, by their index in the file, ascending;
+     *               none when Total Item is off
      */
-    public record SummaryRow(String scopeGroup, long fileId, String device, String family, Map<String, Integer> counts, int total) {
+    public record SummaryRow(String scopeGroup, long fileId, String device, String family, Map<String, Integer> counts, int total,
+                             List<Integer> items) {
     }
 
     /** @param counts the statuses of the day's cases; @param executed the executed ones (R12) */
@@ -34,11 +39,19 @@ public final class TestFigures {
     public static List<SummaryRow> summary(Map<Long, List<TestCase>> byFile, TestingConfig c) {
         ResultStatuses st = c.statuses();
         Map<List<Object>, Map<String, Integer>> rows = new LinkedHashMap<>();
+        Map<List<Object>, TreeSet<Integer>> items = new HashMap<>();
         byFile.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(e -> {
+            // A test item is a row of a sheet: its cases on every device share it.
+            Map<List<Object>, Integer> index = new HashMap<>();
             for (TestCase tc : e.getValue()) {
                 String group = c.scopes().groupOf(tc.scope());
-                Map<String, Integer> counts = rows.computeIfAbsent(List.of(group, e.getKey(), tc.device()), k -> zeros(st));
-                counts.merge(st.classify(tc.result(), tc.pic()), 1, Integer::sum);
+                List<Object> key = List.of(group, e.getKey(), tc.device());
+                Map<String, Integer> counts = rows.computeIfAbsent(key, k -> zeros(st));
+                String status = st.classify(tc.result(), tc.pic());
+                counts.merge(status, 1, Integer::sum);
+                int item = index.computeIfAbsent(List.of(tc.sheet(), tc.row()), k -> index.size());
+                TreeSet<Integer> listed = items.computeIfAbsent(key, k -> new TreeSet<>());
+                if (st.showTotalItem() && st.counted(status)) listed.add(item);
             }
         });
         List<String> order = c.scopes().groups().stream().map(ScopeGroups.Group::key).toList();
@@ -46,7 +59,8 @@ public final class TestFigures {
         rows.forEach((k, counts) -> {
             int total = countedTotal(counts, st);
             String device = (String) k.get(2);
-            out.add(new SummaryRow((String) k.get(0), (Long) k.get(1), device, c.devices().familyOf(device), counts, total));
+            out.add(new SummaryRow((String) k.get(0), (Long) k.get(1), device, c.devices().familyOf(device), counts, total,
+                    List.copyOf(items.get(k))));
         });
         out.sort(Comparator.comparingInt((SummaryRow r) -> order.indexOf(r.scopeGroup())).thenComparingLong(SummaryRow::fileId));
         return out;

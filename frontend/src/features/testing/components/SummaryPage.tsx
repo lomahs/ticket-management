@@ -6,7 +6,7 @@ import { Button, Icon, IconButton } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { summaryQuery } from '../api';
-import { executedOf, fileStates, groupRows, type FileState, sortSummary, statusTotals, type RowMode, type SummaryKey, ofPhase } from '../model/summary';
+import { executedOf, fileStates, groupRows, itemCount, type FileState, sortSummary, statusTotals, type RowMode, type SummaryKey, ofPhase } from '../model/summary';
 import type { SortBy } from '../model/sort';
 import { BurndownCard } from './BurndownCard';
 import { usePref } from '../../../shared/state/prefs';
@@ -230,6 +230,8 @@ function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }
     for (const [k, n] of Object.entries(r.counts)) sum.counts[k] = (sum.counts[k] ?? 0) + n;
   }
   const shownStatuses = v.statuses.filter((s) => !s.excluded);
+  // Total Item (config Result statuses): the test items with a counted case, each once however many devices test it.
+  const items = v.show_total_item;
   const row = (r: Schemas['SummaryRow']) => {
     const name = nameOf(r.file_id);
     const where = mode === 'split' ? { device: r.device } : mode === 'family' ? { family: r.family } : {};
@@ -240,6 +242,7 @@ function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }
         <td><Link to="/testing/file" search={{ anken: epic, phase, file: r.file_id }} state={{ testingOrigin: 'summary' }}
           className="tc-count" style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</Link></td>
         {mode === 'combined' ? <td className="num mono">{devicesIn(r.file_id)}</td> : <td>{r.device}</td>}
+        {items && <td className="num mono">{r.items.length}</td>}
         <td className="num mono" style={{ fontWeight: 700 }}>
           <Link to="/testing/detail" search={search(counted)} aria-label={`${r.total} cases in ${name}${on}`} className="tc-count" style={{ color: 'var(--text-heading)' }}>{r.total}</Link>
         </td>
@@ -290,6 +293,7 @@ function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }
         <table className="tc-table tc-sum">
           <colgroup>
             <col /><col />
+            {items && <col className="tc-eq" />}
             {[{ key: 'total' }, ...cols].map((s) => <col key={s.key} className="tc-eq" />)}
             <col />
           </colgroup>
@@ -298,6 +302,7 @@ function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }
               <SortTh k="file" label="File" sort={sort} onSort={setSort} width={fileW}>
                 <ColumnResizer label="Resize the File column" width={fileW} onChange={(px) => setFileWidth(px == null ? '' : String(px))} />
               </SortTh>{th('device', mode === 'split' ? 'Device' : mode === 'family' ? 'Device type' : 'Devices', mode === 'combined')}
+              {items && th('items', 'Total Item', true)}
               {th('total', 'Total', true)}
               {cols.map((s) => th(`s:${s.key}`, s.label, true, countColor(s, 1)))}
               {th('executed', 'Executed', true)}
@@ -309,6 +314,7 @@ function ScopeTable({ epic, phase, v, side, groups, rows: every, view, setView }
           <tfoot>
             <tr>
               <td>Total</td><td />
+              {items && <td className="num mono">{itemCount(rows)}</td>}
               <td className="num mono">{sum.total}</td>
               {cols.map((s) => <td key={s.key} className="num mono" style={{ color: countColor(s, sum.counts[s.key] ?? 0) }}>{sum.counts[s.key] ?? 0}</td>)}
               <td className="num mono">{pct(executedOf(sum, v.statuses), sum.total)}</td>

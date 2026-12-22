@@ -1479,6 +1479,21 @@ describe('Testing › Config', () => {
     expect((screen.getByLabelText('OOS derived from') as HTMLSelectElement).value).toBe('Skipped');
   });
 
+  it('turns Total Item on Summary off and on from Result statuses', async () => {
+    let sent: Record<string, unknown> | null = null;
+    server.use(http.put('*/api/v1/testing/config/result_status', async ({ request }) => {
+      sent = await request.json() as Record<string, unknown>;
+      return HttpResponse.json({ ...testingConfig, result_status: JSON.stringify(sent) });
+    }));
+    renderApp('/testing/config?anken=PAY-1100');
+    const toggle = await screen.findByRole('checkbox', { name: 'Show Total Item on Summary' }) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    fireEvent.click(toggle);
+    fireEvent.click(button('Save'));
+    await screen.findByText('Result statuses saved');
+    expect(sent).toMatchObject({ show_total_item: false });
+  });
+
   it('keeps edits made while a previous save is pending', async () => {
     let finish!: () => void;
     const gate = new Promise<void>((resolve) => { finish = resolve; });
@@ -1860,6 +1875,28 @@ describe('Testing › Summary and Detail', () => {
     }
   });
 
+  it('shows Total Item beside the cases when the config turns it on: an item tested on several devices counts once', async () => {
+    renderApp('/testing?anken=PAY-1100');
+    const fpt = await screen.findByRole('region', { name: 'In scope' });
+    const head = within(fpt).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(head.indexOf('Total Item')).toBe(head.indexOf('Total') - 1);
+    // TC_Sample_02: 20 items, tested on iPhone 15 (20 cases) and iPad Air (10 cases).
+    const row = within(fpt).getByRole('row', { name: /^TC_Sample_02\.xlsx/ });
+    expect(within(row).getAllByRole('cell')[2].textContent).toBe('20');
+    expect(within(row).getAllByRole('cell')[3].textContent).toBe('30');
+    const foot = within(fpt).getAllByRole('row').at(-1);
+    expect(foot && within(foot).getAllByRole('cell')[2].textContent).toBe('32');
+    expect(within(screen.getByRole('region', { name: 'Out scope' })).getByRole('columnheader', { name: /Total Item/ })).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Summary' })).queryByText(/Total Item/)).toBeNull();
+  });
+
+  it('hides Total Item when the config turns it off', async () => {
+    server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({ ...summary, show_total_item: false, rows: summary.rows.map((r) => ({ ...r, items: [] })) })));
+    renderApp('/testing?anken=PAY-1100');
+    const fpt = await screen.findByRole('region', { name: 'In scope' });
+    expect(within(fpt).queryByRole('columnheader', { name: /Total Item/ })).toBeNull();
+  });
+
   it('opens Detail on a count with its filters', async () => {
     server.use(http.get(`${API}/PAY-1100/cases`, () => HttpResponse.json(cases)));
     const { router } = renderApp('/testing?anken=PAY-1100');
@@ -1955,7 +1992,7 @@ describe('Testing › Summary and Detail', () => {
     const many = Array.from({ length: 12 }, (_, i) => ({ id: 100 + i, name: `TC_Many_${String(i + 1).padStart(2, '0')}.xlsx`, task: null, function: null, phase: 'ITA' }));
     server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({
       ...summary, files: many,
-      rows: many.map((f) => ({ scope_group: 'FPT', file_id: f.id, device: 'iPhone 15', family: 'iPhone', counts: { OK: 1 }, total: 1 })),
+      rows: many.map((f) => ({ scope_group: 'FPT', file_id: f.id, device: 'iPhone 15', family: 'iPhone', counts: { OK: 1 }, total: 1, items: [0] })),
     })));
     const { router } = renderApp('/testing?anken=PAY-1100');
     const fpt = within(await screen.findByRole('region', { name: 'In scope' }));
@@ -1981,8 +2018,8 @@ describe('Testing › Summary and Detail', () => {
   it('shows an In scope and an Out scope table whose ticked scope groups add up per file', async () => {
     server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({
       ...summary, rows: [...summary.rows,
-        { scope_group: 'JM', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: { OK: 4 }, total: 4 },
-        { scope_group: 'Other', file_id: 8, device: 'iPhone 15', family: 'iPhone', counts: { NYS: 2 }, total: 2 }],
+        { scope_group: 'JM', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: { OK: 4 }, total: 4, items: [0, 1, 2, 3] },
+        { scope_group: 'Other', file_id: 8, device: 'iPhone 15', family: 'iPhone', counts: { NYS: 2 }, total: 2, items: [0, 1] }],
     })));
     const { router } = renderApp('/testing?anken=PAY-1100');
     const inScope = within(await screen.findByRole('region', { name: 'In scope' }));
@@ -2009,7 +2046,7 @@ describe('Testing › Summary and Detail', () => {
   it('counts the files of a scope table by state and shows the files of one state', async () => {
     const f = (id: number) => ({ id, name: `TC_State_${id}.xlsx`, task: null, function: null, phase: 'ITA' });
     const r = (file_id: number, scope_group: string, c: Record<string, number>) => ({
-      scope_group, file_id, device: 'iPhone 15', family: 'iPhone', counts: c, total: Object.values(c).reduce((a, b) => a + b, 0) });
+      scope_group, file_id, device: 'iPhone 15', family: 'iPhone', counts: c, total: Object.values(c).reduce((a, b) => a + b, 0), items: [] });
     server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({
       ...summary, files: [f(1), f(2), f(3), f(4)],
       rows: [
@@ -2043,7 +2080,7 @@ describe('Testing › Summary and Detail', () => {
     const many = Array.from({ length: 6 }, (_, i) => ({ id: 100 + i, name: `TC_Many_${i + 1}.xlsx`, task: null, function: null, phase: 'ITA' }));
     server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({
       ...summary, files: many,
-      rows: many.flatMap((f) => ['iPhone 15', 'iPad Air'].map((device) => ({ scope_group: 'FPT', file_id: f.id, device, family: device.startsWith('iPad') ? 'iPad' : 'iPhone', counts: { OK: 1 }, total: 1 }))),
+      rows: many.flatMap((f) => ['iPhone 15', 'iPad Air'].map((device) => ({ scope_group: 'FPT', file_id: f.id, device, family: device.startsWith('iPad') ? 'iPad' : 'iPhone', counts: { OK: 1 }, total: 1, items: [0] }))),
     })));
     const { router } = renderApp('/testing?anken=PAY-1100');
     const table = within(await screen.findByRole('region', { name: 'In scope' }));
@@ -2064,7 +2101,7 @@ describe('Testing › Summary and Detail', () => {
     renderApp('/testing?anken=PAY-1100');
     const fpt = await screen.findByRole('region', { name: 'In scope' });
     const heads = within(fpt).getAllByRole('columnheader').map((h) => h.textContent);
-    expect(heads).toEqual(['File', 'Devices', 'Total', 'OK', 'NG', 'NG-OK', 'Pending', 'Cancel', 'NYS', 'Executed']); // all-zero excluded columns left out
+    expect(heads).toEqual(['File', 'Devices', 'Total Item', 'Total', 'OK', 'NG', 'NG-OK', 'Pending', 'Cancel', 'NYS', 'Executed']); // all-zero excluded columns left out
     // combined: one row a file with its device count, no rows to unfold
     const first = within(fpt).getAllByRole('row').filter((r) => r.parentElement?.tagName === 'TBODY')[0];
     expect(within(first).getAllByRole('cell').slice(0, 2).map((c) => c.textContent)).toEqual(['TC_Sample_02.xlsx', '2']);

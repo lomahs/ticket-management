@@ -21,6 +21,7 @@ export type RowMode = 'split' | 'family' | 'combined';
 /**
  * The Summary rows of a mode: rows of one scope group and file that share a device (split), a family or nothing (combined)
  * are added up. Sums do not change across modes. A combined row has no device or family; a family row's device is its family.
+ * Test items are joined, not added: an item tested on two devices is one item of the combined row.
  */
 export function groupRows(rows: Row[], mode: RowMode): Row[] {
   const out = new Map<string, Row>();
@@ -33,9 +34,17 @@ export function groupRows(rows: Row[], mode: RowMode): Row[] {
       continue;
     }
     have.total += r.total;
+    if (r.items.length) have.items = [...new Set([...have.items, ...r.items])].sort((a, b) => a - b);
     for (const [s, n] of Object.entries(r.counts)) have.counts[s] = (have.counts[s] ?? 0) + n;
   }
   return [...out.values()];
+}
+
+/** Test items (a row of a sheet, its cases on every device) with a counted case over the rows, each counted once. */
+export function itemCount(rows: Row[]): number {
+  const seen = new Set<string>();
+  for (const r of rows) for (const i of r.items) seen.add(`${r.file_id}:${i}`);
+  return seen.size;
 }
 
 /** Counted: not an excluded status. Worked: counted and no longer remaining (Cancel with a PIC included). */
@@ -81,8 +90,8 @@ export function fileStates(rows: Row[], statuses: Status[]): Map<number, FileSta
 export const executedOf = (r: { counts: Record<string, number> }, statuses: Status[]) =>
   statuses.filter((s) => counted(s) && s.executed).reduce((a, s) => a + (r.counts[s.key] ?? 0), 0);
 
-/** A Summary column: the file, the device, the total, a status (`s:` and its key) or the executed share. */
-export type SummaryKey = 'file' | 'device' | 'total' | 'executed' | `s:${string}`;
+/** A Summary column: the file, the device, the test items, the total, a status (`s:` and its key) or the executed share. */
+export type SummaryKey = 'file' | 'device' | 'items' | 'total' | 'executed' | `s:${string}`;
 
 /**
  * The rows sorted by a column (as they come when unsorted); executed sorts by its share of the row's total. The device column
@@ -95,6 +104,7 @@ export function sortSummary(rows: Row[], sort: SortBy<SummaryKey> | null, nameOf
   return sortBy(rows, (r) => {
     if (key === 'file') return nameOf(r.file_id);
     if (key === 'device') return deviceOf ? deviceOf(r) : r.device;
+    if (key === 'items') return r.items.length;
     if (key === 'total') return r.total;
     if (key === 'executed') return r.total ? executedOf(r, statuses) / r.total : 0;
     return r.counts[key.slice(2)] ?? 0;
