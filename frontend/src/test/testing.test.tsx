@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { groupsQuery } from '../features/testing/api';
 import * as detailModel from '../features/testing/model/detail';
 import { toolIssue } from '../features/testing/model/toolIssue';
 import type { Schemas } from '../shared/api/types';
@@ -66,6 +67,10 @@ function openClear() {
   fireEvent.click(button('More actions'));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Clear results…' }));
 }
+async function openFilters() {
+  fireEvent.click(await screen.findByRole('button', { name: /^Filter( |$)/ }));
+  return within(await screen.findByRole('dialog', { name: 'Filters' }));
+}
 const ready = () => waitFor(() => expect(button('Load').disabled).toBe(false));
 
 beforeEach(() => {
@@ -97,6 +102,57 @@ const asReader = () => server.use(http.get('*/api/v1/me', () => HttpResponse.jso
 const row = async (name: string) => screen.findByRole('row', { name: new RegExp(name.replace('.', '\\.')) });
 
 describe('Testing › Tool', () => {
+  it('keeps compact global actions and the selection independent of the filters', async () => {
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    for (const name of ['Browse', 'Check TOOL_DATA (all 3)', 'Auto-detect functions', 'More actions']) {
+      const action = button(name);
+      expect(action.textContent).toBe('');
+      expect(action.title).toContain(name);
+    }
+    expect(button('Load').title).toMatch(/until.*uploaded/);
+    const actions = within(screen.getByRole('group', { name: 'File actions' }));
+    expect(actions.getAllByRole('button').filter((b) => b.textContent).map((b) => b.textContent))
+      .toEqual(['Create TOOL_DATA · 1', 'Upload all']);
+    expect(screen.getByText(/^Loaded /)).toBeTruthy();
+    const attention = button('Needs attention · 2');
+    expect(attention.textContent).toBe('2');
+    const description = document.getElementById(attention.getAttribute('aria-describedby') ?? '');
+    expect(description?.className).toBe('sr-only');
+    expect(attention.title).toBe('Needs attention · 2. ' + description?.textContent);
+    expect(attention.querySelector('.lucide-check')).toBeNull();
+    expect(attention.title).toContain('2 files have results to upload');
+    const changed = screen.getByText('Changed 3');
+    expect(changed.title).toContain('3 results differ');
+    expect(screen.getByText(/3 results differ/).className).toBe('sr-only');
+    expect(changed.tabIndex).toBe(0);
+    expect(document.getElementById(changed.getAttribute('aria-describedby') ?? '')?.textContent).toBe(changed.title);
+    fireEvent.click(screen.getByLabelText('Select TC_Sample_01.xlsx'));
+    expect(screen.queryByRole('button', { name: /Check TOOL_DATA/ })).toBeNull();
+    expect(screen.getByLabelText('Search files')).toBeTruthy();
+    expect(button('Needs attention · 2')).toBe(attention);
+    fireEvent.click(button('More actions'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-detect all functions' }));
+    await waitFor(() => expect(sent).toEqual([{ call: 'POST /PAY-1100/auto-link', body: { files: [8] } }]));
+    expect(button('Upload · 1')).toBeTruthy();
+    fireEvent.click(button('Clear selection'));
+    expect(button('Upload all')).toBeTruthy();
+    expect((screen.getByLabelText('Select TC_Sample_01.xlsx') as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('keeps Upload all secondary when every counted file is current', async () => {
+    server.use(http.get(API + '/PAY-1100/source', () => HttpResponse.json({ ...source, files: [source.files[3]] })));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    expect(screen.queryByRole('button', { name: /^Create TOOL_DATA/ })).toBeNull();
+    expect(button('Upload all').style.background).toBe('transparent');
+    expect(button('Upload all').disabled).toBe(false);
+    expect(button('Not in folder 0')).toBeTruthy();
+    expect(button('Not tracked 0')).toBeTruthy();
+    fireEvent.click(button('Upload all'));
+    await waitFor(() => expect(sent.at(-1)?.body).toEqual({ files: [] }));
+  });
+
   it('distinguishes Tasks with the same display name in the picker', async () => {
     server.use(http.get('*/api/v1/testing/PAY-1100/tasks', () => HttpResponse.json(tasks.map((t) => ({ ...t, phase: 'ITA', name: 'ITA Execute' })))));
     renderApp('/testing/tool?anken=PAY-1100');
@@ -109,7 +165,7 @@ describe('Testing › Tool', () => {
   it('sends no revision: an Upload after another Load is not refused', async () => {
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    fireEvent.click(button('Upload all results'));
+    fireEvent.click(button('Upload all'));
     await waitFor(() => expect(sent.at(-1)?.body).toEqual({ files: [] }));
   });
 
@@ -133,7 +189,7 @@ describe('Testing › Tool', () => {
     const refresh = queryClient.refetchQueries({ queryKey: ['testing', 'PAY-1100', 'source'] });
     try {
       await waitFor(() => expect(sourceReads).toBe(2));
-      expect(button('Upload all results').disabled).toBe(false);
+      expect(button('Upload all').disabled).toBe(false);
       expect(button('Preview').disabled).toBe(false);
       expect(checked('Pending')).toBe(true);
     } finally {
@@ -164,11 +220,11 @@ describe('Testing › Tool', () => {
     );
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    fireEvent.click(button(/^Create TOOL_DATA in 1 file/));
+    fireEvent.click(button(/^Create TOOL_DATA · 1/));
     try {
       await waitFor(() => expect(refreshing).toBe(true));
-      await waitFor(() => expect(button('Upload all results').disabled).toBe(false));
-      fireEvent.click(button('Upload all results'));
+      await waitFor(() => expect(button('Upload all').disabled).toBe(false));
+      fireEvent.click(button('Upload all'));
       await waitFor(() => expect(sent.at(-1)?.body).toEqual({ files: [] }));
     } finally {
       release();
@@ -178,7 +234,7 @@ describe('Testing › Tool', () => {
   it('uses the Source returned by Upload without fetching it twice', async () => {
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    fireEvent.click(button('Upload all results'));
+    fireEvent.click(button('Upload all'));
     await screen.findByText('Uploaded 2 files');
     expect(sourceReads).toBe(1);
   });
@@ -213,7 +269,7 @@ describe('Testing › Tool', () => {
     const old = within(await row('Old.xlsx'));
     const files = within(screen.getByRole('region', { name: 'Test case files' }));
     expect(files.queryByText(/1 file needs TOOL_DATA/)).toBeNull();
-    for (const name of [/^Create TOOL_DATA/, /^Check TOOL_DATA/, /^Upload all results/, /^More actions$/]) {
+    for (const name of [/^Create TOOL_DATA/, /^Check TOOL_DATA/, /^Upload all/, /^More actions$/]) {
       expect(files.queryByRole('button', { name })).toBeNull();
     }
     expect(files.getByText('Uploaded results kept on the server.')).toBeTruthy();
@@ -224,7 +280,7 @@ describe('Testing › Tool', () => {
     expect(old.getByRole('button', { name: 'Actions for Old.xlsx' })).toBeTruthy();
     expect(old.getByRole('button', { name: 'Edit the link of Old.xlsx' })).toBeTruthy();
     expect(old.queryByText(/^Uploaded by/)).toBeNull();
-    expect(files.getByText(/^Last upload by Minh/)).toBeTruthy();
+    expect(files.getByRole('button', { name: /^Uploaded .* by Minh$/ }).querySelector('time')?.title).toBe('Uploaded by Minh');
   });
 
   it('keeps the bulk Upload selection across both non-folder views', async () => {
@@ -235,16 +291,16 @@ describe('Testing › Tool', () => {
     const reads = sourceReads;
     fireEvent.click(button('Not in folder 1'));
     await row('Old.xlsx');
-    expect(screen.queryByText('Clear selection')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
     fireEvent.click(button('Not tracked 0'));
     await screen.findByText('Left out of workbook actions.');
-    expect(screen.queryByText('Clear selection')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
     expect(screen.queryByRole('button', { name: /^(Create TOOL_DATA|Check TOOL_DATA|Upload |More actions)/ })).toBeNull();
     fireEvent.click(button('In folder 4'));
     await row(names[0]);
     expect(sourceReads).toBe(reads);
     expect(sent).toEqual([]);
-    fireEvent.click(button('Upload 2 files'));
+    fireEvent.click(button('Upload · 2'));
     await waitFor(() => expect(sent.at(-1)?.body).toEqual({ files: names }));
   });
 
@@ -337,6 +393,7 @@ describe('Testing › Tool', () => {
     await row(name);
     expect(button('In folder 4').getAttribute('aria-pressed')).toBe('true');
     expect(button('Needs attention · 3').getAttribute('aria-pressed')).toBe('true');
+    expect(button('Needs attention · 3').querySelector('.lucide-check')).toBeTruthy();
   });
 
   it('keeps row selection after Create and Upload so bulk Upload still targets only the selection', async () => {
@@ -365,7 +422,7 @@ describe('Testing › Tool', () => {
     fireEvent.click(target.getByRole('button', { name: 'Create' }));
     await target.findByText('Ready to upload');
     expect(checkbox.checked).toBe(true);
-    expect(button('Upload 1 file').disabled).toBe(false);
+    expect(button('Upload · 1').disabled).toBe(false);
 
     const second = within(await row(other.name)).getByRole('checkbox') as HTMLInputElement;
     fireEvent.click(second);
@@ -374,8 +431,8 @@ describe('Testing › Tool', () => {
     expect(sent[0].body).toEqual({ files: [missing.name] });
     expect(checkbox.checked).toBe(true);
     expect(second.checked).toBe(true);
-    fireEvent.click(button('Upload 2 files'));
-    await screen.findByRole('button', { name: 'Upload all results' });
+    fireEvent.click(button('Upload · 2'));
+    await screen.findByRole('button', { name: 'Upload all' });
     expect(sent[1].body).toEqual({ files: [other.name, missing.name] });
     expect(checkbox.checked).toBe(false);
     expect(second.checked).toBe(false);
@@ -418,7 +475,7 @@ describe('Testing › Tool', () => {
     ])));
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    fireEvent.click(button('Check TOOL_DATA in all 3'));
+    fireEvent.click(button('Check TOOL_DATA (all 3)'));
     await screen.findByText('TOOL_DATA differs');
     expect(screen.getByText(/1 to update/).textContent).toContain('1 file with errors');
   });
@@ -431,7 +488,7 @@ describe('Testing › Tool', () => {
       })))));
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    fireEvent.click(button('Check TOOL_DATA in all 3'));
+    fireEvent.click(button('Check TOOL_DATA (all 3)'));
     await screen.findByText(message);
     expect(within(await row(source.files[0].name)).queryByRole('button', { name: 'Details' })).toBeNull();
     fireEvent.click(within(await row(source.files[1].name)).getByRole('button', { name: 'Details' }));
@@ -453,11 +510,14 @@ describe('Testing › Tool', () => {
     );
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    fireEvent.click(within(await row(a.name)).getByRole('button', { name: 'Check' }));
+    const healthy = within(await row(a.name));
+    expect(healthy.queryByRole('button', { name: 'Check' })).toBeNull();
+    fireEvent.click(healthy.getByRole('button', { name: 'Actions for ' + a.name }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Check TOOL_DATA' }));
     await screen.findByText('TOOL_DATA differs');
     expect(asked[0]).toEqual({ operation: 'check', files: [a.name] });
     expect(screen.queryByText('Every file is up to date.')).toBeNull();
-    fireEvent.click(button('Check TOOL_DATA in all 2'));
+    fireEvent.click(button('Check TOOL_DATA (all 2)'));
     await screen.findByRole('button', { name: 'Update TOOL_DATA in 2 files' });
     expect(button('Needs attention · 2')).toBeTruthy();
     fireEvent.click(within(await row(b.name)).getByRole('button', { name: 'Update' }));
@@ -494,14 +554,14 @@ describe('Testing › Tool', () => {
     await ready();
     const target = within(await row(names[0]));
     if (operation === 'update') {
-      fireEvent.click(button('Check TOOL_DATA in all 2'));
+      fireEvent.click(button('Check TOOL_DATA (all 2)'));
       fireEvent.click(await target.findByRole('button', { name: 'Details' }));
       expect(screen.queryByRole('button', { name: /^Force/ })).toBeNull();
       fireEvent.click(button('Close'));
       fireEvent.click(await target.findByRole('button', { name: 'Update' }));
       await target.findByText('Update failed');
     } else {
-      fireEvent.click(button('Create TOOL_DATA in 2 files'));
+      fireEvent.click(button('Create TOOL_DATA · 2'));
       fireEvent.click(await within(await row(names[1])).findByRole('button', { name: 'Details' }));
       expect(screen.queryByRole('button', { name: /^Force/ })).toBeNull();
       fireEvent.click(button('Close'));
@@ -606,7 +666,7 @@ describe('Testing › Tool', () => {
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
     const target = within(await row(file));
-    fireEvent.click(button(/^Check TOOL_DATA in all /));
+    fireEvent.click(button(/^Check TOOL_DATA \(all /));
     await target.findByText('1 sheet with errors · 1 error');
     fireEvent.click(target.getByRole('button', { name: 'Details' }));
     expect(screen.getByText(/iPhone start row · TOOL_DATA 3 · Sheet 4/).textContent).toContain('iPhone end row · TOOL_DATA 10 · Sheet 9');
@@ -641,7 +701,7 @@ describe('Testing › Tool', () => {
     );
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    fireEvent.click(button('Create TOOL_DATA in 3 files'));
+    fireEvent.click(button('Create TOOL_DATA · 3'));
     const summary = await screen.findByRole('region', { name: 'Create TOOL_DATA' });
     expect(summary.textContent).toContain('3 files · 2 successful · 1 failed');
     expect(screen.getAllByText(/^[ABC]\/Login\.xlsx$/).map((el) => el.textContent)).toEqual(names);
@@ -678,9 +738,9 @@ describe('Testing › Tool', () => {
     fireEvent.click(button('Load'));
     await screen.findByRole('button', { name: 'In folder 2' });
     expect(button('Load').style.background).toBe('transparent');
-    expect(button('Upload all results').style.background).toBe('var(--button-primary-bg)');
+    expect(button('Upload all').style.background).toBe('var(--button-primary-bg)');
     expect(screen.getByText('Changed 3')).toBeTruthy();
-    fireEvent.click(button('Upload all results'));
+    fireEvent.click(button('Upload all'));
     await waitFor(() => expect(sent.at(-1)?.body).toEqual({ files: [] }));
   });
 
@@ -762,7 +822,7 @@ describe('Testing › Tool', () => {
     }));
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    fireEvent.click(button('Upload all results'));
+    fireEvent.click(button('Upload all'));
     const ask = within(await screen.findByRole('region', { name: 'Link the files just uploaded' }));
     expect(ask.getByText('Link the file just uploaded')).toBeTruthy();
     fireEvent.change(ask.getByLabelText('Phase of the files just uploaded'), { target: { value: 'ITB' } });
@@ -784,6 +844,9 @@ describe('Testing › Tool', () => {
     expect(screen.queryByLabelText('Phase for selected files')).toBeNull();
     for (const name of ['TC_Sample_02.xlsx', 'TC_Sample_04.xlsx']) fireEvent.click(screen.getByLabelText('Select ' + name));
     expect(button('Link Task').disabled).toBe(true);
+    expect(button('Link Task').textContent).toBe('');
+    expect(button('Link Phase').textContent).toBe('');
+    expect(screen.getByText('2 uploaded')).toBeTruthy();
     expect((screen.getByLabelText('Task for selected files') as HTMLSelectElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('Phase for selected files'), { target: { value: 'ITA' } });
     fireEvent.click(button('Link Phase'));
@@ -821,13 +884,14 @@ describe('Testing › Tool', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select TC_Sample_01.xlsx' }));
     fireEvent.click(button('Needs attention · 2'));
     await screen.findByText(/1 hidden/);
-    expect(button('Create TOOL_DATA').disabled).toBe(true);
-    fireEvent.click(button('Check TOOL_DATA in all 3'));
+    expect(screen.queryByRole('button', { name: /^Create TOOL_DATA/ })).toBeNull();
+    fireEvent.click(button('More actions'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Check TOOL_DATA in all 3' }));
     await screen.findByRole('region', { name: 'Check TOOL_DATA' });
     expect(asked).toEqual([{ operation: 'check', files: ['TC_Sample_01.xlsx', 'TC_Sample_02.xlsx', 'TC_Sample_04.xlsx'] }]);
-    fireEvent.click(button('Upload 1 file'));
+    fireEvent.click(button('Upload · 1'));
     await waitFor(() => expect(sent.at(-1)?.body).toEqual({ files: ['TC_Sample_01.xlsx'] }));
-    await waitFor(() => expect(screen.queryByText('Clear selection')).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull());
   });
 
   it('separates folder files from historical uploads and prioritises Create in a mixed folder', async () => {
@@ -835,8 +899,8 @@ describe('Testing › Tool', () => {
     await ready();
     expect(button('In folder 4').getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByText('Old.xlsx')).toBeNull();
-    expect(button('Create TOOL_DATA in 1 file').style.background).toBe('var(--button-primary-bg)');
-    expect(button('Upload all results').style.background).toBe('transparent');
+    expect(button('Create TOOL_DATA · 1').style.background).toBe('var(--button-primary-bg)');
+    expect(button('Upload all').style.background).toBe('transparent');
     expect(screen.getByText(/1 file needs TOOL_DATA/)).toBeTruthy();
     expect(screen.getByText(/2 files have results to upload/)).toBeTruthy();
     expect(screen.getByText(/1 to link to a function/)).toBeTruthy();
@@ -887,7 +951,8 @@ describe('Testing › Tool', () => {
     fireEvent.click(toggle);
     await screen.findByText(/Manage scope turned off/);
     fireEvent.click(button('Dismiss'));
-    expect(screen.getByText(/Load reads the workbooks/)).toBeTruthy();
+    expect(screen.getByText(/Load the folder to read its test case files/)).toBeTruthy();
+    expect(button('Load').title).toContain('Load reads the workbooks');
     expect(toggle.getAttribute('aria-checked')).toBe('false');
     expect(sent).toEqual([{ call: 'PUT', body: { manage: false } }]);
     expect(summaryReads).toBe(0);
@@ -911,9 +976,9 @@ describe('Testing › Tool', () => {
     );
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    expect(button('Upload all results').disabled).toBe(true);
+    expect(button('Upload all').disabled).toBe(true);
     expect(button('More actions').disabled).toBe(true);
-    fireEvent.click(button(/^Check TOOL_DATA in all /));
+    fireEvent.click(button(/^Check TOOL_DATA \(all /));
     expect(await screen.findByRole('button', { name: 'Update TOOL_DATA in 1 file' })).toBeTruthy();
     expect(screen.queryByText(/Missing Scope mapping/)).toBeNull();
     fireEvent.click(button('Details'));
@@ -950,9 +1015,9 @@ describe('Testing › Tool', () => {
     fireEvent.click(button('Load'));
     await waitFor(() => expect(sent.map((s) => s.call)).toEqual(['POST /PAY-1100/runs/load']));
     await waitFor(() => expect(sourceReads).toBe(2));
-    expect(button('Upload all results')).toBeTruthy();
+    expect(button('Upload all')).toBeTruthy();
     fireEvent.click(within(await row('TC_Sample_01.xlsx')).getByRole('checkbox'));
-    fireEvent.click(screen.getByRole('button', { name: 'Upload 1 file' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Upload · 1' }));
     await waitFor(() => expect(sent.at(-1)).toEqual({ call: 'POST /PAY-1100/upload', body: { files: ['TC_Sample_01.xlsx'] } }));
   });
 
@@ -1004,7 +1069,7 @@ describe('Testing › Tool', () => {
     expect(screen.getByText('B.xlsx').parentElement?.textContent).toContain('Done');
     expect(screen.getByText('Working')).toBeTruthy();
     expect(screen.getByText('Waiting')).toBeTruthy();
-    for (const name of ['Load', /^Check TOOL_DATA in all /, /^Create TOOL_DATA in/, 'Upload all results', 'More actions', 'Actions for TC_Sample_01.xlsx']) {
+    for (const name of ['Load', /^Check TOOL_DATA \(all /, /^Create TOOL_DATA · /, 'Upload all', 'More actions', 'Actions for TC_Sample_01.xlsx']) {
       expect(button(name).disabled).toBe(true);
     }
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Test case folder' }), { key: 'Enter' });
@@ -1031,16 +1096,21 @@ describe('Testing › Tool', () => {
     const withTool = screen.getByRole('checkbox', { name: 'Select TC_Sample_01.xlsx' });
     const withoutTool = screen.getByRole('checkbox', { name: 'Select TC_Sample_03.xlsx' });
     fireEvent.click(withTool);
-    expect(button('Create TOOL_DATA').disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /^Create TOOL_DATA/ })).toBeNull();
     fireEvent.click(withTool);
     fireEvent.click(withoutTool);
-    expect(button('Upload 0 files').disabled).toBe(true);
-    expect(button('More actions').disabled).toBe(true);
+    expect(button('Upload · 0').disabled).toBe(true);
+    fireEvent.click(button('More actions'));
+    expect((screen.getByRole('menuitem', { name: 'Clear results…' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear results…' }));
+    expect(screen.queryByRole('group', { name: 'Keep these results' })).toBeNull();
+    expect(asked).toEqual([]);
+    fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.click(withTool);
-    expect(button('Upload 1 file').disabled).toBe(false);
+    expect(button('Upload · 1').disabled).toBe(false);
     openClear();
     expect(screen.getByText('Clear results of TC_Sample_01.xlsx')).toBeTruthy();
-    fireEvent.click(button('Create TOOL_DATA in 1 file'));
+    fireEvent.click(button('Create TOOL_DATA · 1'));
     expect(await screen.findByRole('progressbar', { name: 'Creating TOOL_DATA' })).toBeTruthy();
     const preview = await screen.findByRole('region', { name: 'Create TOOL_DATA' });
     expect(asked).toEqual([{ files: ['TC_Sample_03.xlsx'], operation: 'create' }]);
@@ -1064,7 +1134,7 @@ describe('Testing › Tool', () => {
     );
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    fireEvent.click(button('Create TOOL_DATA in 2 files'));
+    fireEvent.click(button('Create TOOL_DATA · 2'));
     await waitFor(() => expect(asked).toEqual([{ files: ['TC_Sample_03.xlsx', 'New.xlsx'], operation: 'create' }]));
   });
 
@@ -1089,7 +1159,7 @@ describe('Testing › Tool', () => {
     }));
     const first = renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    fireEvent.click(button('Create TOOL_DATA in 1 file'));
+    fireEvent.click(button('Create TOOL_DATA · 1'));
     await screen.findByRole('progressbar', { name: 'Creating TOOL_DATA' });
     first.unmount();
     const second = renderApp('/testing/tool?anken=PAY-1100');
@@ -1153,7 +1223,7 @@ describe('Testing › Tool', () => {
     server.use(http.post(`${API}/PAY-1100/runs/tool-data`, () => accepted('check', [changed])));
     const first = renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    fireEvent.click(button(/^Check TOOL_DATA in all /));
+    fireEvent.click(button(/^Check TOOL_DATA \(all /));
     await screen.findByRole('button', { name: 'Update TOOL_DATA in 1 file' });
     first.unmount();
 
@@ -1197,7 +1267,7 @@ describe('Testing › Tool', () => {
     }));
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    fireEvent.click(button(/^Check TOOL_DATA in all /));
+    fireEvent.click(button(/^Check TOOL_DATA \(all /));
     expect(await screen.findByText('1 sheet with errors · 1 error')).toBeTruthy();
     expect(screen.getByText('1 sheet with errors · 2 errors')).toBeTruthy();
     fireEvent.click(within(await row(changed.file)).getByRole('button', { name: 'Details' }));
@@ -1400,7 +1470,7 @@ describe('Testing › Tool', () => {
     );
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    fireEvent.click(button(/^Check TOOL_DATA in all /));
+    fireEvent.click(button(/^Check TOOL_DATA \(all /));
     await screen.findByRole('button', { name: 'Update TOOL_DATA in 2 files' });
     for (const file of [name, other]) fireEvent.click(within(await row(file)).getByRole('checkbox'));
     openClear();
@@ -1476,6 +1546,17 @@ describe('Testing › Tool', () => {
 });
 
 describe('Testing › Config', () => {
+  it('shows setting guidance on focus and dismisses it with Escape', async () => {
+    renderApp('/testing/config');
+    const card = await screen.findByRole('region', { name: 'Result statuses' });
+    expect(within(card).queryByText(/The first status whose word matches wins/)).toBeNull();
+    const help = button('About Result statuses');
+    fireEvent.focus(help);
+    expect(screen.getByRole('tooltip').textContent).toContain('The first status whose word matches wins.');
+    fireEvent.keyDown(help, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
   it('keeps status references on the original row when a rename passes through NG', async () => {
     const data = JSON.parse(testingConfig.result_status);
     data.statuses.push({ key: 'NGX', label: 'Extra' }, { key: 'Fixed', label: 'Fixed', derive: { from: 'NG', when: 'no_pic' } });
@@ -1510,6 +1591,15 @@ describe('Testing › Config', () => {
     }));
     renderApp('/testing/config?anken=PAY-1100');
     const toggle = await screen.findByRole('checkbox', { name: 'Show Total Item on Summary' }) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    expect(screen.queryByText(/A test item is one row/)).toBeNull();
+    const help = button('About Total Item');
+    fireEvent.focus(help);
+    const tip = screen.getByRole('tooltip');
+    expect(tip.textContent).toContain('A test item is one row');
+    expect(help.getAttribute('aria-describedby')).toBe(tip.id);
+    fireEvent.keyDown(help, { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
     expect(toggle.checked).toBe(true);
     fireEvent.click(toggle);
     fireEvent.click(button('Save'));
@@ -1610,6 +1700,27 @@ describe('Testing › File', () => {
     }),
   ));
 
+  it('groups file figures in one card and clears only applied filters', async () => {
+    const { router } = renderApp('/testing/file?anken=PAY-1100&file=7&by=device');
+    const figures = await screen.findByRole('group', { name: 'File figures' });
+    expect(figures.classList.contains('card')).toBe(true);
+    expect(figures.querySelectorAll('.card')).toHaveLength(0);
+    expect(within(figures).getAllByRole('button')).toHaveLength(fileView.statuses.length + 1);
+    expect(button('Total 4').getAttribute('aria-pressed')).toBe('true');
+    const excluded = button(/Out Of Scope 1 Excluded from total/);
+    expect(excluded.title).toContain('Excluded from total');
+    expect(excluded.querySelector('.lucide-eye-off')).toBeTruthy();
+    expect(button('NG 2').querySelector('.lucide-eye-off')).toBeNull();
+    expect(figures.textContent).toMatch(/Sheets 2.*Devices 2/);
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+    fireEvent.click(button('NG 2'));
+    await screen.findByRole('button', { name: 'NG 2', pressed: true });
+    expect(button('NG 2').querySelector('svg')).toBeTruthy();
+    fireEvent.click(button('Clear'));
+    await waitFor(() => expect(router.state.location.search).toEqual({ anken: 'PAY-1100', file: 7, by: 'device' }));
+    expect(screen.queryByRole('button', { name: 'Clear' })).toBeNull();
+  });
+
   it('points readers to Summary even with a saved Tool origin', async () => {
     asReader();
     const { router } = renderApp('/testing/file?anken=PAY-1100');
@@ -1649,7 +1760,7 @@ describe('Testing › File', () => {
     fireEvent.click(within(table).getAllByRole('link', { name: fileView.file.name })[0]);
     const counts = within(await screen.findByRole('region', { name: 'Case count' }));
     expect(router.state.location.search).toMatchObject({ file: 7, phase: 'ITA', anken: 'PAY-1100' });
-    expect(button('Cases 4')).toBeTruthy();
+    expect(button('Total 4')).toBeTruthy();
     expect(counts.getByRole('row', { name: /Login JP.*1/ })).toBeTruthy();
     expect(counts.getByRole('row', { name: 'Total 4' })).toBeTruthy();
     fireEvent.click(button('By device'));
@@ -1658,7 +1769,7 @@ describe('Testing › File', () => {
     expect(await counts.findByRole('row', { name: 'Total 2' })).toBeTruthy();
     expect(counts.queryByText('iPad Air')).toBeNull();
     fireEvent.change(screen.getByLabelText('Scope'), { target: { value: 'JP' } });
-    await screen.findByRole('button', { name: 'Cases 1' });
+    await screen.findByRole('button', { name: 'Total 1' });
     expect(counts.getByRole('row', { name: 'Total 1' })).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Open work' })).queryByText('L1')).toBeNull();
     fireEvent.click(button(/Back/));
@@ -1759,6 +1870,7 @@ describe('Testing › Summary and Detail', () => {
     expect(router.state.location.search).toMatchObject({ phased: true });
     expect(table.getByText('4')).toBeTruthy();
     expect(table.queryByText('999')).toBeNull();
+    await openFilters();
     expect(screen.queryByRole('option', { name: missing.name })).toBeNull();
     await router.navigate({ to: '/testing/detail', search: { anken: 'PAY-1100', status: [] } });
     expect(await screen.findByText('999')).toBeTruthy();
@@ -1791,6 +1903,7 @@ describe('Testing › Summary and Detail', () => {
     const { router } = renderApp('/testing/detail?anken=PAY-1100');
     await router.navigate({ to: '/testing/detail', search: { anken: 'PAY-1100', status: [], scope: ['FPT', 'JP'] } });
     await screen.findByText('4 cases');
+    await openFilters();
     fireEvent.click(button('Out scope'));
     await screen.findByText('1 case');
     expect(screen.getByText('9')).toBeTruthy();
@@ -1812,6 +1925,7 @@ describe('Testing › Summary and Detail', () => {
     expect(screen.queryByRole('region', { name: 'Out scope' })).toBeNull();
     expect(screen.queryByRole('group', { name: /^Scope groups of/ })).toBeNull();
     await router.navigate({ to: '/testing/detail', search: { anken: 'PAY-1100', scope: ['JP'], status: [] } });
+    await openFilters();
     const chips = await screen.findByRole('group', { name: 'Scope groups' });
     expect(within(chips).getAllByRole('button')).toHaveLength(1);
     const chip = within(chips).getByRole('button', { name: 'All' }) as HTMLButtonElement;
@@ -1863,6 +1977,7 @@ describe('Testing › Summary and Detail', () => {
     }));
     const { router } = renderApp('/testing/detail?anken=PAY-1100&file=7&status=[]&' + filter + '=' + encodeURIComponent(phone[filter]));
     await screen.findByText(phone.note);
+    await openFilters();
     fireEvent.change(screen.getByLabelText('PIC'), { target: { value: phone.pic } });
     const chips = within(screen.getByRole('group', { name: 'Statuses' }));
     fireEvent.click(chips.getByRole('button', { name: 'OK' }));
@@ -1881,6 +1996,7 @@ describe('Testing › Summary and Detail', () => {
     server.use(http.get('*/api/v1/testing/PAY-1100/cases', () => HttpResponse.json([...cases,
       { ...cases[0], file_id: 8, device: 'Other phone', pic: 'Bo' }])));
     const { router } = renderApp('/testing/detail?anken=PAY-1100&device=Other%20phone');
+    await openFilters();
     await screen.findByRole('option', { name: 'Bo' });
     fireEvent.change(screen.getByLabelText('PIC'), { target: { value: 'Bo' } });
     fireEvent.change(screen.getByLabelText('Phase'), { target: { value: 'ITA' } });
@@ -1973,7 +2089,12 @@ describe('Testing › Summary and Detail', () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ status: ['OK'], file: 7, scope: ['FPT', 'JM'], device: 'iPad Air' }));
 
     await router.navigate({ to: '/testing', search: { anken: 'PAY-1100', inScopes: ['JM'] } }); // JM Support has no cases here
-    expect(await within(await screen.findByRole('region', { name: 'In scope' })).findByText('No cases in the ticked scope groups.')).toBeTruthy();
+    const available = within(await screen.findByRole('region', { name: 'In scope' }));
+    expect(available.getByText('FPT')).toBeTruthy();
+    expect(available.getByText('42 cases')).toBeTruthy();
+    expect(available.queryByText('FPT 42')).toBeNull();
+    expect(available.queryByText(/JM Support/)).toBeNull();
+    expect(available.getByRole('link', { name: '30 cases in TC_Sample_02.xlsx' })).toBeTruthy();
   });
 
   it('shows a Summary card: the totals of the shown statuses on the left, the ring of their shares on the right', async () => {
@@ -2000,22 +2121,19 @@ describe('Testing › Summary and Detail', () => {
     expect(router.state.location.search).toMatchObject({ status: ['NG'], phase: 'ITA' });
   });
 
-  it('puts the phase picker in the Summary header and the Rows buttons of its own in each scope table header', async () => {
+  it('puts phase in the report bar and keeps independent row modes', async () => {
     const { router } = renderApp('/testing?anken=PAY-1100');
     const card = await screen.findByRole('region', { name: 'Summary' });
-    expect(screen.queryByRole('region', { name: 'Filters' })).toBeNull();
-    expect(within(card).getByRole('combobox', { name: 'Phase' })).toBeTruthy();
-    expect(within(card).queryByText(/A file belongs to the phase/)).toBeNull();
-    fireEvent.click(within(card).getByRole('button', { name: 'Which phase a file is in' }));
-    expect(within(card).getByText(/A file belongs to the phase/)).toBeTruthy();
-    expect(within(card).queryByRole('button', { name: 'Split' })).toBeNull();
-    fireEvent.click(within(screen.getByRole('region', { name: 'In scope' })).getByRole('button', { name: 'Split' }));
+    expect(within(card).queryByLabelText('Phase')).toBeNull();
+    expect(screen.getByRole('combobox', { name: 'Phase' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Which phase a file is in' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Filter( |$)/ })).toBeNull();
+    fireEvent.change(within(screen.getByRole('region', { name: 'In scope' })).getByLabelText('Rows'), { target: { value: 'split' } });
     await waitFor(() => expect(router.state.location.search).toMatchObject({ inRows: 'split' }));
     expect(router.state.location.search).not.toHaveProperty('outRows');
-    // the Rows buttons change their own table only
+    // the Rows selectors change their own table only
     const out = within(screen.getByRole('region', { name: 'Out scope' }));
-    expect(out.getByRole('button', { name: 'Split' }).getAttribute('aria-pressed')).toBe('false');
-    expect(out.getByRole('button', { name: 'Combined' }).getAttribute('aria-pressed')).toBe('true');
+    expect((out.getByLabelText('Rows') as HTMLSelectElement).value).toBe('combined');
     expect(within(screen.getByRole('region', { name: 'In scope' })).getAllByRole('columnheader').map((h) => h.textContent)).toContain('Device');
     expect(out.getAllByRole('columnheader').map((h) => h.textContent)).not.toContain('Device');
   });
@@ -2054,17 +2172,17 @@ describe('Testing › Summary and Detail', () => {
     fireEvent.click(fpt.getByRole('button', { name: 'Next page' }));
     expect(names()).toEqual(['TC_Many_11', 'TC_Many_12']);
     expect(within(fpt.getByRole('row', { name: /^Total/ })).getAllByText('12').length).toBeGreaterThan(0); // the total is still every file
-    fireEvent.click(fpt.getByRole('button', { name: '5' }));
+    fireEvent.change(fpt.getByLabelText('Files per page'), { target: { value: '5' } });
     await waitFor(() => expect(router.state.location.search).toMatchObject({ inPer: '5' }));
     expect(names()).toHaveLength(5);
     expect(fpt.getByText('Files 1–5 of 12')).toBeTruthy();
-    fireEvent.click(fpt.getByRole('button', { name: 'All' }));
+    fireEvent.change(fpt.getByLabelText('Files per page'), { target: { value: 'all' } });
     await waitFor(() => expect(router.state.location.search).toMatchObject({ inPer: 'all' }));
     expect(names()).toHaveLength(12);
     expect(fpt.queryByRole('button', { name: 'Next page' })).toBeNull();
   });
 
-  it('shows an In scope and an Out scope table whose ticked scope groups add up per file', async () => {
+  it('shows an In scope and an Out scope table whose selected scope groups add up per file', async () => {
     server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json({
       ...summary, rows: [...summary.rows,
         { scope_group: 'JM', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: { OK: 4 }, total: 4, items: [0, 1, 2, 3] },
@@ -2074,14 +2192,14 @@ describe('Testing › Summary and Detail', () => {
     const inScope = within(await screen.findByRole('region', { name: 'In scope' }));
     const out = within(screen.getByRole('region', { name: 'Out scope' }));
     expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label')).filter((n) => /scope$/.test(n ?? ''))).toEqual(['In scope', 'Out scope']);
-    const ticks = (t: typeof inScope, name: string) => within(t.getByRole('group', { name })).getAllByRole('checkbox') as HTMLInputElement[];
-    expect(ticks(inScope, 'Scope groups of In scope').map((c) => [c.parentElement?.textContent, c.checked])).toEqual([['FPT', true], ['JM Support', true]]);
-    expect(ticks(out, 'Scope groups of Out scope').map((c) => c.parentElement?.textContent)).toEqual(['JP', 'Other']);
+    const filters = (t: typeof inScope, name: string) => within(t.getByRole('group', { name })).getAllByRole('button');
+    expect(filters(inScope, 'Scope groups of In scope').map((c) => [c.textContent, c.getAttribute('aria-pressed')])).toEqual([['FPT 42', 'false'], ['JM Support 4', 'false']]);
+    expect(filters(out, 'Scope groups of Out scope').map((c) => c.textContent)).toEqual(['JP 3', 'Other 2']);
     expect(inScope.getByRole('link', { name: '34 cases in TC_Sample_02.xlsx' })).toBeTruthy(); // FPT 30 + JM 4
     expect(out.getByRole('link', { name: '3 cases in TC_Sample_02.xlsx' })).toBeTruthy();
     expect(out.getByRole('link', { name: '2 cases in TC_Sample_04.xlsx' })).toBeTruthy();
 
-    fireEvent.click(ticks(inScope, 'Scope groups of In scope')[1]);
+    fireEvent.click(filters(inScope, 'Scope groups of In scope')[0]);
     await waitFor(() => expect(router.state.location.search).toMatchObject({ inScopes: ['FPT'] }));
     expect(inScope.getByRole('link', { name: '30 cases in TC_Sample_02.xlsx' })).toBeTruthy();
     expect(out.getByRole('link', { name: '3 cases in TC_Sample_02.xlsx' })).toBeTruthy(); // the other table keeps its ticks
@@ -2089,7 +2207,12 @@ describe('Testing › Summary and Detail', () => {
     await waitFor(() => expect(router.state.location.search).toMatchObject({ status: ['NG'], file: 7, scope: ['FPT'] }));
 
     await router.navigate({ to: '/testing', search: { anken: 'PAY-1100', inScopes: [] } });
-    expect(await within(await screen.findByRole('region', { name: 'In scope' })).findByText('Tick a scope group to see its files.')).toBeTruthy();
+    const reset = within(await screen.findByRole('region', { name: 'In scope' }));
+    expect(reset.getByRole('link', { name: '34 cases in TC_Sample_02.xlsx' })).toBeTruthy();
+    fireEvent.click(reset.getByRole('button', { name: 'JM Support 4' }));
+    await reset.findByRole('link', { name: '4 cases in TC_Sample_02.xlsx' });
+    fireEvent.click(reset.getByRole('button', { name: 'JM Support 4', pressed: true }));
+    await reset.findByRole('link', { name: '34 cases in TC_Sample_02.xlsx' });
   });
 
   it('counts the files of a scope table by state and shows the files of one state', async () => {
@@ -2116,7 +2239,7 @@ describe('Testing › Summary and Detail', () => {
     expect(files()).toEqual(['TC_State_2', 'TC_State_4']);
     expect(within(table.getByRole('row', { name: /^Total/ })).getAllByText('40').length).toBeGreaterThan(0); // the total of the shown files: 30 + 10
 
-    fireEvent.click(within(table.getByRole('group', { name: 'Scope groups of In scope' })).getAllByRole('checkbox')[1]);
+    fireEvent.click(within(table.getByRole('group', { name: 'Scope groups of In scope' })).getAllByRole('button')[0]);
     await waitFor(() => expect(states()).toEqual(['Total 4', 'Done 2', 'WIP 1', 'NYS 1']));
     expect(files()).toEqual(['TC_State_2']);
 
@@ -2134,15 +2257,15 @@ describe('Testing › Summary and Detail', () => {
     const { router } = renderApp('/testing?anken=PAY-1100');
     const table = within(await screen.findByRole('region', { name: 'In scope' }));
     const body = () => table.getAllByRole('row').filter((r) => r.parentElement?.tagName === 'TBODY');
-    fireEvent.click(table.getByRole('button', { name: '5' }));
+    fireEvent.change(table.getByLabelText('Files per page'), { target: { value: '5' } });
     expect(await table.findByText('Files 1–5 of 6')).toBeTruthy();
     expect(body()).toHaveLength(5);
-    fireEvent.click(table.getByRole('button', { name: 'Split' }));
+    fireEvent.change(table.getByLabelText('Rows'), { target: { value: 'split' } });
     await waitFor(() => expect(router.state.location.search).toMatchObject({ inRows: 'split' }));
     expect(table.getByText('Rows 1–5 of 12')).toBeTruthy();
     expect(body()).toHaveLength(5);
-    expect(table.getByRole('group', { name: 'Rows per page' })).toBeTruthy();
-    fireEvent.click(table.getByRole('button', { name: 'By device type' }));
+    expect(table.getByRole('combobox', { name: 'Rows per page' })).toBeTruthy();
+    fireEvent.change(table.getByLabelText('Rows'), { target: { value: 'family' } });
     expect(await table.findByText('Rows 1–5 of 12')).toBeTruthy();
   });
 
@@ -2155,7 +2278,7 @@ describe('Testing › Summary and Detail', () => {
     const first = within(fpt).getAllByRole('row').filter((r) => r.parentElement?.tagName === 'TBODY')[0];
     expect(within(first).getAllByRole('cell').slice(0, 2).map((c) => c.textContent)).toEqual(['TC_Sample_02.xlsx', '2']);
     expect(within(fpt).queryByRole('button', { name: /devices of/ })).toBeNull();
-    expect((within(fpt).getByRole('link', { name: '2 NG in TC_Sample_02.xlsx' }) as HTMLElement).style.color).toBe('var(--hl-red-fg)');
+    expect((within(fpt).getByRole('link', { name: '2 NG in TC_Sample_02.xlsx' }) as HTMLElement).style.color).toBe('var(--tr-danger)');
     const body = () => within(fpt).getAllByRole('row').filter((r) => r.parentElement?.tagName === 'TBODY').map((r) => r.textContent ?? '');
     expect(body()[0]).toContain('60%'); // 18 executed of 30
     expect(within(within(fpt).getByRole('row', { name: /^Total/ })).getByText('42')).toBeTruthy();
@@ -2196,6 +2319,7 @@ describe('Testing › Summary and Detail', () => {
     const table = await screen.findByRole('table', { name: 'Cases' });
     expect(within(table).queryByText('30')).toBeNull();
     expect(within(table).getByText('12')).toBeTruthy();
+    await openFilters();
     const file = screen.getByRole('combobox', { name: 'File' }) as HTMLSelectElement;
     expect([...file.options].map((o) => o.text)).toEqual(['Every file', 'TC_Sample_02.xlsx']);
   });
@@ -2248,6 +2372,61 @@ describe('Testing › Summary and Detail', () => {
 });
 
 describe('Testing › Daily', () => {
+  it('keeps the filter panel open for portalled options and dates and restores focus', async () => {
+    server.use(http.get(API + '/PAY-1100/daily', () => HttpResponse.json(dailyView)));
+    const { router } = renderApp('/testing/daily?anken=PAY-1100&from=2026-10-05');
+    const filters = await openFilters();
+    const pic = filters.getByLabelText('PIC');
+    fireEvent.mouseDown(pic);
+    const option = within(screen.getByRole('listbox', { name: 'PIC' })).getByText('Huy');
+    fireEvent.mouseDown(option);
+    fireEvent.click(option);
+    await waitFor(() => expect(router.state.location.search.pic).toBe('Huy'));
+    expect(screen.getByRole('row', { name: /iPad Air Huy/ })).toBeTruthy();
+    fireEvent.keyDown(pic, { key: 'ArrowDown' });
+    fireEvent.keyDown(pic, { key: 'Escape' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    fireEvent.click(filters.getByLabelText('Open calendar, Dates'));
+    const calendar = screen.getByRole('dialog', { name: 'Choose date' });
+    fireEvent.mouseDown(calendar);
+    fireEvent.keyDown(calendar, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Filters' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.activeElement).toBe(button('Filter 2'));
+    await openFilters();
+    fireEvent.click(screen.getByLabelText('Open calendar, Dates'));
+    const picker = within(screen.getByRole('dialog', { name: 'Choose date' }));
+    for (const name of [/October 5th, 2026/, /October 6th, 2026/]) {
+      const date = picker.getByRole('button', { name });
+      fireEvent.mouseDown(date);
+      fireEvent.click(date);
+    }
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ from: '2026-10-05', to: '2026-10-06', pic: 'Huy' }));
+    expect(screen.getByRole('dialog', { name: 'Filters' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(button('Clear PIC: Huy')).toBeTruthy();
+    expect(button('Clear 10/05 – 10/06')).toBeTruthy();
+    fireEvent.click(button('Clear filters'));
+    await waitFor(() => expect(router.state.location.search).toEqual({ anken: 'PAY-1100' }));
+    expect(document.activeElement).toBe(button('Filter'));
+    await openFilters();
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps excluded-only cases and drops planned files from the table alone', async () => {
+    server.use(http.get(API + '/PAY-1100/daily', () => HttpResponse.json({ plan: dailyView.plan,
+      rows: [{ ...day(8, 'Web', '2026-10-05', 'Lan', 0), counts: { OOS: 2 } }] })));
+    const { router } = renderApp('/testing/daily?anken=PAY-1100');
+    const table = within(await screen.findByRole('region', { name: 'Daily results' }));
+    expect(table.getByText('TC_Sample_04.xlsx')).toBeTruthy();
+    expect(table.queryByText('TC_Sample_02.xlsx')).toBeNull();
+    expect(table.getByRole('row', { name: /^Total/ }).textContent).toMatch(/0.*2/);
+    await router.navigate({ to: '/testing/daily', search: { anken: 'PAY-1100', file: 7 } });
+    await screen.findByText('No case was executed on these days.');
+    expect(screen.getByText('0 executed · 15 planned')).toBeTruthy();
+  });
+
   it('offers only the files with a Phase, as Daily counts no other', async () => {
     server.use(
       http.get(`${API}/PAY-1100/daily`, () => HttpResponse.json(dailyView)),
@@ -2255,6 +2434,7 @@ describe('Testing › Daily', () => {
         files: [...summary.files, { id: 9, name: 'Unassigned.xlsx', phase: null, task: null, function: null }] })),
     );
     renderApp('/testing/daily?anken=PAY-1100');
+    await openFilters();
     const file = within(await screen.findByRole('combobox', { name: 'File' }));
     expect(file.getByRole('option', { name: 'TC_Sample_02.xlsx' })).toBeTruthy();
     expect(file.queryByRole('option', { name: 'Unassigned.xlsx' })).toBeNull();
@@ -2267,7 +2447,7 @@ describe('Testing › Daily', () => {
     await screen.findByText(/3.33 planned/);
     expect(router.state.location.search.device).toBeUndefined();
     expect(router.state.location.search.pic).toBeUndefined();
-    expect(screen.getByRole('img', { name: /Executed per day/ }).querySelector('[title*="plan 3.33"]')).toBeTruthy();
+    expect(screen.getByRole('list', { name: /Executed per day/ }).querySelector('[title*="plan 3.33"]')).toBeTruthy();
   });
 
   it('lists each day by file, device and PIC, sorts and hides the plan for one PIC', async () => {
@@ -2278,15 +2458,20 @@ describe('Testing › Daily', () => {
     const { router } = renderApp('/testing/daily?anken=PAY-1100');
     const table = await screen.findByRole('region', { name: 'Daily results' });
     const dates = () => within(table).getAllByRole('row').filter((r) => r.classList.contains('tc-day')).map((r) => r.textContent ?? '');
-    expect(dates().map((t) => t.match(/\d{4}\/\d\d\/\d\d/)?.[0])).toEqual(['2026/10/07', '2026/10/06', '2026/10/05']); // newest first
+    expect(dates().map((t) => t.match(/\d{4}\/\d\d\/\d\d/)?.[0])).toEqual(['2026/10/06', '2026/10/05']); // newest first
     const oct5 = within(table).getByRole('row', { name: /2026\/10\/05/ });
     expect(within(table).queryByRole('columnheader', { name: /Attain|Cumulative/ })).toBeNull();
     expect(within(oct5).queryByText('100%')).toBeNull();
-    expect(within(oct5).getByText('2')).toBeTruthy(); // PICs: Lan and Huy
+    expect(within(table).queryByRole('columnheader', { name: /^(PICs|Plan|Executed)$/ })).toBeNull();
+    expect(within(table).queryByRole('row', { name: /iPhone 15 Lan/ })).toBeNull();
+    fireEvent.click(within(table).getByRole('button', { name: 'Expand all' }));
     const lan = within(table).getByRole('row', { name: /iPhone 15 Lan/ });
-    expect(within(lan).getAllByText('3')).toHaveLength(3); // total, OK, executed
-    expect(within(table).getAllByRole('row', { name: /TC_Sample_02\.xlsx/ })[0].textContent).toContain('ITA Execute › Login');
-    expect(within(table).getByRole('columnheader', { name: 'OK' }).style.color).toBe('var(--hl-ok-fg)');
+    expect(within(lan).getAllByText('3')).toHaveLength(2); // Total and OK
+    expect(within(table).getByRole('row', { name: /iPad Air Huy/ })).toBeTruthy();
+    expect(screen.getByRole('listitem', { name: /2026.10.05.*5 executed.*plan 5/ })).toBeTruthy();
+    expect(table.textContent).not.toMatch(/ITA Execute|Not linked/);
+    expect(within(table).getByRole('columnheader', { name: 'OK' }).style.color).toBe('');
+    expect(screen.getByText(/9 executed · 15 planned/)).toBeTruthy();
     expect(within(within(table).getByRole('row', { name: /^Total/ })).getAllByText('9').length).toBeGreaterThan(0);
 
     fireEvent.click(within(table).getByRole('button', { name: 'Date' }));
@@ -2296,15 +2481,22 @@ describe('Testing › Daily', () => {
     fireEvent.click(within(table).getByRole('button', { name: 'Expand all' }));
     expect(within(table).getByRole('row', { name: /iPhone 15 Lan/ })).toBeTruthy();
 
-    expect(screen.getByRole('img', { name: /Executed per day/ }).querySelectorAll('[data-plan]')).toHaveLength(3);
+    expect(screen.getByRole('list', { name: /Executed per day/ }).querySelectorAll('[data-plan]')).toHaveLength(3);
+    await openFilters();
     fireEvent.change(screen.getByRole('combobox', { name: 'PIC' }), { target: { value: 'Huy' } });
     await waitFor(() => expect(router.state.location.search).toMatchObject({ pic: 'Huy' }));
     const again = screen.getByRole('region', { name: 'Daily results' });
+    expect(within(again).getByRole('columnheader', { name: 'Date' }).getAttribute('aria-sort')).toBe('ascending');
+    expect(again.querySelector('.tc-day')?.textContent).toContain('2026/10/05');
     expect(within(again).queryByRole('row', { name: /Lan/ })).toBeNull();
     expect(within(within(again).getByRole('row', { name: /^Total/ })).getAllByText('6').length).toBeGreaterThan(0); // Huy: 2 + 4
     expect(within(again).queryByText('100%')).toBeNull();
-    expect(screen.getByRole('img', { name: /Executed per day/ }).querySelectorAll('[data-plan]')).toHaveLength(0);
-    expect(screen.getByText(/The plan is for each whole file, so it is hidden for one PIC/)).toBeTruthy();
+    expect(screen.getByRole('list', { name: /Executed per day/ }).querySelectorAll('[data-plan]')).toHaveLength(0);
+    expect(screen.getByText(/Plan hidden for one PIC/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Device'), { target: { value: 'd:iPhone 15' } });
+    await waitFor(() => expect(router.state.location.search.device).toBe('iPhone 15'));
+    expect(screen.getByRole('columnheader', { name: 'Date' }).getAttribute('aria-sort')).toBe('ascending');
+    expect(screen.getByRole('row', { name: /iPhone 15 Huy/ })).toBeTruthy();
   });
 });
 
@@ -2320,7 +2512,7 @@ describe('Testing › Daily by phase', () => {
     expect(within(table).queryByRole('row', { name: /TC_Sample_04\.xlsx/ })).toBeNull();
     const total = within(table).getByRole('row', { name: /^Total/ });
     expect(within(total).getAllByText('9').length).toBeGreaterThan(0); // executed: 3 + 2 + 4
-    expect(within(total).getByText('15')).toBeTruthy(); // plan: 5 a day for file 7
+    expect(screen.getByText(/9 executed · 15 planned/)).toBeTruthy(); // 5 a day for file 7
   });
 });
 
@@ -2329,7 +2521,7 @@ describe('Testing › Summary burndown', () => {
     server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json(summary)));
     renderApp('/testing?anken=PAY-1100');
     const card = within(await screen.findByRole('region', { name: 'Burndown chart' }));
-    const warning = await card.findByText(/Missing a Create plan link/);
+    const warning = await card.findByText(/No Create plan, not in the chart/);
     expect(warning.textContent).toContain('TC_Sample_04.xlsx');
   });
 
@@ -2501,12 +2693,108 @@ describe('Testing report groups', () => {
     expect(queries.some((q) => q.includes('/cases?') && q.includes('epic=PAY-1300'))).toBe(true);
   });
 
+  it('keeps only report context across Testing tabs and uses the switcher for Tool', async () => {
+    const context = { anken: 'PAY-1100', group: 12, epic: 'PAY-1300', phase: 'ITB' };
+    const { router } = renderApp('/testing?anken=PAY-1100&group=12&epic=PAY-1300&phase=ITB&file=8');
+    await screen.findByRole('table', { name: 'By anken' });
+    for (const name of ['Daily', 'Detail', 'Tool', 'Config', 'Summary']) {
+      fireEvent.click(screen.getByRole('tab', { name }));
+      await screen.findByRole('tab', { name, selected: true });
+      expect(router.state.location.search).toEqual(context);
+      if (name === 'Tool') await ready();
+    }
+    expect(sourceReads).toBe(1);
+    expect((await screen.findByLabelText('Phase') as HTMLSelectElement).value).toBe('ITB');
+  });
+
+  it.each(['tool', 'config'])('clears the report on %s even on switcher reselection', async (page) => {
+    const { router } = renderApp('/testing/' + page + '?anken=PAY-1100&group=12&epic=PAY-1300&phase=ITB');
+    await screen.findByRole('tab', { name: page === 'tool' ? 'Tool' : 'Config', selected: true });
+    await pickAnken('PAY-1100');
+    await waitFor(() => expect(router.state.location.search).toEqual({ anken: 'PAY-1100' }));
+  });
+
+  it('distinguishes pending and failed group lookups from an unavailable group', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    server.use(http.get(base, async () => { await pending; return HttpResponse.error(); }));
+    renderApp('/testing?group=12');
+    const picker = await screen.findByLabelText('Report group') as HTMLSelectElement;
+    try {
+      expect(picker.selectedOptions[0].text).toBe('Loading…');
+    } finally {
+      finish();
+    }
+    await screen.findByRole('alert');
+    expect(picker.selectedOptions[0].text).toBe('Report group');
+    expect(screen.queryByText('Group unavailable')).toBeNull();
+  });
+
+  it('keeps a member workbook in its group without carrying a different member or phase', async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    server.use(http.get(base, async () => { await pending; return HttpResponse.json([release]); }),
+      http.get(API + '/PAY-1100/files/7', () => HttpResponse.json(fileView)),
+      http.get(base + '/12/cases', () => HttpResponse.json(cases)));
+    const { router } = renderApp('/testing/tool?anken=PAY-1100&group=12&epic=PAY-1300&phase=ITB');
+    fireEvent.click(await screen.findByRole('link', { name: fileView.file.name }));
+    const sheets = within(await screen.findByRole('region', { name: 'By sheet' }));
+    expect(router.state.location.search).toEqual({ anken: 'PAY-1100', file: 7, group: 12, epic: 'PAY-1300', phase: 'ITB' });
+    expect(screen.getByRole('tab', { name: 'Daily' }).getAttribute('href')).toContain('phase=ITB');
+    const login = sheets.getByRole('link', { name: '2 cases in Login' });
+    try {
+      expect(login.getAttribute('href')).toContain('file=7');
+      expect(login.getAttribute('href')).not.toContain('group=');
+    } finally {
+      finish();
+    }
+    await waitFor(() => expect(login.getAttribute('href')).toContain('group=12'));
+    fireEvent.click(login);
+    await screen.findByRole('table', { name: 'Cases' });
+    expect(router.state.location.search).toMatchObject({ anken: 'PAY-1100', file: 7, sheet: 'Login', group: 12 });
+    expect(router.state.location.search.epic).toBeUndefined();
+    expect(router.state.location.search.phase).toBeUndefined();
+  });
+
+  it.each([
+    { member: true, phase: 'ITA', carries: true },
+    { member: false, phase: 'ITA', carries: false },
+    { member: true, phase: null, carries: false },
+  ])('checks the owner and phase for File drills (member $member, phase $phase)', async ({ member, phase, carries }) => {
+    const groups = [{ ...release, members: release.members.filter((m) => member || m.key !== 'PAY-1100') }];
+    server.use(http.get(base, () => HttpResponse.json(groups)),
+      http.get(API + '/PAY-1100/files/7', () => HttpResponse.json({ ...fileView, file: { ...fileView.file, phase } })),
+      http.get(API + '/PAY-1100/cases', () => HttpResponse.json(cases)));
+    const { router, queryClient } = renderApp('/testing/file?anken=PAY-1100&file=7&group=12&epic=PAY-1100&phase=ITA');
+    queryClient.setQueryData(groupsQuery.queryKey, groups);
+    const counts = within(await screen.findByRole('region', { name: 'Case count' }));
+    fireEvent.click(counts.getByRole('link', { name: '4' }));
+    await screen.findByRole('table', { name: 'Cases' });
+    const search = router.state.location.search;
+    expect(search).toMatchObject({ anken: 'PAY-1100', file: 7 });
+    expect(search.group).toBe(carries ? 12 : undefined);
+    expect(search.epic).toBe(carries ? 'PAY-1100' : undefined);
+    expect(search.phase).toBe(phase ?? undefined);
+  });
+
+  it('keeps the workbook filters only when the same owner is picked again', async () => {
+    server.use(http.get(API + '/PAY-1100/files/7', () => HttpResponse.json(fileView)));
+    const { router } = renderApp('/testing/file?anken=PAY-1100&file=7&phase=ITA&group=12&epic=PAY-1300&status=NG&sheet=Login&by=device&missing=data&reach=in');
+    await screen.findByRole('region', { name: 'By sheet' });
+    await pickAnken('PAY-1100');
+    await waitFor(() => expect(router.state.location.search).toEqual({
+      anken: 'PAY-1100', file: 7, status: 'NG', sheet: 'Login', by: 'device', missing: 'data', reach: 'in',
+    }));
+    await pickAnken('PAY-1300');
+    await waitFor(() => expect(router.state.location.search).toEqual({ anken: 'PAY-1300' }));
+  });
+
   it('keeps the owner file on navigation and restores the exact group on Back and exits on reselection', async () => {
     server.use(http.get(API + '/PAY-1300/files/8', () => HttpResponse.json({ ...fileView, file: releaseSummary.files[1] })));
     const { router } = renderApp('/testing?anken=PAY-1100&group=12&epic=PAY-1300&file=8&phase=ITB');
     fireEvent.click(await screen.findByRole('link', { name: 'TC_Sample_02.xlsx' }));
     const back = await screen.findByRole('button', { name: 'Back' });
-    expect(router.state.location.search).toEqual({ anken: 'PAY-1300', file: 8, phase: 'ITB' });
+    expect(router.state.location.search).toEqual({ anken: 'PAY-1300', file: 8, phase: 'ITB', group: 12, epic: 'PAY-1300' });
     fireEvent.click(back);
     await screen.findByRole('table', { name: 'By anken' });
     expect(router.state.location.search).toMatchObject({ group: 12, epic: 'PAY-1300', file: 8, phase: 'ITB' });
@@ -2516,6 +2804,7 @@ describe('Testing report groups', () => {
 
   it('distinguishes Daily files and clears dependent filters when changing anken', async () => {
     const { router } = renderApp('/testing/daily?group=12&file=7&pic=Lan');
+    await openFilters();
     const file = await screen.findByLabelText('File');
     expect(within(file).getByText('PAY-1100 · TC_Sample_02.xlsx')).toBeTruthy();
     expect(within(file).getByText('PAY-1300 · TC_Sample_02.xlsx')).toBeTruthy();
@@ -2527,7 +2816,7 @@ describe('Testing report groups', () => {
     await screen.findByRole('table', { name: 'Cases' });
     expect(router.state.location.search).toEqual({ group: 12, epic: 'PAY-1300' });
     fireEvent.click(screen.getByRole('tab', { name: 'Config' }));
-    await waitFor(() => expect(router.state.location.search).toEqual({}));
+    await waitFor(() => expect(router.state.location.search).toEqual({ group: 12, epic: 'PAY-1300' }));
   });
 
   it('invalidates cached group reports on upload while retaining the new Tool view', async () => {
@@ -2535,7 +2824,7 @@ describe('Testing report groups', () => {
     await ready();
     const key = ['testing', 'groups', 12, 'summary'];
     queryClient.setQueryData(key, releaseSummary);
-    fireEvent.click(button('Upload all results'));
+    fireEvent.click(button('Upload all'));
     await waitFor(() => expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true));
     expect(queryClient.getQueryState(['testing', 'PAY-1100', 'source'])?.isInvalidated).toBe(false);
   });
@@ -2544,16 +2833,17 @@ describe('Testing report groups', () => {
     server.use(http.get(base, () => HttpResponse.json([{ ...release, members: [] }])));
     const { router } = renderApp('/testing?group=12');
     await screen.findByText(/report group or anken is unavailable/);
+    expect(screen.getByRole('option', { name: 'Group unavailable' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: 'Release A' })).toBeNull();
     await router.navigate({ to: '/testing/config', search: { tab: 'groups' } });
     await screen.findByText('No tracked anken');
-    expect(button('Edit').disabled).toBe(false);
-    expect(button('Delete').disabled).toBe(false);
+    expect(button('Edit Release A').disabled).toBe(false);
+    expect(button('Delete Release A').disabled).toBe(false);
   });
 
   it('keeps unfinished group edits across Config tabs', async () => {
     renderApp('/testing/config?tab=groups');
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Release A' }));
     expect(document.activeElement).toBe(screen.getByLabelText('Group name'));
     fireEvent.change(screen.getByLabelText('Group name'), { target: { value: 'Draft name' } });
     fireEvent.click(button('Remove PAY-1420 from group'));
@@ -2568,7 +2858,7 @@ describe('Testing report groups', () => {
 
   it('focuses Cancel and dismisses the delete dialog with Escape without deleting', async () => {
     renderApp('/testing/config?tab=groups');
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Release A' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete report group' });
     expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
     fireEvent.keyDown(document, { key: 'Escape' });
@@ -2591,12 +2881,12 @@ describe('Testing report groups', () => {
     }
     fireEvent.click(button('Move PAY-1300 up'));
     fireEvent.click(button('Save group'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Release A' }));
     expect(sent[0].body).toEqual({ name: 'B', epics: ['PAY-1300', 'PAY-1100'] });
     fireEvent.change(screen.getByLabelText('Group name'), { target: { value: 'Release C' } });
     fireEvent.click(button('Remove PAY-1420 from group'));
     fireEvent.click(button('Save group'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Release A' }));
     expect(sent[1].body).toEqual({ name: 'Release C', epics: ['PAY-1100', 'PAY-1300'] });
     expect(sent).toHaveLength(2);
     fireEvent.click(button('Confirm delete'));
@@ -2617,9 +2907,9 @@ describe('Testing review', () => {
       await ready();
       fireEvent.click(screen.getByLabelText('Select ' + primary.name));
       fireEvent.click(screen.getByLabelText('Select ' + duplicate.name));
-      expect(button('Upload 0 files').disabled).toBe(true);
+      expect(button('Upload · 0').disabled).toBe(true);
       fireEvent.click(screen.getByLabelText('Select TC_Sample_01.xlsx'));
-      fireEvent.click(button('Upload 1 file'));
+      fireEvent.click(button('Upload · 1'));
       await waitFor(() => expect(sent.at(-1)?.body).toEqual({ files: ['TC_Sample_01.xlsx'] }));
       expect(await screen.findByText('No results uploaded')).toBeTruthy();
     });
@@ -2629,7 +2919,7 @@ describe('Testing review', () => {
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
     fireEvent.click(screen.getByLabelText('Select ' + duplicate.name));
-    fireEvent.click(button('Upload 1 file'));
+    fireEvent.click(button('Upload · 1'));
     await waitFor(() => expect(sent.at(-1)?.body).toEqual({ files: [duplicate.name] }));
     const toast = await screen.findByText('No results uploaded');
     expect(toast.closest('[role="status"]')?.querySelector('.lucide-circle-alert')).toBeTruthy();
@@ -2654,13 +2944,17 @@ describe('Testing review', () => {
     await waitFor(() => expect(document.activeElement).toBe(input));
   });
 
-  it('shows the first three other paths and the number left', async () => {
+  it('exposes every other path on the same-name warning', async () => {
     const paths = ['A', 'B', 'C', 'D', 'E'].map((folder) => folder + '/ガ.xlsx');
     copies([{ ...primary, same_name: paths }]);
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
-    const others = screen.getByText(/Also in A\/ガ.xlsx, B\/ガ.xlsx, C\/ガ.xlsx.*and 2 more/);
-    expect(others.closest('[title]')?.getAttribute('title')).toContain(paths[4]);
+    const warning = screen.getByText('Same file name');
+    const description = document.getElementById(warning.getAttribute('aria-describedby') ?? '');
+    expect(description?.className).toBe('sr-only');
+    expect(description?.textContent).toBe(warning.title);
+    for (const path of paths) expect(warning.title).toContain(path);
+    expect(screen.queryByText(/^Also in /)).toBeNull();
   });
 
   it('disables removal in the missing tab during a run', async () => {
@@ -2680,12 +2974,14 @@ describe('Testing review', () => {
     renderApp('/testing/tool?anken=PAY-1100&attention=true');
     await ready();
     expect(screen.getAllByText('Same file name')).toHaveLength(2);
-    expect(screen.getByText('Counted')).toBeTruthy();
-    expect(screen.getByText('Using first/ガ.xlsx')).toBeTruthy();
+    expect(within(screen.getByRole('link', { name: primary.name }).closest('tr') as HTMLElement).getByText('Same file name').title).toContain('Counted: ' + primary.name);
+    const using = screen.getByText('Using first/ガ.xlsx');
+    expect(using.parentElement).toBe(screen.getByText(duplicate.name).parentElement);
+    expect(within(using.parentElement as HTMLElement).getByText('Same file name')).toBeTruthy();
     expect(screen.getByText('TOOL_DATA changed')).toBeTruthy();
     expect(screen.queryByText('Changed 0')).toBeFalsy();
     fireEvent.click(screen.getByLabelText('Select every file shown'));
-    fireEvent.click(button('Upload 1 file'));
+    fireEvent.click(button('Upload · 1'));
     expect(await screen.findByText('Uploaded 1 file')).toBeTruthy();
     expect(sent.at(-1)?.body).toEqual({ files: [primary.name, duplicate.name] });
     fireEvent.click(button('Upload this copy'));
@@ -2697,8 +2993,8 @@ describe('Testing review', () => {
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
     expect(screen.getByText(/has no blocks/)).toBeTruthy();
-    expect(button('Check TOOL_DATA in all 2').disabled).toBe(false);
-    expect(button('Upload all results').disabled).toBe(true);
+    expect(button('Check TOOL_DATA (all 2)').disabled).toBe(false);
+    expect(button('Upload all').disabled).toBe(true);
     expect(button('Upload this copy').disabled).toBe(false);
   });
 
@@ -2785,6 +3081,7 @@ describe('Testing review', () => {
     const { router } = renderApp('/testing/detail?anken=PAY-1100&reach=out');
     await screen.findByText('L2');
     expect(screen.getByText('L3')).toBeTruthy();
+    await openFilters();
     expect(button('JP (not counted)').getAttribute('aria-pressed')).toBe('true');
     await router.navigate({ to: '/testing/detail', search: { anken: 'PAY-1100', scope: [], reach: 'out', status: [] } });
     await screen.findByText('0 cases');
@@ -2804,10 +3101,12 @@ describe('Testing review', () => {
     expect(screen.getByText('L3')).toBeTruthy();
     expect(screen.getByText('L2')).toBeTruthy();
     expect(button('Missing data · 4').getAttribute('aria-pressed')).toBe('true');
+    await openFilters();
     expect(screen.getByRole('option', { name: 'First.xlsx' }).title).toBe('');
     expect(within(screen.getByRole('table', { name: 'Cases' })).getAllByText('First.xlsx')[0].title).toBe(files[0].name);
-    expect(screen.getByText(/Latest upload/)).toBeTruthy();
-    expect(screen.queryByText(/Oldest/)).toBeNull();
+    expect(button(/^Latest upload/)).toBeTruthy();
+    fireEvent.focus(button(/^Latest upload/));
+    expect(screen.getByRole('tooltip').textContent).not.toContain('Oldest');
     fireEvent.click(button('OK'));
     await screen.findByText('1 case');
     expect(screen.getByText('E3')).toBeTruthy();
@@ -2830,6 +3129,7 @@ describe('Testing review', () => {
     const recovery = await screen.findByRole('region', { name: 'File unavailable' });
     fireEvent.click(within(recovery).getByRole('button', { name: 'Show every file' }));
     await waitFor(() => expect(router.state.location.search.file).toBeUndefined());
+    await openFilters();
     const picker = await screen.findByLabelText('File');
     fireEvent.change(picker, { target: { value: '7' } });
     await waitFor(() => expect(picker.title).toBe(files[0].name));
@@ -2838,33 +3138,42 @@ describe('Testing review', () => {
   it('shows upload instants, base names and the oldest contributing file', async () => {
     reports();
     const { router } = renderApp('/testing?anken=PAY-1100');
-    const latest = await screen.findByText(/Latest upload/);
+    const latest = await screen.findByRole('button', { name: /^Latest upload/ });
+    fireEvent.focus(latest);
     expect(latest.querySelector('time')?.dateTime).toBe(files[1].uploaded_at);
-    expect(latest.textContent).toMatch(/Oldest.*First.xlsx/);
+    const tip = screen.getByRole('tooltip');
+    expect(tip.textContent).toMatch(/Latest.*PAY-1100.*Next.xlsx.*Oldest.*PAY-1100.*First.xlsx/);
+    expect(Array.from(tip.querySelectorAll('time'), (t) => t.dateTime)).toEqual([files[1].uploaded_at, files[0].uploaded_at]);
     expect(screen.getAllByRole('link', { name: 'First.xlsx' })[0].title).toBe(files[0].name);
     const card = await screen.findByRole('region', { name: 'Burndown chart' });
     expect((await within(card).findByText('Next.xlsx')).title).toBe(files[1].name);
     await router.navigate({ to: '/testing', search: { anken: 'PAY-1100', phase: 'ITA' } });
-    expect(screen.getByText(/Latest upload/).textContent).not.toContain('Oldest');
+    fireEvent.focus(button(/^Latest upload/));
+    expect(screen.getByRole('tooltip').textContent).not.toContain('Oldest');
     await router.navigate({ to: '/testing/file', search: { anken: 'PAY-1100', file: 7 } });
     expect((await screen.findByRole('heading', { name: 'First.xlsx' })).title).toBe(files[0].name);
     expect(screen.getByText(/by Lan/).textContent).toMatch(/Uploaded .* by Lan/);
   });
 
-  it('aligns Daily plan-only rows and only dates the contributing upload', async () => {
+  it('keeps Daily plan-only days in the chart alone and only dates the contributing upload', async () => {
     reports();
     renderApp('/testing/daily?anken=PAY-1100');
+    await openFilters();
     expect((await screen.findByRole('option', { name: 'First.xlsx' })).title).toBe('');
-    expect(screen.getByText(/Latest upload/).querySelector('time')?.dateTime).toBe(files[0].uploaded_at);
-    expect(screen.queryByText(/Oldest/)).toBeNull();
-    expect(document.querySelectorAll('.tc-daily-row .tc-disclosure-slot[aria-hidden]')).toHaveLength(1);
+    expect(button(/^Latest upload/).querySelector('time')?.dateTime).toBe(files[0].uploaded_at);
+    fireEvent.focus(button(/^Latest upload/));
+    expect(screen.getByRole('tooltip').textContent).not.toContain('Oldest');
+    expect(screen.getByRole('listitem', { name: /2026.10.07.*0 executed.*plan 5/ })).toBeTruthy();
+    expect(screen.queryByRole('row', { name: /2026.10.07/ })).toBeNull();
   });
 
   it.each([[12, '2 cases behind plan'], [8, '2 cases ahead of plan'], [10, 'on plan']] as const)('shows today at %i remaining', async (actual, label) => {
     const days = burndownView.chart.days.map((d) => d.date === '2026-10-07' ? { ...d, plan_remaining: 10.2, actual_remaining: actual } : d);
     server.use(http.get(API + '/PAY-1100/burndown', () => HttpResponse.json({ ...burndownView, chart: { ...burndownView.chart, days } })));
     renderApp('/testing?anken=PAY-1100');
-    await screen.findByText('Plan 10 left · Actual ' + actual + ' left · ' + label);
+    await screen.findByText(label === 'on plan' ? 'On plan' : label);
+    fireEvent.click(button('How the lines are counted'));
+    expect(screen.getByText('Plan 10 left · Actual ' + actual + ' left')).toBeTruthy();
   });
   it.each(['first', 'last', 'absent', 'empty'])('keeps today inside the chart or hides the line for %s', async (position) => {
     const days = burndownView.chart.days.filter((d) => position === 'first' ? d.date >= '2026-10-07'
@@ -2879,6 +3188,7 @@ describe('Testing review', () => {
         return;
       }
     }
+    expect(screen.queryByText(/behind plan|ahead of plan|On plan/)).toBeNull();
     expect(screen.queryByText(/Plan .* left/)).toBeNull();
   });
 });

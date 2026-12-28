@@ -15,6 +15,26 @@ export function ofPhase(v: Schemas['SummaryView'], phase: string | undefined, ep
   return ids ? { ...v, files: v.files.filter((f) => ids.has(f.id)), rows: v.rows.filter((r) => ids.has(r.file_id)) } : v;
 }
 
+type Scope = Pick<Schemas['Group'], 'key' | 'label'>;
+
+/** Availability includes excluded statuses. Only the counted total is used when one exists. */
+export function scopeSelection(configured: Scope[], rows: Row[], selection?: string[]) {
+  const counts = new Map<string, { total: number; cases: number }>();
+  for (const row of rows) {
+    const sum = counts.get(row.scope_group) ?? { total: 0, cases: 0 };
+    sum.total += row.total;
+    sum.cases += Object.values(row.counts).reduce((n, count) => n + count, 0);
+    counts.set(row.scope_group, sum);
+  }
+  const groups = configured.flatMap(({ key, label }) => {
+    const sum = counts.get(key);
+    return sum?.cases ? [{ key, label, count: sum.total || sum.cases }] : [];
+  });
+  const keys = groups.map((g) => g.key);
+  const picked = keys.filter((key) => selection?.includes(key));
+  return { groups, picked, effective: picked.length ? picked : keys };
+}
+
 /** How the Summary lists a file: one row per device, per device type (family) or one row for the whole file. */
 export type RowMode = 'split' | 'family' | 'combined';
 

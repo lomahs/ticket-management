@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { errorMessage } from '../../../../shared/api/errors';
 import { Button, Icon } from '../../../../shared/ds';
+import { InfoButton } from '../../../../shared/ui/InfoButton';
 import { useToast } from '../../../../shared/state/toast';
 import { useSaveConfig } from '../../api';
 
@@ -37,13 +38,10 @@ export function ConfigCard<T>({ name, title, sub, json, editable, children }: {
   return (
     <section className="card" aria-label={title} style={{ minWidth: 0 }}>
       <div className="tc-bar">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <span className="title">{title}</span>
-            {dirty && <span className="tc-chip" style={{ background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)' }}><Icon name="pencil" size={12} />Unsaved</span>}
-          </span>
-          <span className="eyebrow">{sub}</span>
-        </div>
+        <span className="title">{title}</span>
+        <InfoButton className="tc-config-info" tipClassName="tc-fresh-tip" label={`About ${title}`}>{sub}</InfoButton>
+        {dirty && <span className="tc-chip" style={{ background: 'var(--tr-warn-bg)', color: 'var(--tr-warn)' }}><Icon name="pencil" size={12} />Unsaved</span>}
+        <span className="spacer" />
         {editable ? (
           <>
             <Button appearance="subtle" size="sm" iconBefore="undo-2" disabled={!dirty && !error} onClick={() => { setEdits(null); setError(null); }}>Revert</Button>

@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { errorMessage } from '../../../../shared/api/errors';
 import { useVisibleAnken } from '../../../../shared/api/queries';
 import type { Schemas } from '../../../../shared/api/types';
-import { Button, Icon, Select, TextField } from '../../../../shared/ds';
+import { Button, Icon, IconButton, Select, TextField } from '../../../../shared/ds';
 import { useEscape } from '../../../../shared/ui/useEscape';
 import { Loading, QueryError } from '../../../../shared/ui/states';
 import { groupsQuery, useDeleteGroup, useSaveGroup } from '../../api';
@@ -33,8 +33,8 @@ export function ReportGroupsCard() {
           <tbody>{groups.data.map((g) => (
             <tr key={g.id}><td>{g.name}</td><td>{g.members.map(memberLabel).join(', ') || 'No tracked anken'}</td>
               <td>
-                <Button appearance="subtle" size="sm" disabled={!!deleting} onClick={() => setEditing(g)}>Edit</Button>
-                <Button appearance="subtle" size="sm" disabled={!!deleting} onClick={() => setDeleting(g)}>Delete</Button>
+                <IconButton size="sm" icon="pencil" label={`Edit ${g.name}`} disabled={!!deleting} onClick={() => setEditing(g)} />
+                <IconButton size="sm" icon="trash-2" label={`Delete ${g.name}`} disabled={!!deleting} onClick={() => setDeleting(g)} />
               </td>
             </tr>
           ))}</tbody>

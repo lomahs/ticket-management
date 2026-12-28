@@ -1,7 +1,8 @@
+import { testingReloadUrl } from '../features/testing/search';
 import { describe, expect, it } from 'vitest';
 import { filterCases, sortCases } from '../features/testing/model/detail';
 import { pivot, sortDaily } from '../features/testing/model/daily';
-import { executedOf, ofPhase, fileStates, groupRows, itemCount, sortSummary, statusTotals } from '../features/testing/model/summary';
+import { scopeSelection, executedOf, ofPhase, fileStates, groupRows, itemCount, sortSummary, statusTotals } from '../features/testing/model/summary';
 import { releaseSummary, statuses } from './fixtures/testing';
 import type { Schemas } from '../shared/api/types';
 
@@ -23,6 +24,25 @@ const sums = (list: Schemas['SummaryRow'][]) => ({
 });
 
 describe('Testing models', () => {
+  it('resets report context only for a Testing reload and keeps workbook identity', () => {
+    const url = '/testing/detail?anken=A&group=12&epic=B&phase=P&file=7&pic=Lan&sheet=S&device=D&family=F&phased=true&ticket=T#here';
+    expect(testingReloadUrl(url, 'reload')).toBe('/testing/detail?anken=A&ticket=T#here');
+    expect(testingReloadUrl(url, 'navigate')).toBe(url);
+    expect(testingReloadUrl(url, 'back_forward')).toBe(url);
+    expect(testingReloadUrl('/testing/file?group=1&file=7&sheet=S&phase=P', 'reload')).toBe('/testing/file?file=7&sheet=S');
+    expect(testingReloadUrl('/testing?phase=P&file=7', 'reload')).toBe('/testing?file=7');
+    expect(testingReloadUrl('/testing/tool?group=2&q=word&attention=true', 'reload')).toBe('/testing/tool?q=word&attention=true');
+    expect(testingReloadUrl('/testing-other?phase=P', 'reload')).toBe('/testing-other?phase=P');
+  });
+
+  it('uses available scopes before narrowing and includes groups with only excluded statuses', () => {
+    const groups = releaseSummary.scopes.filter((g) => !g.excluded);
+    const data = [...rows, { ...sr(1, 'iPad', 'iPad', { OOS: 3 }, 'JM'), total: 0 }];
+    expect(scopeSelection(groups, data, ['JM', 'gone']).picked).toEqual(['JM']);
+    expect(scopeSelection(groups, data, []).groups.map((g) => [g.key, g.count])).toEqual([['FPT', 21], ['JM', 3]]);
+    expect(scopeSelection(groups, [...rows, sr(1, 'iPad', 'iPad', { OK: 0 }, 'JM')], ['JM']).effective).toEqual(['FPT']);
+  });
+
   it('filters by file owner and phase while recomputing group totals and distinct items', () => {
     const v = releaseSummary as Schemas['SummaryView'];
     expect(statusTotals(ofPhase(v, undefined, 'PAY-1100')).total).toBe(30);

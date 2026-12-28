@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { Button } from '../../../../shared/ds';
+import { InfoButton } from '../../../../shared/ui/InfoButton';
 import { toneOf } from '../../model/tone';
 import { ConfigCard } from './ConfigCard';
 import { moveItem, RowMoves, TextCell, WordsField } from './fields';
@@ -31,16 +32,16 @@ export function StatusesCard({ json, editable }: { json: string; editable: boole
       sub="How a result cell is read: its words, its colour and what it counts as. The first status whose word matches wins.">
       {(d, edit) => (
         <div style={{ overflowX: 'auto' }}>
-          <div style={{ padding: 'var(--space-3) var(--space-4)', display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <div style={{ padding: 'var(--space-3) var(--space-4)', display: 'flex', alignItems: 'center', gap: 4 }}>
             <label className="tc-check">
-              <input type="checkbox" checked={d.show_total_item !== false} aria-describedby="tc-total-item-help"
+              <input type="checkbox" checked={d.show_total_item !== false}
                 onChange={(e) => edit((x) => { x.show_total_item = e.target.checked; })} />
               Show Total Item on Summary
             </label>
-            <span id="tc-total-item-help" className="muted" style={{ fontSize: 12 }}>
+            <InfoButton className="tc-config-info" tipClassName="tc-fresh-tip" label="About Total Item">
               The In scope and Out scope tables count test items beside test cases. A test item is one row (one No) of a sheet;
               it has a test case on each device it is tested on.
-            </span>
+            </InfoButton>
           </div>
           <table className="tc-table tc-form">
             <thead>

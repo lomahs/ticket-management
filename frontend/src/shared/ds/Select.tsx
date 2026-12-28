@@ -9,6 +9,7 @@ import { FieldLabel } from './TextField';
 export interface Option { value: string; label: string; group?: string; disabled?: boolean }
 
 export interface SelectProps {
+  size?: 'sm' | 'md';
   label?: string;
   options: Option[];
   value: string;
@@ -26,7 +27,7 @@ export interface SelectProps {
 }
 
 export function Select({
-  label, options, value, onChange, disabled = false, id, style, title, 'aria-label': ariaLabel, 'aria-invalid': invalid = false,
+  size = 'md', label, options, value, onChange, disabled = false, id, style, title, 'aria-label': ariaLabel, 'aria-invalid': invalid = false,
   'aria-describedby': describedBy,
 }: SelectProps) {
   const [f, setF] = useState(false);
@@ -48,7 +49,7 @@ export function Select({
           onFocus={() => setF(true)}
           onBlur={() => setF(false)}
           style={{
-            appearance: 'none', WebkitAppearance: 'none', width: '100%', height: 40, boxSizing: 'border-box',
+            appearance: 'none', WebkitAppearance: 'none', width: '100%', height: size === 'sm' ? 32 : 40, boxSizing: 'border-box',
             padding: `0 36px 0 ${f || invalid ? 11 : 12}px`,
             borderRadius: 'var(--radius-md)',
             border: `${f || invalid ? '2px' : '1px'} solid ${invalid ? 'var(--hl-red-fg)' : f ? 'var(--border-focus)' : 'var(--border-strong)'}`,
@@ -66,7 +67,7 @@ export function Select({
             </optgroup>
           ))}
         </select>
-        <Icon name="chevron-down" size={16} style={{ position: 'absolute', right: 12, top: 12, pointerEvents: 'none', color: 'var(--text-muted)' }} />
+        <Icon name="chevron-down" size={16} style={{ position: 'absolute', right: 12, top: size === 'sm' ? 8 : 12, pointerEvents: 'none', color: 'var(--text-muted)' }} />
       </div>
     </div>
   );

@@ -44,13 +44,13 @@ export function Menu({ label, button, badge, align = 'end', title, disabled = fa
 }
 
 /** One entry of a Menu: a link when `to` is given, else a button. */
-export function MenuItem({ children, onSelect, to, current = false }: { children: ReactNode; onSelect?: () => void; to?: string; current?: boolean }) {
+export function MenuItem({ children, onSelect, to, current = false, disabled }: { children: ReactNode; onSelect?: () => void; to?: string; current?: boolean; disabled?: boolean }) {
   if (to) {
     return (
       <Link to={to} activeOptions={{ exact: true, includeSearch: false }} role="menuitem" className="tt-menu-item" aria-current={current ? 'page' : undefined} onClick={onSelect}>{children}</Link>
     );
   }
-  return <button type="button" role="menuitem" className="tt-menu-item" onClick={onSelect}>{children}</button>;
+  return <button type="button" role="menuitem" className="tt-menu-item" disabled={disabled} onClick={onSelect}>{children}</button>;
 }
 
 /** A non-interactive row of a Menu: a heading or a piece of information. */

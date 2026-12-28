@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
-import { Button, IconButton } from '../../../shared/ds';
+import { Button, IconButton, Select } from '../../../shared/ds';
 
 type TaskOption = Schemas['ExecuteTask'];
 type Options = { tasks: TaskOption[]; phases: string[]; busy: boolean };
@@ -53,20 +53,24 @@ export function BulkLinks({ count, common, tasks, phases, busy, onPhase, onTask 
 }) {
   const [phase, setPhase] = useState('');
   const [task, setTask] = useState('');
+  const available = tasks.filter((t) => t.phase === common);
   return (
     <>
-      <span>{count} uploaded</span>
-      <select aria-label="Phase for selected files" className="tc-select" disabled={busy} value={phase} onChange={(e) => setPhase(e.target.value)}>
-        <option value="">Pick a Phase</option>
-        {phases.map((p) => <option key={p}>{p}</option>)}
-      </select>
-      <Button size="sm" disabled={busy || !phases.includes(phase)} onClick={() => onPhase(phase)}>Link Phase</Button>
-      <select aria-label="Task for selected files" className="tc-select" disabled={busy || !common} value={task} onChange={(e) => setTask(e.target.value)}>
-        <option value="">{common ? 'Pick a Task' : 'Select files in one Phase'}</option>
-        {taskOptions(tasks, common)}
-      </select>
-      <Button size="sm" disabled={busy || !common || !tasks.some((t) => t.phase === common && t.key === task)}
-        onClick={() => onTask(task)}>Link Task</Button>
+      <span className="eyebrow">{count} uploaded</span>
+      <div className="tc-link-pair">
+        <Select size="sm" aria-label="Phase for selected files" disabled={busy} value={phase} onChange={setPhase}
+          style={{ width: 144 }} options={[{ value: '', label: 'Pick a Phase' }, ...phases.map((p) => ({ value: p, label: p }))]} />
+        <IconButton size="sm" icon="link" label="Link Phase"
+          disabled={busy || !phases.includes(phase)} onClick={() => onPhase(phase)} />
+      </div>
+      <div className="tc-link-pair">
+        <Select size="sm" aria-label="Task for selected files" disabled={busy || !common} value={task} onChange={setTask}
+          style={{ width: 212 }} title={available.find((t) => t.key === task)?.summary}
+          options={[{ value: '', label: common ? 'Pick a Task' : 'Select files in one Phase' },
+            ...available.map((t) => ({ value: t.key, label: taskLabel(t, available) }))]} />
+        <IconButton size="sm" icon="link" label="Link Task"
+          disabled={busy || !common || !available.some((t) => t.key === task)} onClick={() => onTask(task)} />
+      </div>
     </>
   );
 }

@@ -64,10 +64,13 @@ export function AnkenSwitcher() {
   const close = (focus: boolean) => { setOpen(false); setFind(''); if (focus) buttonRef.current?.focus(); };
   const path = useLocation({ select: (l) => l.pathname });
   const pick = (c: Choice) => {
-    const clear = path === '/testing/file' && c.key !== key
-      ? ['file', 'phase', 'scope', 'status', 'sheet', 'missing', 'by']
-      : ['/testing', '/testing/daily', '/testing/detail'].includes(path)
-        ? ['group', 'epic', 'file', 'phase', 'pic', 'phased', 'sheet'] : [];
+    const clear: string[] = [];
+    if (path === '/testing' || path.startsWith('/testing/')) {
+      clear.push('group', 'epic', 'phase', 'pic', 'device', 'family', 'phased');
+      const workbook = path.replace(/\/$/, '') === '/testing/file';
+      if (!workbook || c.key !== key) clear.push('file', 'sheet');
+      if (workbook && c.key !== key) clear.push('scope', 'status', 'missing', 'by', 'reach');
+    }
     setAnken(c.key || null, clear);
     close(true);
   };

@@ -1,4 +1,5 @@
 import type { Schemas } from '../../../shared/api/types';
+import { Icon } from '../../../shared/ds';
 import { toneOf } from '../model/tone';
 
 /** A result status by its label, in its colour (the label carries the meaning; the colour only helps scan). */
@@ -13,7 +14,7 @@ export function FilterChip({ label, pressed, disabled, tone, onClick }: { label:
   return (
     <button type="button" aria-pressed={pressed} disabled={disabled} onClick={onClick} className="tc-filter"
       style={pressed ? { background: t.bg, color: disabled ? undefined : t.fg, borderColor: 'transparent' } : undefined}>
-      {label}
+      {pressed && <Icon name="check" size={14} />}{label}
     </button>
   );
 }

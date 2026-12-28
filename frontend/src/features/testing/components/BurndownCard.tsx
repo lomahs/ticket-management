@@ -7,13 +7,14 @@ import { Icon, IconButton } from '../../../shared/ds';
 import { BurndownChart } from '../../../shared/ui/BurndownChart';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { burndownQuery, type ReportTarget } from '../api';
-import { functionLabel } from '../model/tone';
+import { toneOf } from '../model/tone';
 
 /** Summary's burndown: cases left to test per day, of the phase and file Summary shows. Plan from the Create hours of the Detail plan, actual from the uploaded results. */
 export function BurndownCard({ target, file, phase, files }: { target: ReportTarget; file?: number; phase?: string; files: Schemas['FileInfo'][] }) {
   const today = useMeta().data?.today;
   const q = useQuery(burndownQuery(target, file, phase));
   const point = q.data?.chart.days.find((d) => d.date === today);
+  const todayGap = point?.actual_remaining != null ? variance(point.plan_remaining, point.actual_remaining) : null;
   const [how, setHow] = useState(false);
   const byId = new Map(files.map((f) => [f.id, f]));
   // Linked files with no Create plan stay out of Plan and Actual (2026-12-20): they are listed so the link gets fixed.
@@ -22,6 +23,7 @@ export function BurndownCard({ target, file, phase, files }: { target: ReportTar
     <section className="card" aria-label="Burndown chart" style={{ minWidth: 0 }}>
       <div className="tc-bar">
         <span className="title">Burndown</span>
+        {todayGap && <span className="tc-chip" style={{ background: todayGap.tone.bg, color: todayGap.tone.fg }}>{todayGap.label}</span>}
         <IconButton icon="info" size="sm" label="How the lines are counted" aria-expanded={how} onClick={() => setHow((o) => !o)} />
         <span className="spacer" />
         <span className="tc-lines">
@@ -31,23 +33,23 @@ export function BurndownCard({ target, file, phase, files }: { target: ReportTar
         </span>
       </div>
       <div style={{ padding: '14px 16px 12px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {point && point.actual_remaining != null && <span className="heading">{variance(point.plan_remaining, point.actual_remaining)}</span>}
         {how && (
           <p className="eyebrow" style={{ margin: 0, maxWidth: '80ch' }}>
+            {todayGap && <strong style={{ display: 'block' }}>Plan {todayGap.planned} left · Actual {todayGap.remaining} left</strong>}
             Cases left to test from the day before the start. Plan: the cases of a function ÷ its Create Plan Estimation × the Create
             hours planned each day (Planning › Detail plan). Actual: the In Scope cases not yet worked, each counted on its test date.
+            {unplanned.length > 0 && <> Plan the function’s Create step on the Detail plan or give its Create sub-task an estimate.</>}
           </p>
         )}
         {unplanned.length > 0 && (
           <div className="tc-warn" role="status">
             <Icon name="triangle-alert" size={14} />
             <span>
-              Missing a Create plan link, so left out of Plan and Actual: {unplanned.map((f, index) => (
+              No Create plan, not in the chart: {unplanned.map((f, index) => (
                 <span key={f.id}>{index > 0 && ', '}
-                  <span title={f.name}>{target.group && f.epic + ' · '}{fileName(f.name)}</span>{f.task && f.function && ' (' + functionLabel(f.task, f.function) + ')'}
+                  <span title={f.name}>{target.group && f.epic + ' · '}{fileName(f.name)}</span>{f.function && ' (' + f.function + ')'}
                 </span>
-              ))}. Plan the function's Create step on the Detail
-              plan or give its Create sub-task an estimate.
+              ))}
             </span>
           </div>
         )}
@@ -79,6 +81,6 @@ function variance(plan: number, actual: number) {
   const planned = Math.round(plan);
   const remaining = Math.round(actual);
   const gap = remaining - planned;
-  const difference = gap === 0 ? 'on plan' : `${Math.abs(gap)} ${Math.abs(gap) === 1 ? 'case' : 'cases'} ${gap > 0 ? 'behind' : 'ahead of'} plan`;
-  return `Plan ${planned} left · Actual ${remaining} left · ${difference}`;
+  const label = gap === 0 ? 'On plan' : `${Math.abs(gap)} ${Math.abs(gap) === 1 ? 'case' : 'cases'} ${gap > 0 ? 'behind' : 'ahead of'} plan`;
+  return { label, planned, remaining, tone: toneOf(gap > 0 ? 'warn' : 'success') };
 }

@@ -1,3 +1,4 @@
+import { reportContext } from '../search';
 import { UploadedAt } from './UploadInfo';
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useCanGoBack, useLocation, useRouter } from '@tanstack/react-router';
@@ -8,7 +9,7 @@ import { Button, Icon, Select } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
 import type { Reach } from '../search';
 import { Loading, QueryError } from '../../../shared/ui/states';
-import { fileQuery } from '../api';
+import { fileQuery, groupsQuery } from '../api';
 import { testingAccess } from '../access';
 import { sortCases, type CaseKey } from '../model/detail';
 import { fileName, bySheet, caseCounts, inReach, lacksReason, REACH, sumRows, type Breakdown, type SheetFigures } from '../model/file';
@@ -27,7 +28,7 @@ const route = getRouteApi('/app/testing/file');
 type View = Schemas['FileView'];
 type Search = ReturnType<typeof route.useSearch>;
 type SetFilters = (patch: Partial<Search>) => void;
-type Drill = { anken: string; phase?: string; file: number; scope?: string[]; status: string[]; sheet?: string | string[]; device?: string };
+type Drill = { anken: string; group?: number; epic?: string; phase?: string; file: number; scope?: string[]; status: string[]; sheet?: string | string[]; device?: string };
 
 export function FilePage() {
   const { tool } = testingAccess(useMe().data);
@@ -37,7 +38,7 @@ export function FilePage() {
   const canGoBack = useCanGoBack();
   const back = () => {
     if (origin && canGoBack && search.file) router.history.back();
-    else void router.navigate({ to: '/testing', search: { anken: search.anken, phase: search.phase } });
+    else void router.navigate({ to: '/testing', search: reportContext(search) });
   };
   return (
     <div className="tc-workbook">
@@ -63,6 +64,9 @@ function Workbook({ epic, view }: { epic: string; view: View }) {
   const scope = managed ? scopes.find((g) => g.key === search.scope)?.key : undefined;
   const status = statuses.find((s) => s.key === search.status);
   const phase = search.phase === file.phase ? search.phase : undefined;
+  const reports = useQuery({ ...groupsQuery, enabled: !!search.group && !!file.phase });
+  const group = file.phase && reports.data?.some((g) => g.id === search.group && g.members.some((m) => m.key === epic))
+    ? search.group : undefined;
   const rows = scope ? view.rows.filter((r) => r.scope_group === scope) : view.rows;
   const sheets = bySheet(rows);
   const names = sheets.map((r) => r.sheet);
@@ -72,16 +76,17 @@ function Workbook({ epic, view }: { epic: string; view: View }) {
   const byParam = managed ? search.by : undefined;
   const statusKey = status?.key;
   useEffect(() => {
-    if (search.scope !== scope || search.phase !== phase || search.status !== statusKey || search.sheet !== sheet || search.by !== byParam) {
-      void navigate({ replace: true, state: true, search: (s) => ({ ...s, scope, phase, status: statusKey, sheet, by: byParam }) });
+    if (search.scope !== scope || search.status !== statusKey || search.sheet !== sheet || search.by !== byParam) {
+      void navigate({ replace: true, state: true, search: (s) => ({ ...s, scope, status: statusKey, sheet, by: byParam }) });
     }
-  }, [search, navigate, scope, phase, statusKey, sheet, byParam]);
+  }, [search, navigate, scope, statusKey, sheet, byParam]);
   const drill: Drill = {
-    anken: epic, phase, file: file.id, status: statuses.filter(counted).map((s) => s.key),
+    anken: epic, group, epic: group && search.epic === epic ? epic : undefined, phase, file: file.id, status: statuses.filter(counted).map((s) => s.key),
     scope: managed ? scope ? [scope] : scopes.map((g) => g.key) : undefined,
   };
   const sums = sumRows(sheets);
   const groups = new Map(scopes.map((g) => [g.key, g.excluded ? `${g.label} (outside Summary total)` : g.label]));
+  const filtered = scope || status || sheet || search.missing || (search.reach && search.reach !== 'all');
   const clear = () => set({ scope: undefined, status: undefined, sheet: undefined, missing: undefined, reach: undefined });
   return (
     <>
@@ -91,26 +96,28 @@ function Workbook({ epic, view }: { epic: string; view: View }) {
           <span className="muted">Uploaded <UploadedAt at={file.uploaded_at} /> by {file.uploaded_by}{file.phase && ` · ${file.phase}`}</span>
         </div>
         <span className="spacer" />
-        {managed && <Select aria-label="Scope" value={scope ?? ''} onChange={(value) => set({ scope: value || undefined, sheet: undefined })}
+        {managed && <Select size="sm" aria-label="Scope" value={scope ?? ''} onChange={(value) => set({ scope: value || undefined, sheet: undefined })}
           options={[{ value: '', label: 'All scopes' }, ...Array.from(groups, ([value, label]) => ({ value, label }))]} />}
-        <Button appearance="subtle" size="sm" onClick={clear}>Clear</Button>
+        {filtered && <Button appearance="subtle" size="sm" onClick={clear}>Clear</Button>}
       </div>
       {!view.rows.length ? <div className="card empty-row">This upload contains no test cases.</div> : null}
       {view.rows.length > 0 && <>
-        <div role="group" aria-label="File figures" className="tc-file-stats">
-          <button type="button" className="card tc-filter" aria-pressed={!status} onClick={() => set({ status: undefined })}>
-            <span>Cases {!status && <Icon name="check" size={12} />}</span> <b>{sums.total}</b>
+        <div role="group" aria-label="File figures" className="card tc-file-stats">
+          <button type="button" aria-pressed={!status} onClick={() => set({ status: undefined })}>
+            {!status && <Icon name="check" size={14} />}Total <b>{sums.total}</b>
           </button>
           {statuses.map((s) => (
-            <button type="button" key={s.key} className="card tc-filter" aria-pressed={status === s}
-              onClick={() => set({ status: status === s ? undefined : s.key })}>
-              <span>{s.label} {status === s && <Icon name="check" size={12} />}</span>{' '}
-              <b style={{ color: countColor(s, sums.counts[s.key]) }}>{sums.counts[s.key] ?? 0}</b>
-              {s.excluded && <span className="muted"> Excluded from total</span>}
+            <button type="button" key={s.key} aria-pressed={status === s} title={s.excluded ? 'Excluded from total' : undefined}
+              aria-label={s.excluded ? `${s.label} ${sums.counts[s.key] ?? 0} Excluded from total` : undefined}
+              className={s.excluded ? 'muted' : undefined} onClick={() => set({ status: status === s ? undefined : s.key })}>
+              {status === s && <Icon name="check" size={14} />}
+              {s.excluded && <Icon name="eye-off" size={14} />}{s.label}{' '}
+              <b style={{ color: s.excluded ? undefined : countColor(s, sums.counts[s.key]) }}>{sums.counts[s.key] ?? 0}</b>
+              {s.excluded && <span className="sr-only"> Excluded from total</span>}
             </button>
           ))}
-          <div className="card">Sheets <b>{sheets.length}</b></div>
-          <div className="card">Devices <b>{new Set(rows.map((r) => r.device)).size}</b></div>
+          <span>Sheets <b>{sheets.length}</b></span>
+          <span>Devices <b>{new Set(rows.map((r) => r.device)).size}</b></span>
         </div>
         <Counts rows={rows} by={by} sheet={sheet} names={names} groups={groups} drill={drill} set={set} />
         <Sheets sheets={sheets} statuses={statuses} status={statusKey} drill={drill} />
@@ -218,7 +225,7 @@ function Sheets({ sheets, statuses, status, drill }: {
             <SortTh k="sheet" label="Sheet" sort={sort} onSort={onSort} />
             <SortTh k="total" label="Total" sort={sort} onSort={onSort} num />
             {statuses.map((s) => <SortTh key={s.key} k={`s:${s.key}`} label={s.label}
-              color={countColor(s, 1)} sort={sort} onSort={onSort} num />)}
+              sort={sort} onSort={onSort} num />)}
           </tr></thead>
           <tbody>{list.map((r) => <tr key={r.sheet}><td>{r.sheet}</td>{figures(r, r.sheet)}</tr>)}</tbody>
           {!!visible.length && <tfoot><tr><td>Total</td>

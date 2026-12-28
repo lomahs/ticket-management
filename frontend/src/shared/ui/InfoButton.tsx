@@ -21,17 +21,17 @@ function place(at: DOMRect, align: 'start' | 'end'): CSSProperties {
  * @param tipClassName the text's class: its look; it must be `position: fixed` with a z-index above the screen's layers
  * @param align        which edge of the (i) the text lines up with
  */
-export function InfoButton({ label, className, tipClassName, align = 'start', iconSize = 16, children }: {
-  label: string; className: string; tipClassName: string; align?: 'start' | 'end'; iconSize?: number; children: ReactNode;
+export function InfoButton({ label, className, tipClassName, align = 'start', iconSize = 16, visibleLabel, children }: {
+  label: string; className: string; tipClassName: string; align?: 'start' | 'end'; iconSize?: number; visibleLabel?: ReactNode; children: ReactNode;
 }) {
   const [at, setAt] = useState<DOMRect | null>(null);
   const id = useId();
   const show = (e: { currentTarget: Element }) => setAt(e.currentTarget.getBoundingClientRect());
   return (
     <button type="button" className={className} aria-label={label} aria-expanded={at != null} aria-describedby={at ? id : undefined}
-      onMouseEnter={show} onMouseLeave={() => setAt(null)} onFocus={show} onBlur={() => setAt(null)}
+      onClick={visibleLabel ? show : undefined} onMouseEnter={show} onMouseLeave={() => setAt(null)} onFocus={show} onBlur={() => setAt(null)}
       onKeyDown={(e) => { if (e.key === 'Escape') setAt(null); }}>
-      <Icon name="info" size={iconSize} />
+      {visibleLabel ?? <Icon name="info" size={iconSize} />}
       {at && createPortal(
         <span id={id} role="tooltip" className={tipClassName} style={{ ...place(at, align), maxHeight: `calc(100vh - ${at.bottom + GAP + EDGE}px)` }}>
           {children}

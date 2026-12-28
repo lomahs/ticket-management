@@ -1,20 +1,23 @@
+import { reportContext } from '../search';
 import { Freshness, UnavailableFile } from './UploadInfo';
 import { fileName } from '../model/file';
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { useMe } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
-import { Icon, IconButton } from '../../../shared/ds';
+import { IconButton, Select } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { summaryQuery, type ReportTarget } from '../api';
 import { testingAccess } from '../access';
-import { executedOf, fileStates, groupRows, itemCount, type FileState, sortSummary, statusTotals, type RowMode, type SummaryKey, ofPhase } from '../model/summary';
+import { scopeSelection, executedOf, fileStates, groupRows, itemCount, type FileState, sortSummary, statusTotals, type RowMode, type SummaryKey, ofPhase } from '../model/summary';
 import type { SortBy } from '../model/sort';
+import { ReportBar, fileLabel } from './ReportBar';
+import { FilterChip } from './StatusCells';
 import { BurndownCard } from './BurndownCard';
 import { usePref } from '../../../shared/state/prefs';
-import { ColumnResizer, countColor, pct, ResultRing, segColor, SortTh, StackBar, PhasePicker } from './TableBits';
+import { ColumnResizer, countColor, pct, ResultRing, segColor, SortTh, StackBar } from './TableBits';
 import { TestingHead, WithReport, AnkenCell, fileOwners, type FileOwners, memberLabel } from './TestingTabs';
 
 const route = getRouteApi('/app/testing');
@@ -62,7 +65,6 @@ function Summary({ members, target, file, phase, views, setView, clearFile, setP
 }) {
   const q = useQuery(summaryQuery(target));
   const { tool } = testingAccess(useMe().data);
-  const [why, setWhy] = useState(false);
   const navigate = route.useNavigate();
   useEffect(() => {
     const data = q.data;
@@ -78,26 +80,23 @@ function Summary({ members, target, file, phase, views, setView, clearFile, setP
       void navigate({ replace: true, search: (s) => ({ ...s, inScopes, outScopes }) });
     }
   }, [navigate, q.data, views.in.picked, views.out.picked]);
-  if (q.isPending) return <Loading />;
-  if (q.isError) return <QueryError error={q.error} />;
+  if (q.isPending) return <><ReportBar /><Loading /></>;
+  if (q.isError) return <><ReportBar /><QueryError error={q.error} /></>;
   const whole = ofPhase(q.data, phase);
   const v = ofPhase(whole, undefined, target.epic);
   const owners = fileOwners(v.files, members);
   const comparison = target.group && <Comparison v={whole} members={members} selected={target.epic} />;
-  const picker = (
-    <>
-      <PhasePicker phases={q.data.phases} value={phase} onChange={setPhase} />
-      <IconButton icon="info" size="sm" label="Which phase a file is in" aria-expanded={why} onClick={() => setWhy((o) => !o)} />
-      {why && <span className="eyebrow">A file belongs to the phase selected in Tool or the current phase of its linked Task.</span>}
-    </>
-  );
-  if (file != null && !v.files.some((f) => f.id === file)) {
-    return <UnavailableFile clear={clearFile} />;
-  }
+  const shown = file == null ? v.rows : v.rows.filter((r) => r.file_id === file);
+  const one = v.files.find((f) => f.id === file);
+  const bar = <ReportBar phases={q.data.phases} onPhase={setPhase}
+    filters={one ? [{ label: 'File: ' + fileLabel(one, target.group), title: one.name, clear: clearFile }] : []}
+    freshness={<Freshness files={v.files} ids={new Set(shown.map((r) => r.file_id))} />} />;
+  if (file != null && !one) return <>{bar}<UnavailableFile clear={clearFile} /></>;
   if (!v.rows.length) {
     return (<>
+      {bar}
       <section className="card" aria-label="Summary" style={{ minWidth: 0 }}>
-        <div className="tc-bar"><span className="title">Summary</span>{picker}</div>
+        <div className="tc-bar"><span className="title">Summary</span></div>
         <div style={{ padding: 20, color: 'var(--text-muted)' }}>
           {phase ? `No results for phase ${phase}.` : tool ? 'No results for files with a Phase. Upload results and link a Phase in Tool.'
             : 'No results for files with a Phase. An admin or a PIM uploads results and links a Phase in Tool.'}
@@ -105,35 +104,25 @@ function Summary({ members, target, file, phase, views, setView, clearFile, setP
       </section>{comparison}</>
     );
   }
-  const shown = file == null ? v.rows : v.rows.filter((r) => r.file_id === file);
-  const one = file == null ? null : v.files.find((f) => f.id === file);
   return (
     <>
-      {one && (
-        <div className="eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Icon name="file-spreadsheet" size={14} />Only <span title={one.name}>{fileName(one.name)}</span>
-          <button type="button" className="hv-underline" onClick={clearFile} style={{ border: 0, background: 'none', color: 'var(--text-link)', cursor: 'pointer', font: 'inherit' }}>
-            Show every file
-          </button>
-        </div>
-      )}
-      <SummaryCard v={v} file={file} phase={phase} target={target} controls={<>{picker}
-        <Freshness files={v.files} ids={new Set(shown.map((r) => r.file_id))} group={target.group} /></>} />
+      {bar}
+      <SummaryCard v={v} file={file} phase={phase} target={target} />
       {comparison}
       <BurndownCard target={target} file={file} phase={phase} files={v.files} />
       {(['in', 'out'] as const).map((side) => {
-        const groups = v.scopes.filter((g) => g.excluded === (side === 'out'));
-        const keys = new Set(groups.map((g) => g.key));
-        const rows = shown.filter((r) => keys.has(r.scope_group));
-        return rows.length ? <ScopeTable owners={owners} phase={phase} key={side} target={target} v={v} side={side} groups={groups} rows={rows} view={views[side]} setView={(n) => setView(side, n)} /> : null;
+        const configured = v.scopes.filter((g) => g.excluded === (side === 'out'));
+        const selection = scopeSelection(configured, shown, v.manage_scope ? views[side].picked : undefined);
+        const rows = shown.filter((r) => selection.effective.includes(r.scope_group));
+        return rows.length ? <ScopeTable owners={owners} phase={phase} key={side} target={target} v={v} side={side} selection={selection} rows={rows} view={views[side]} setView={(n) => setView(side, n)} /> : null;
       })}
     </>
   );
 }
 
 /** The cases that count, in all and per status with its share (each opens those cases in Detail), and the ring of the shares. */
-function SummaryCard({ v, file, phase, target, controls }: {
-  v: Schemas['SummaryView']; file?: number; phase?: string; target: ReportTarget; controls: ReactNode;
+function SummaryCard({ v, file, phase, target }: {
+  v: Schemas['SummaryView']; file?: number; phase?: string; target: ReportTarget;
 }) {
   const t = statusTotals(v, file);
   const shown = v.statuses.filter((s) => !s.excluded);
@@ -142,7 +131,7 @@ function SummaryCard({ v, file, phase, target, controls }: {
   const executed = executedOf(t, v.statuses);
   return (
     <section className="card" aria-label="Summary" style={{ minWidth: 0 }}>
-      <div className="tc-bar"><span className="title">Summary</span>{controls}</div>
+      <div className="tc-bar"><span className="title">Summary</span></div>
       <div className="tc-sumcard">
         <div role="group" aria-label="Totals" className="tc-sumtable-wrap">
           <table className="tc-table tc-sumtable" aria-label="Summary figures">
@@ -187,30 +176,30 @@ function SummaryCard({ v, file, phase, target, controls }: {
   );
 }
 
-/**
- * The In scope or Out scope table: the rows of the scope groups ticked in its header, added up per file (and device or device
- * type); its Rows mode, rows per page and ticks are its own.
- */
-function ScopeTable({ owners, target, phase, v, side, groups, rows: every, view, setView }: {
-  owners?: FileOwners; target: ReportTarget; phase?: string; v: Schemas['SummaryView']; side: Side; groups: Schemas['Group'][]; rows: Schemas['SummaryRow'][];
+function ScopeTable({ owners, target, phase, v, side, selection, rows: selected, view, setView }: {
+  owners?: FileOwners; target: ReportTarget; phase?: string; v: Schemas['SummaryView']; side: Side;
+  selection: ReturnType<typeof scopeSelection>; rows: Schemas['SummaryRow'][];
   view: TableView; setView: (next: Partial<TableView>) => void;
 }) {
   const { mode, per } = view;
   const title = side === 'in' ? 'In scope' : 'Out scope';
-  const picked = (v.manage_scope ? view.picked : undefined) ?? groups.map((g) => g.key);
-  const pickedSet = new Set(picked);
-  const toggle = (key: string) => setView({
-    picked: groups.map((g) => g.key).filter((k) => (k === key ? !pickedSet.has(k) : pickedSet.has(k))),
-  });
-  // The ticked groups' rows as one group: a file's rows of FPT and JM Support add up.
-  const ticked = every.filter((r) => pickedSet.has(r.scope_group)).map((r) => ({ ...r, scope_group: side }));
-  // Each file's state over the ticked groups; a state picked shows its files only.
-  const states = fileStates(ticked, v.statuses);
+  const { groups, picked } = selection;
+  const toggle = (key: string) => {
+    const next = groups.map((g) => g.key).filter((k) => k === key ? !picked.includes(k) : picked.includes(k));
+    setAt(0);
+    setView({ picked: next.length ? next : undefined });
+  };
+  // Merge the selected scope groups before grouping devices and computing file states.
+  const combined = selected.map((r) => ({ ...r, scope_group: side }));
+  // Each file's state over the selected groups; a state picked shows its files only.
+  const states = fileStates(combined, v.statuses);
   const tally = (st: FileState) => [...states.values()].filter((x) => x === st).length;
   const stateItems: ['all' | FileState, string, number][] = [
     ['all', 'Total', states.size], ['done', 'Done', tally('done')], ['wip', 'WIP', tally('wip')], ['nys', 'NYS', tally('nys')]];
-  const rows = view.state ? ticked.filter((r) => states.get(r.file_id) === view.state) : ticked;
-  const scopeOf = v.manage_scope ? picked : undefined;
+  const rows = view.state ? combined.filter((r) => states.get(r.file_id) === view.state) : combined;
+  // Detail can change phase. Only explicit picks should narrow its configured scopes.
+  const scopeOf = !v.manage_scope ? undefined : picked.length ? picked
+    : v.scopes.filter((g) => g.excluded === (side === 'out')).map((g) => g.key);
   const [sort, setSortBy] = useState<SortBy<SummaryKey> | null>(null);
   const [at, setAt] = useState(0);
   // One File column width for every scope table, kept in this browser.
@@ -219,7 +208,7 @@ function ScopeTable({ owners, target, phase, v, side, groups, rows: every, view,
   const setSort = (next: SortBy<SummaryKey> | null) => { setSortBy(next); setAt(0); };
   const files = new Map(v.files.map((f) => [f.id, f]));
   const nameOf = (id: number) => fileName(files.get(id)?.name ?? `File ${id}`);
-  // Combined: one row a file, with how many devices the file has in the ticked groups.
+  // Combined: one row a file, with how many devices the file has in the selected groups.
   const deviceSets = new Map<number, Set<string>>();
   for (const r of rows) deviceSets.set(r.file_id, (deviceSets.get(r.file_id) ?? new Set<string>()).add(r.device));
   const devicesIn = (fileId: number) => deviceSets.get(fileId)?.size ?? 0;
@@ -249,7 +238,7 @@ function ScopeTable({ owners, target, phase, v, side, groups, rows: every, view,
     return (
       <tr key={`${r.file_id}|${r.device}`}>
         {owners && <AnkenCell owner={owners.get(r.file_id)} />}
-        <td><Link title={files.get(r.file_id)?.name} to="/testing/file" search={{ anken: files.get(r.file_id)?.epic ?? target.anken, phase, file: r.file_id }} state={{ testingOrigin: 'summary' }}
+        <td><Link title={files.get(r.file_id)?.name} to="/testing/file" search={{ ...reportContext({ ...target, phase }), anken: files.get(r.file_id)?.epic ?? target.anken, file: r.file_id }} state={{ testingOrigin: 'summary' }}
           className="tc-count" style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</Link></td>
         {mode === 'combined' ? <td className="num mono">{devicesIn(r.file_id)}</td> : <td>{r.device}</td>}
         {items && <td className="num mono">{r.items.length}</td>}
@@ -269,35 +258,26 @@ function ScopeTable({ owners, target, phase, v, side, groups, rows: every, view,
       </tr>
     );
   };
-  const th = (k: SummaryKey, label: string, num = false, color?: string) => <SortTh key={k} k={k} label={label} sort={sort} onSort={setSort} num={num} color={color} />;
+  const th = (k: SummaryKey, label: string, num = false) => <SortTh key={k} k={k} label={label} sort={sort} onSort={setSort} num={num} />;
   return (
     <section className="card" aria-label={title} style={{ minWidth: 0 }}>
-      <div className="tc-bar">
+      <div className="tc-bar tc-scope-head">
         <span className="title">{title}</span>
-        {side === 'out' && <span className="tc-chip" style={{ background: 'var(--surface-hover)', color: 'var(--text-muted)' }}>Not in total</span>}
-        <span className="eyebrow">{sum.total} case{sum.total === 1 ? '' : 's'} counted</span>
+        <span className="eyebrow">{sum.total} case{sum.total === 1 ? '' : 's'}</span>
+        {side === 'out' && <span className="muted">Not in total</span>}
+        {v.manage_scope && (groups.length === 1
+          ? <span className="muted">{groups[0].label}</span>
+          : <div className="tc-chips" role="group" aria-label={`Scope groups of ${title}`}>
+            {groups.map((g) => <FilterChip key={g.key} label={g.label + ' ' + g.count} pressed={picked.includes(g.key)} onClick={() => toggle(g.key)} />)}
+          </div>)}
         <span className="spacer" />
-        <span className="tc-exec eyebrow">{pct(executedOf(sum, v.statuses), sum.total)} executed<StackBar counts={sum.counts} statuses={shownStatuses} /></span>
-        <span className="eyebrow">Rows</span>
-        <Seg outline label="Rows" items={MODES} value={mode} onPick={(m) => { setAt(0); setView({ mode: m }); }} />
-      </div>
-      <div className="tc-scopes">
-        {v.manage_scope && (
-          <div className="tc-scopes-ticks" role="group" aria-label={`Scope groups of ${title}`}>
-            {groups.map((g) => (
-              <label key={g.key}>
-                <input type="checkbox" checked={pickedSet.has(g.key)} onChange={() => { setAt(0); toggle(g.key); }} />{g.label}
-              </label>
-            ))}
-          </div>
-        )}
-        <span className="spacer" />
-        <span className="eyebrow">Files</span>
         <Seg outline label="File status" items={stateItems} value={view.state ?? 'all'}
           onPick={(st) => { setAt(0); setView({ state: st === 'all' ? undefined : st }); }} />
+        <Select size="sm" aria-label="Rows" value={mode} options={MODES.map(([value, label]) => ({ value, label }))}
+          onChange={(m) => { setAt(0); setView({ mode: m as RowMode }); }} />
       </div>
       {!rows.length ? (
-        <div style={{ padding: 20, color: 'var(--text-muted)' }}>{!picked.length ? 'Tick a scope group to see its files.' : view.state ? `No ${view.state === 'nys' ? 'NYS' : view.state === 'wip' ? 'WIP' : 'Done'} files.` : 'No cases in the ticked scope groups.'}</div>
+        <div className="empty-row">No {view.state === 'nys' ? 'NYS' : view.state === 'wip' ? 'WIP' : 'Done'} files.</div>
       ) : <>
       <div className="tc-tool-scroll">
         <table className="tc-table tc-sum">
@@ -315,7 +295,7 @@ function ScopeTable({ owners, target, phase, v, side, groups, rows: every, view,
               </SortTh>{th('device', mode === 'split' ? 'Device' : mode === 'family' ? 'Device type' : 'Devices', mode === 'combined')}
               {items && th('items', 'Total Item', true)}
               {th('total', 'Total', true)}
-              {cols.map((s) => th(`s:${s.key}`, s.label, true, countColor(s, 1)))}
+              {cols.map((s) => th(`s:${s.key}`, s.label, true))}
               {th('executed', 'Executed', true)}
             </tr>
           </thead>
@@ -328,7 +308,8 @@ function ScopeTable({ owners, target, phase, v, side, groups, rows: every, view,
               {items && <td className="num mono">{itemCount(rows)}</td>}
               <td className="num mono">{sum.total}</td>
               {cols.map((s) => <td key={s.key} className="num mono" style={{ color: countColor(s, sum.counts[s.key] ?? 0) }}>{sum.counts[s.key] ?? 0}</td>)}
-              <td className="num mono">{pct(executedOf(sum, v.statuses), sum.total)}</td>
+              <td className="num"><span className="tc-exec"><StackBar counts={sum.counts} statuses={shownStatuses} />
+                <span className="mono">{pct(executedOf(sum, v.statuses), sum.total)}</span></span></td>
             </tr>
           </tfoot>
         </table>
@@ -342,7 +323,8 @@ function ScopeTable({ owners, target, phase, v, side, groups, rows: every, view,
           </>}
           <span className="spacer" />
           <span className="eyebrow">{unit} per page</span>
-          <Seg outline label={`${unit} per page`} items={PER} value={per} onPick={(p) => { setAt(0); setView({ per: p }); }} />
+          <Select size="sm" aria-label={`${unit} per page`} options={PER.map(([value, label]) => ({ value, label }))} value={per}
+            onChange={(p) => { setAt(0); setView({ per: p as Per }); }} />
         </div>
       )}
       </>}

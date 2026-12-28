@@ -1,14 +1,16 @@
+import { reportContext } from '../search';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import { useMe } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, Icon, IconButton, TextField, type IconName } from '../../../shared/ds';
-import { relTime } from '../../../shared/format/dates';
+import { dateTime, relTime } from '../../../shared/format/dates';
 import { readPref, writePref } from '../../../shared/state/prefs';
 import { useToast } from '../../../shared/state/toast';
 import { Seg } from '../../../shared/ui/bits';
+import { InfoButton } from '../../../shared/ui/InfoButton';
 import { Menu, MenuItem } from '../../../shared/ui/Menu';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { useEscape } from '../../../shared/ui/useEscape';
@@ -82,12 +84,13 @@ type Result = Schemas['FileProgress'];
 type View = 'folder' | 'missing' | 'untracked';
 const route = getRouteApi('/app/testing/tool');
 const needsTool = (f: FileRow) => eligible(f) && !f.has_tool_data;
+const needsUpload = (f: FileRow) => usable(f) && primary(f) && f.state !== 'same';
 const needsLink = (f: FileRow) => f.id != null && !f.function;
 const fileCount = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
 
 function nextSteps(files: FileRow[], results: Map<string, Result>, updates: string[]) {
   const create = files.filter(needsTool).length;
-  const upload = files.filter((f) => usable(f) && primary(f) && f.state !== 'same').length;
+  const upload = files.filter(needsUpload).length;
   const link = files.filter(needsLink).length;
   const errors = files.filter((f) => !updates.includes(f.name)
     && (f.error || f.state === 'error' || results.get(f.name)?.state === 'failed')).length;
@@ -197,6 +200,9 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
   const flagged = folder.filter((f) => f.same_name?.length || f.error || f.state === 'error' || needsTool(f) || needsLink(f)
     || results.get(f.name)?.state === 'failed' || updates.includes(f.name));
   const query = fold(search.q?.trim() ?? '');
+  const attentionId = useId();
+  const attentionLabel = `Needs attention · ${flagged.length}`;
+  const steps = nextSteps(folder, results, updates);
   const searchBox = useRef<HTMLDivElement>(null);
   const find = (q: string) => void navigate({
     search: (s) => ({ ...s, q: q || undefined }), replace: true, resetScroll: false,
@@ -317,12 +323,37 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
     const all = v.results.length > 0 && v.results.every((r) => r.outcome === 'linked');
     toast(v.results.length ? autoLinkMessage(v.results) : 'No file has a Task without a function', all ? 'success' : false);
   }, fail);
-  const detectable = files.filter((f) => f.id != null && f.phase && f.task_key && !f.function);
+  const detectable = files.flatMap((f) => f.id != null && f.phase && f.task_key && !f.function ? [f.id] : []);
+  const checkDisabled = busy || !check.length;
+  const detectDisabled = linking || upload.isPending || !detectable.length;
+  const checkAll = () => tool('check', check);
+  const detectAll = () => detect(detectable);
   const canClear = statuses.length > 0;
+  const bulk = selected.length > 0;
+  const clearDisabled = busy || !chosen.length || !canClear;
   const startClear = (file?: string) => { setClearing({ file }); setPreview(null); };
   const clearFiles = clearing?.file == null ? chosen : files.filter((f) => f.name === clearing.file && usable(f)).map((f) => f.name);
   const showWorkbookControls = write && tab !== 'missing';
   const columns = 2 + (write ? 2 : 0) + (showWorkbookControls ? 1 : 0);
+  const more = loaded && (
+    <Menu key={bulk ? 'selection' : 'all'} label="More actions"
+      disabled={clearDisabled && (!bulk || (checkDisabled && detectDisabled))}
+      button={(props) => <IconButton {...props} label="More actions" icon="ellipsis" size="sm" />}>
+      {(close) => <>
+        <MenuItem disabled={clearDisabled} onSelect={() => { close(); startClear(); }}>
+          <Icon name="eraser" size={14} />Clear results…
+        </MenuItem>
+        {bulk && <>
+          <MenuItem disabled={checkDisabled} onSelect={() => { close(); checkAll(); }}>
+            <Icon name="scan-search" size={14} />Check TOOL_DATA in all {check.length}
+          </MenuItem>
+          <MenuItem disabled={detectDisabled} onSelect={() => { close(); detectAll(); }}>
+            <Icon name="wand-sparkles" size={14} />Auto-detect all functions
+          </MenuItem>
+        </>}
+      </>}
+    </Menu>
+  );
   const panel = preview && !run?.running && (
     <PreviewPanel visible={tab === 'folder'} epic={epic} preview={preview} close={() => setPreview(null)} blocked={busy}
       applied={() => { setPreview(null); void refreshAfterWrite(); }} />
@@ -333,21 +364,20 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
       {write && current.isError && <QueryError error={current.error} />}
       <section className="card tc-tool" aria-label="Test case files">
         <div className="tc-tool-head">
-          <div className="tc-tool-line">
-            <span className="title">Files</span>
-            <span className="spacer" />
-            <span className="eyebrow">{lastUpload
-              ? `Last upload by ${lastUpload.uploaded_by ?? 'someone'}, ${relTime(lastUpload.uploaded_at)}` : 'Nothing uploaded yet'}</span>
-          </div>
-          <div className="tc-tool-line">
+          <div className="tc-tool-line tc-tool-filters">
             <Seg label="Files shown" items={tabs.map(([key, label]) => [key, label, views[key].length])}
               value={tab} onPick={(key) => show(key)} />
             {loaded && tab === 'folder' && (
-              <button type="button" className="tc-filter" aria-pressed={attention} onClick={() => show('folder', !attention)}>
-                <Icon name="triangle-alert" size={14} /> Needs attention · {flagged.length}
-              </button>
+              <>
+                <button type="button" className="tc-filter tc-hint" aria-label={attentionLabel} title={`${attentionLabel}. ${steps}`}
+                  aria-describedby={attentionId} aria-pressed={attention} onClick={() => show('folder', !attention)}>
+                  {attention && <Icon name="check" size={14} />}
+                  <Icon name="triangle-alert" size={14} />{flagged.length}
+                </button>
+                <span id={attentionId} className="sr-only">{steps}</span>
+              </>
             )}
-            <div ref={searchBox} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', flex: '1 1 220px', maxWidth: 320, minWidth: 0 }}>
+            <div ref={searchBox} className="tc-search">
               <TextField size="sm" iconBefore="search" aria-label="Search files" placeholder="File, Task, function or Phase"
                 value={search.q ?? ''} onChange={find} style={{ flex: 1, minWidth: 0 }} />
               {search.q && <IconButton size="sm" icon="x" label="Clear file search" onClick={() => {
@@ -355,54 +385,51 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
                 searchBox.current?.querySelector('input')?.focus();
               }} />}
             </div>
+            {lastUpload?.uploaded_at ? (
+              <InfoButton className="tc-tool-upload" tipClassName="tc-fresh-tip" align="end"
+                label={`Uploaded ${relTime(lastUpload.uploaded_at)} by ${lastUpload.uploaded_by ?? 'someone'}`}
+                visibleLabel={<time dateTime={lastUpload.uploaded_at} title={`Uploaded by ${lastUpload.uploaded_by ?? 'someone'}`}>
+                  Uploaded {relTime(lastUpload.uploaded_at)}
+                </time>}>
+                Uploaded by {lastUpload.uploaded_by ?? 'someone'} · {dateTime(lastUpload.uploaded_at)}
+              </InfoButton>
+            ) : <span className="eyebrow">Nothing uploaded yet</span>}
+            {tab !== 'folder' && <span className="sr-only">{tab === 'missing'
+              ? 'Uploaded results kept on the server.' : 'Left out of workbook actions.'}</span>}
           </div>
-          {write && selected.length > 0 && (
-            <div className="tc-tool-line">
-              <b>{selected.length} selected{hidden > 0 && ` · ${hidden} hidden`}</b>
-              {linkIds.length > 0 && <BulkLinks key={linkIds.join(',') + '/' + common} count={linkIds.length} common={common}
-                phases={phases} tasks={tasks} busy={busy}
-                onPhase={(phase) => void setPhase.mutateAsync({ files: linkIds, phase }).catch(fail)}
-                onTask={(task) => void setTask.mutateAsync({ files: linkIds, task }).catch(fail)} />}
-              <Button appearance="link" size="sm" onClick={() => setPicked([])}>Clear selection</Button>
+          {write && (bulk || tab === 'folder') && (
+            <div className="tc-tool-line tc-tool-actions" role="group" aria-label={bulk ? 'Selection actions' : 'File actions'}>
+              {bulk && <>
+                <b role="status">{selected.length} selected{hidden > 0 && ` · ${hidden} hidden`}</b>
+                {linkIds.length > 0 && <BulkLinks key={linkIds.join(',') + '/' + common} count={linkIds.length} common={common}
+                  phases={phases} tasks={tasks} busy={busy}
+                  onPhase={(phase) => void setPhase.mutateAsync({ files: linkIds, phase }).catch(fail)}
+                  onTask={(task) => void setTask.mutateAsync({ files: linkIds, task }).catch(fail)} />}
+              </>}
+              {tab === 'folder' && <>
+                {!bulk && <>
+                  <IconButton size="sm" icon="scan-search"
+                    label={`Check TOOL_DATA (all ${check.length})`} disabled={checkDisabled} onClick={checkAll} />
+                  <IconButton size="sm" icon="wand-sparkles"
+                    label="Auto-detect functions" disabled={detectDisabled} onClick={detectAll}
+                    title="Auto-detect functions · Link each file with a Task to the one function of the Task that ends its name" />
+                  {more}
+                </>}
+                {missing.length > 0 && (
+                  <Button size="sm" iconBefore="file-check" disabled={busy} onClick={() => tool('create', missing)}>
+                    Create TOOL_DATA · {missing.length}
+                  </Button>
+                )}
+                <Button appearance={!missing.length && uploadTargets.some(needsUpload) ? 'primary' : 'secondary'}
+                  size="sm" iconBefore="upload-cloud" disabled={busy || !uploadCount} onClick={() => send()}>
+                  {bulk ? `Upload · ${uploadCount}` : 'Upload all'}
+                </Button>
+                {bulk && more}
+              </>}
+              {bulk && <IconButton label="Clear selection" size="sm" icon="x"
+                onClick={() => { setPicked([]); searchBox.current?.querySelector('input')?.focus(); }} />}
             </div>
           )}
-          <div className="tc-tool-line">
-            <span>{tab === 'missing' ? 'Uploaded results kept on the server.'
-              : tab === 'untracked' ? 'Left out of workbook actions.'
-                : loaded ? nextSteps(folder, results, updates) : 'Load the folder to read the workbooks.'}</span>
-            {tab === 'folder' && write && (
-              <div className="tc-tool-actions">
-                <div className="tc-tool-group">
-                  <Button appearance={missing.length ? 'primary' : 'secondary'} size="sm" iconBefore="file-check"
-                    disabled={busy || !missing.length} onClick={() => tool('create', missing)}>
-                    Create TOOL_DATA{missing.length > 0 && ` in ${fileCount(missing.length)}`}
-                  </Button>
-                  <Button appearance="secondary" size="sm" iconBefore="scan-search" disabled={busy || !check.length}
-                    onClick={() => tool('check', check)}>
-                    Check TOOL_DATA{loaded && ` in all ${check.length}`}
-                  </Button>
-                </div>
-                <div className="tc-tool-group">
-                  <Button appearance="secondary" size="sm" iconBefore="wand-sparkles" disabled={linking || upload.isPending || !detectable.length}
-                    title="Link each file with a Task to the one function of the Task that ends its name" onClick={() => detect(detectable.map((f) => f.id as number))}>
-                    Auto-detect functions
-                  </Button>
-                </div>
-                <div className="tc-tool-group">
-                  <Button appearance={!missing.length && uploadCount ? 'primary' : 'secondary'} size="sm" iconBefore="upload-cloud"
-                    disabled={busy || !uploadCount} onClick={() => send()}>
-                    {selected.length ? `Upload ${fileCount(uploadCount)}` : loaded ? 'Upload all results' : 'Upload results'}
-                  </Button>
-                  {loaded && (
-                    <Menu label="More actions" disabled={busy || !chosen.length || !canClear}
-                      button={(props) => <Button {...props} appearance="secondary" size="sm" iconBefore="ellipsis">More</Button>}>
-                      {(close) => <MenuItem onSelect={() => { close(); startClear(); }}><Icon name="eraser" size={14} />Clear results…</MenuItem>}
-                    </Menu>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
         </div>
         {feedback && (
           <FileProgress run={feedback} inFolder={tab === 'folder'} busy={busy} updates={updates.length} update={() => tool('update', updates)}
@@ -451,7 +478,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
                   <tr className="tc-phase" key={'phase:' + (g.phase ?? '')}>
                     <td colSpan={columns}>
                       <b>{g.phase ?? 'No phase'}</b> · {fileCount(g.files.length)}
-                      {g.phase == null && g.files.some((f) => !f.counted_file || f.name === f.counted_file) && ' · link a Phase to include results in Summary'}
+                      {g.phase == null && <span className="muted"> · not in Summary</span>}
                     </td>
                   </tr>,
                   ...g.files.map((f) => (
@@ -499,40 +526,27 @@ function SourceCard({ view, write, busy, load, toggleScope }: {
   const [path, setPath] = useState(view.path ?? '');
   const browse = useBrowse();
   const run = () => load(path.trim()).catch((e: unknown) => toast(errorMessage(e), true));
-  const scopeSwitch = (
-    <Button role="switch" aria-checked={view.manage_scope} appearance="subtle"
-      disabled={!write || busy} onClick={toggleScope}>
-      Manage scope
-      <span className="tc-switch" aria-hidden="true" />
-    </Button>
-  );
+  const hintId = useId();
+  const hint = 'Load reads the workbooks. Results stay on this page until they are uploaded. Upload saves them on the server.';
   return (
-    <section className="card" aria-label="Source" style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {write ? (
-        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
-          <TextField label="Test case folder" mono className="tc-tool-path" title={path} value={path} onChange={setPath} placeholder="/path/to/the/folder" style={{ flex: '1 1 260px', minWidth: 0 }}
-            onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void run(); }} />
-          <div className="tc-tool-group">
-            <Button appearance="secondary" iconBefore="folder-open" disabled={busy || browse.isPending}
-              onClick={() => browse.mutateAsync(path || null).then((r) => { if (r.path) setPath(r.path); }, (e: unknown) => toast(errorMessage(e), true))}>
-              Browse
-            </Button>
-            <Button appearance={view.loaded_at ? 'secondary' : 'primary'} iconBefore="refresh-cw" disabled={busy || !path.trim()} onClick={() => void run()}>Load</Button>
-            {scopeSwitch}
-          </div>
-        </div>
-      ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span className="eyebrow">Test case folder</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <span className="mono heading" style={{ overflowWrap: 'anywhere' }}>{view.path ?? 'Not set'}</span>
-            {scopeSwitch}
-          </div>
-        </div>
-      )}
-      <span className="eyebrow">
-        {view.loaded_at ? `Loaded ${relTime(view.loaded_at)} · results stay on this page until they are uploaded` : 'Not loaded since Team Tracker started · Load reads the workbooks. Upload saves their results on the server.'}
-      </span>
+    <section className="card tc-tool-line tc-source" aria-label="Source">
+      {write ? <>
+        <TextField size="sm" aria-label="Test case folder" mono className="tc-tool-path" title={path} value={path}
+          onChange={setPath} placeholder="/path/to/the/folder" style={{ flex: '1 1 260px', minWidth: 0 }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void run(); }} />
+        <IconButton label="Browse" size="sm" icon="folder-open"
+          disabled={busy || browse.isPending}
+          onClick={() => browse.mutateAsync(path || null).then((r) => { if (r.path) setPath(r.path); }, (e: unknown) => toast(errorMessage(e), true))} />
+        <Button className="tc-hint" size="sm" appearance={view.loaded_at ? 'secondary' : 'primary'} iconBefore="refresh-cw"
+          title={hint} aria-describedby={hintId} disabled={busy || !path.trim()} onClick={() => void run()}>Load</Button>
+        <span id={hintId} className="sr-only">{hint}</span>
+      </> : <span className="mono heading" style={{ overflowWrap: 'anywhere' }}>{view.path ?? 'Not set'}</span>}
+      {view.loaded_at && <time className="eyebrow" dateTime={view.loaded_at} title={dateTime(view.loaded_at)}>Loaded {relTime(view.loaded_at)}</time>}
+      <span className="spacer" />
+      <Button size="sm" role="switch" aria-checked={view.manage_scope} appearance="subtle" disabled={!write || busy} onClick={toggleScope}>
+        Manage scope
+        <span className="tc-switch" aria-hidden="true" />
+      </Button>
     </section>
   );
 }
@@ -541,7 +555,7 @@ const progressLabels = { waiting: 'Waiting', working: 'Working', done: 'Done', f
 const failures = { load: 'Cannot read file', check: 'Check failed', create: 'Create failed', update: 'Update failed' };
 
 function fileStatus(f: FileRow, run: Run | null, result: Result | undefined, canUpdate: boolean) {
-  const chip = (label: string, tone: string, icon: IconName, sub: string) => ({ label, tone, icon, sub });
+  const chip = (label: string, tone: string, icon: IconName, sub: string, instruction = false) => ({ label, tone, icon, sub, instruction });
   if (run?.running && result && (result.state === 'waiting' || result.state === 'working')) {
     return chip(progressLabels[result.state], 'ready', result.state === 'waiting' ? 'clock' : 'refresh-cw', '');
   }
@@ -553,7 +567,7 @@ function fileStatus(f: FileRow, run: Run | null, result: Result | undefined, can
     return chip(failures[run.kind], 'failed', 'triangle-alert', f.state === 'new' ? 'New' : '');
   }
   if (f.error || f.state === 'error' || result?.state === 'failed') {
-    return chip('Cannot read file', 'failed', 'triangle-alert', checkable(f) ? 'Run Check TOOL_DATA' : 'Fix the workbook and Load again');
+    return chip('Cannot read file', 'failed', 'triangle-alert', checkable(f) ? 'Run Check TOOL_DATA' : 'Fix the workbook and Load again', true);
   }
   if (needsTool(f)) return chip('Needs TOOL_DATA', 'attention', 'triangle-alert', f.id == null ? 'New · Not uploaded' : 'No TOOL_DATA');
   if (f.state === 'duplicate') return chip('Not counted', 'muted', 'eye-off', '');
@@ -576,14 +590,17 @@ function Workbook({ epic, file: f, phases, onPhase, tasks, write, canConfigure, 
   const [picker, setPicker] = useState<'idle' | 'editing' | 'closed'>('idle');
   const editing = picker === 'editing';
   const status = fileStatus(f, run, result, canUpdate);
-  const otherPaths = f.same_name?.filter((path) => path !== f.counted_file) ?? [];
+  const statusId = useId();
+  const detail = !status.instruction && status.sub ? status.sub : undefined;
+  const pathsId = useId();
+  const paths = ['Counted: ' + f.counted_file, ...(f.same_name ?? []).filter((path) => path !== f.counted_file)].join('\n');
   const readable = f.state !== 'missing' && f.state !== 'untracked' && f.state !== 'error' && !f.error;
   const linked = f.task && f.function ? functionLabel(f.task, f.function) : f.task ? `${f.task} · Function not linked` : null;
   const canDetect = !!f.phase && !!f.task_key && !f.function;
   const tool = () => process(f.has_tool_data ? 'check' : 'create');
   const retry = run?.kind === 'create' && result?.state === 'failed';
   const action = (label: string, click: () => void) =>
-    <Button appearance="secondary" size="sm" disabled={busy} onClick={click}>{label}</Button>;
+    <Button appearance="subtle" size="sm" disabled={busy} onClick={click}>{label}</Button>;
   const linkNext = needsLink(f) && f.state === 'same' && !canUpdate && !needsTool(f) && result?.state !== 'failed';
   const edit = () => setPicker('editing');
   const next = () => {
@@ -593,13 +610,13 @@ function Workbook({ epic, file: f, phases, onPhase, tasks, write, canConfigure, 
     if (needsTool(f)) return action(retry ? 'Retry' : 'Create', tool);
     if (checkable(f) && (result?.state === 'failed' || f.state === 'error')) return action('Check', tool);
     if (usable(f) && f.state !== 'same') return action('Upload', upload);
-    if (linkNext && canDetect) return <Button appearance="secondary" size="sm" iconBefore="wand-sparkles" disabled={linking} onClick={detect}>Auto-detect</Button>;
+    if (linkNext && canDetect) return <Button appearance="subtle" size="sm" iconBefore="wand-sparkles" disabled={linking} onClick={detect}>Auto-detect</Button>;
     if (linkNext) {
       const label = f.phase ? 'Link Task' : 'Link Phase';
-      return editing ? null : <Button autoFocus={picker === 'closed'} appearance="secondary" size="sm" iconBefore="link"
+      return editing ? null : <Button autoFocus={picker === 'closed'} appearance="subtle" size="sm" iconBefore="link"
         disabled={linking} aria-label={`${label} for ${f.name}`} onClick={edit}>{label}</Button>;
     }
-    return checkable(f) ? action('Check', tool) : null;
+    return null;
   };
   return (
     <tr>
@@ -608,18 +625,18 @@ function Workbook({ epic, file: f, phases, onPhase, tasks, write, canConfigure, 
           onChange={(e) => select(e.target.checked)} />
       </td>}
       <td className="tc-file">
-        <div className={f.state === 'untracked' ? 'muted' : 'heading'}>
-          {f.id == null ? f.name : <Link className="tc-count" to="/testing/file" state={{ testingOrigin: 'tool' }}
-            search={{ anken: epic, file: f.id, phase: f.phase ?? undefined }}>{f.name}</Link>}
+        <div className="tc-tool-line">
+          {f.id == null ? <span className={f.state === 'untracked' ? 'muted' : 'heading'}>{f.name}</span>
+            : <Link className={f.state === 'untracked' ? 'tc-count muted' : 'tc-count heading'} to="/testing/file" state={{ testingOrigin: 'tool' }}
+              search={(prev) => ({ ...reportContext(prev), anken: epic, file: f.id ?? undefined })}>{f.name}</Link>}
+          {f.counted_file && <>
+            <span className="tc-chip tc-hint" data-tone="attention" tabIndex={0} title={paths} aria-describedby={pathsId}>
+              <Icon name="triangle-alert" size={14} />Same file name
+            </span>
+            <span id={pathsId} className="sr-only">{paths}</span>
+            {f.counted_file !== f.name && <span className="muted">Using {f.counted_file}</span>}
+          </>}
         </div>
-        {f.counted_file && (
-          <div className="tc-tool-line" title={['Counted: ' + f.counted_file, ...otherPaths].join('\n')}>
-            <span className="tc-chip" data-tone="attention"><Icon name="triangle-alert" size={14} />Same file name</span>
-            <span>{f.counted_file === f.name ? 'Counted' : 'Using ' + f.counted_file}</span>
-            {otherPaths.length > 0 && <span className="eyebrow">Also in {otherPaths.slice(0, 3).join(', ')}
-              {otherPaths.length > 3 && ` and ${otherPaths.length - 3} more`}</span>}
-          </div>
-        )}
         {f.id != null && (
           editing && write && f.state !== 'untracked' ? <LinkPicker file={f} phases={phases} onPhase={onPhase} tasks={tasks} busy={linking} onTask={onTask} onFunction={onFunction} close={() => setPicker('closed')} />
             : <div className="tc-tool-line">
@@ -636,10 +653,14 @@ function Workbook({ epic, file: f, phases, onPhase, tasks, write, canConfigure, 
       <td>
         <div className="tc-file-status">
           <span className="tc-tool-line">
-            <span className="tc-chip" data-tone={status.tone}><Icon name={status.icon} size={12} />{status.label}</span>
+            <span className="tc-chip tc-hint" data-tone={status.tone} title={detail} tabIndex={detail ? 0 : undefined}
+              aria-describedby={detail ? statusId : undefined}>
+              <Icon name={status.icon} size={12} />{status.label}
+            </span>
+            {detail && <span id={statusId} className="sr-only">{detail}</span>}
             {readable && <ToolDataMark has={f.has_tool_data} />}
           </span>
-          {status.sub && <span className="eyebrow">{status.sub}</span>}
+          {status.instruction && <span className="eyebrow">{status.sub}</span>}
           {result?.state === 'done' && <span className="eyebrow">
             {run?.kind === 'load' ? 'Done' : 'Success'}{result.already_up_to_date && ' · Already up to date'}
           </span>}

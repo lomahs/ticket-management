@@ -2,12 +2,17 @@
  * Colours of a result status, from its `tone` in the result-status setting. The status label is always shown with the colour,
  * so the colour never carries the meaning alone.
  */
-const TONES: Record<string, { bg: string; fg: string }> = {
-  success: { bg: 'var(--hl-ok)', fg: 'var(--hl-ok-fg)' },
-  danger: { bg: 'var(--hl-red)', fg: 'var(--hl-red-fg)' },
-  warn: { bg: 'var(--hl-amber)', fg: 'var(--hl-amber-fg)' },
-  neutral: { bg: 'var(--surface-hover)', fg: 'var(--text-heading)' },
-  muted: { bg: 'var(--surface-hover)', fg: 'var(--text-muted)' },
+function resultTone(name: string) {
+  return { fg: `var(--tr-${name})`, bg: `var(--tr-${name}-bg)`, fill: `var(--tr-${name}-fill)` };
+}
+
+const TONES: Record<string, ReturnType<typeof resultTone>> = {
+  success: resultTone('success'),
+  danger: resultTone('danger'),
+  warn: resultTone('warn'),
+  info: resultTone('info'),
+  neutral: resultTone('neutral'),
+  muted: resultTone('neutral'),
 };
 
 export const toneOf = (tone: string | null | undefined) => TONES[tone ?? ''] ?? TONES.neutral;

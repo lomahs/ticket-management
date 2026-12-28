@@ -1,3 +1,4 @@
+import { reportContext } from '../search';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Fragment, type ReactNode } from 'react';
@@ -8,6 +9,7 @@ import { Select } from '../../../shared/ds';
 import type { Schemas } from '../../../shared/api/types';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { groupsQuery, type ReportTarget } from '../api';
+import { ReportBar, ReportSelectors } from './ReportBar';
 import { testingAccess } from '../access';
 
 const TABS = [
@@ -20,9 +22,8 @@ export type TestingPath = (typeof TABS)[number][0];
 export function TestingTabs({ at }: { at: TestingPath }) {
   const access = testingAccess(useMe().data);
   const tabs = TABS.filter(([, , page]) => !page || access[page]);
-  return <SubTabs label="Testing" items={tabs.map(([to, label, page]) => ({ to, label, on: to === at, search: (p) =>
-    p.group && !page
-      ? { anken: p.anken, group: p.group, epic: p.epic } : { anken: p.anken } }))} />;
+  const context = reportContext(useSearch({ strict: false }));
+  return <SubTabs label="Testing" items={tabs.map(([to, label]) => ({ to, label, on: to === at, search: () => context }))} />;
 }
 
 /** Every Testing screen's header: the tab row names the screen, so only its actions show. */
@@ -54,30 +55,35 @@ export function fileOwners(files: Schemas['FileInfo'][], members: Members) {
 
 /** A saved report takes precedence over the switcher's anken, even under All my anken. */
 export function WithReport({ children }: { children: (target: ReportTarget, members: Members) => ReactNode }) {
+  const scope = useAnkenScope();
   const { group, epic, anken } = useSearch({ strict: false });
   const navigate = useNavigate();
   const list = useQuery(groupsQuery);
   const groups = (list.data ?? []).filter((g) => g.members.length);
   const selected = groups.find((g) => g.id === group);
-  const controls = (groups.length > 0 || group) && (
-    <div className="card tc-bar" style={{ flexWrap: 'wrap', gap: 12 }}>
-      <Select aria-label="Report group" style={{ minWidth: 200 }} value={String(group ?? '')}
+  const placeholder = list.isPending ? 'Loading…' : list.isError ? 'Report group' : 'Group unavailable';
+  const controls = (groups.length > 0 || !!group) && (
+    <>
+      <Select size="sm" aria-label="Report group" style={{ width: 200 }} value={String(group ?? '')}
         options={[{ value: '', label: 'Use anken switcher' },
-          ...(group && !selected ? [{ value: String(group), label: 'Group unavailable', disabled: true }] : []), ...groups.map((g) => ({ value: String(g.id), label: g.name }))]}
+          ...(group && !selected ? [{ value: String(group), label: placeholder, disabled: true }] : []), ...groups.map((g) => ({ value: String(g.id), label: g.name }))]}
         onChange={(v) => void navigate({ to: '.', search: (s) => ({ ...s, group: v ? Number(v) : undefined,
           epic: undefined, phase: undefined, file: undefined, phased: undefined, pic: undefined, sheet: undefined }) })} />
-      {selected && <Select aria-label="Filter by anken" style={{ minWidth: 200 }} value={epic ?? ''}
+      {selected && <Select size="sm" aria-label="Filter by anken" style={{ width: 200 }} value={epic ?? ''}
         options={[{ value: '', label: 'All anken in group' }, ...selected.members.map((m) => ({ value: m.key, label: memberLabel(m) }))]}
         onChange={(v) => void navigate({ to: '.', search: (s) => ({ ...s, epic: v || undefined, file: undefined, pic: undefined, sheet: undefined }) })} />}
-    </div>
+    </>
   );
-  if (!group) return <>{controls}{list.isError && <QueryError error={list.error} />}
-    <WithAnken>{(key) => <Fragment key={key}>{children({ anken: key }, [])}</Fragment>}</WithAnken></>;
-  if (list.isPending) return <Loading />;
-  if (list.isError) return <QueryError error={list.error} />;
-  return <>{controls}
-    {!selected || (epic && !selected.members.some((m) => m.key === epic))
-      ? <div className="card empty-row">This report group or anken is unavailable.</div>
-      : <Fragment key={`${group}/${epic ?? ''}`}>{children({ group, epic, anken }, selected.members)}</Fragment>}
-  </>;
+  const target: ReportTarget | null = group
+    ? selected && (!epic || selected.members.some((m) => m.key === epic)) ? { group, epic, anken } : null
+    : scope.anken ? { anken: scope.anken } : null;
+  return <ReportSelectors.Provider value={controls}>
+    {list.isError && <QueryError error={list.error} />}
+    {target ? <Fragment key={group ? `${group}/${epic ?? ''}` : scope.anken}>{children(target, selected?.members ?? [])}</Fragment>
+      : <>
+        <ReportBar />
+        {group ? list.isPending ? <Loading /> : !list.isError && <div className="card empty-row">This report group or anken is unavailable.</div>
+          : <div className="card empty-row">Pick an anken in the switcher to see its test cases.</div>}
+      </>}
+  </ReportSelectors.Provider>;
 }

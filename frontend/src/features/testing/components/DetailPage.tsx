@@ -3,13 +3,13 @@ import { useQuery } from '@tanstack/react-query';
 import { getRouteApi } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
-import { Button, DateRangeField, TextField } from '../../../shared/ds';
+import { IconButton, TextField } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
-import { fileName, lacksReason, REACH } from '../model/file';
+import { lacksReason, REACH } from '../model/file';
 import type { Reach } from '../search';
 import { casesQuery, testingMetadataQuery, type ReportTarget } from '../api';
-import { PhasePicker } from './TableBits';
+import { CaseFilters, dateLabel, fileLabel, ReportBar, type AppliedFilter } from './ReportBar';
 import type { SortBy } from '../model/sort';
 import { filesOfPhase, ofPhase } from '../model/summary';
 import { filterCases, sortCases, type CaseKey } from '../model/detail';
@@ -31,8 +31,8 @@ export function DetailPage() {
 /** The statuses, scope groups and files come with the Summary. */
 function Meta({ target, members }: { target: ReportTarget; members: Schemas['ReportGroupMember'][] }) {
   const q = useQuery(testingMetadataQuery(target));
-  if (q.isPending) return <Loading />;
-  if (q.isError) return <QueryError error={q.error} />;
+  if (q.isPending) return <><ReportBar /><Loading /></>;
+  if (q.isError) return <><ReportBar /><QueryError error={q.error} /></>;
   return <Detail target={target} v={q.data} owners={fileOwners(q.data.files, members)} />;
 }
 
@@ -120,73 +120,79 @@ function Detail({ target, v: whole, owners }: { owners?: FileOwners; target: Rep
   const sheets = search.sheet ? [search.sheet].flat() : [];
   const pages = Math.max(1, Math.ceil(shown.length / PAGE));
   const at = Math.min(page, pages - 1);
-  if (unavailable) return <UnavailableFile clear={() => set({ file: undefined, sheet: undefined })} />;
-  const where = device ? `d:${search.device}` : family ? `f:${search.family}` : '';
-
+  const file = v.files.find((f) => f.id === search.file);
+  const defaults = broad ? everyScope : counting;
+  const filters: AppliedFilter[] = [];
+  const changeFile = (file?: number) => set({ file, sheet: undefined });
+  const changePic = (value: string) => { setPic(value); setPage(0); };
+  const changeRange = (value: typeof range) => { setRange(value); setPage(0); };
+  const clear = () => {
+    setPic('');
+    setRange({ from: '', to: '' });
+    set({ scope: undefined, reach: undefined, file: undefined, device: undefined, family: undefined, sheet: undefined, phased: undefined });
+  };
+  if (v.manage_scope && (scopes.length !== defaults.length || scopes.some((key) => !defaults.includes(key)))) {
+    const labels = v.scopes.filter((g) => scopes.includes(g.key)).map((g) => g.label);
+    filters.push({ label: 'Scope: ' + (labels.join(', ') || 'None'), clear: () => set({ scope: undefined }) });
+  }
+  if (reach !== 'all') filters.push({ label: reach === 'out' ? 'Out scope' : 'In scope', clear: () => set({ reach: undefined }) });
+  if (file) filters.push({ label: 'File: ' + fileLabel(file, target.group), title: file.name, clear: () => changeFile() });
+  if (device) filters.push({ label: 'Device: ' + device, clear: () => set({ device: undefined }) });
+  if (family) filters.push({ label: 'Device type: ' + family, clear: () => set({ family: undefined }) });
+  if (tester) filters.push({ label: 'PIC: ' + tester, clear: () => changePic('') });
+  if (range.from || range.to) filters.push({ label: dateLabel(range.from, range.to), clear: () => changeRange({ from: '', to: '' }) });
+  if (sheets.length) filters.push({
+    label: sheets.length > 1 ? sheets.length + ' sheets' : 'Sheet · ' + sheets[0], title: sheets.join(', '),
+    name: 'Clear sheet filter for ' + sheets.join(', '), clear: () => set({ sheet: undefined }),
+  });
+  if (!target.group && search.phased) filters.push({
+    label: 'Files with a Phase', name: 'Clear phased files filter', clear: () => set({ phased: undefined }),
+  });
+  const bar = (
+    <ReportBar phases={whole.phases} filters={filters} clear={clear}
+      onPhase={(phase) => set({ phase, file: undefined, sheet: undefined })}
+      freshness={<Freshness files={v.files} ids={new Set(shown.map((r) => r.file_id))} />}>
+      <div role="group" aria-label="Scope groups" className="tc-chips">
+        <span className="tc-chips-l">Scope</span>
+        {v.scopes.map((g) => <FilterChip key={g.key} label={g.excluded ? `${g.label} (not counted)` : g.label} disabled={!v.manage_scope} pressed={scopes.includes(g.key)} onClick={() => set({ scope: toggle(scopes, g.key) })} />)}
+      </div>
+      <Seg<Reach> outline label="Cases in scope" items={REACH} value={reach} onPick={(value) => set({ reach: value === 'all' ? undefined : value })} />
+      <CaseFilters files={v.files} group={target.group} file={file?.id} devices={devices} families={families}
+        device={device} family={family} pics={pics} pic={tester} {...range} onFile={changeFile}
+        onDevice={(device, family) => set({ device, family })} onPic={changePic} onRange={changeRange} />
+    </ReportBar>
+  );
+  if (unavailable) return <>{bar}<UnavailableFile clear={() => changeFile()} /></>;
   return (
     <>
-      <section className="card" aria-label="Filters" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div role="group" aria-label="Statuses" className="tc-chips">
-          <span className="tc-chips-l">Status</span>
-          <FilterChip label="All" pressed={!asked.length} onClick={() => set({ status: [] })} />
-          {v.statuses.map((s) => <FilterChip key={s.key} label={s.label} tone={s.tone} pressed={asked.includes(s.key)} onClick={() => set({ status: toggle(asked, s.key) })} />)}
-        </div>
-        <div role="group" aria-label="Scope groups" className="tc-chips">
-          <span className="tc-chips-l">Scope</span>
-          {v.scopes.map((g) => <FilterChip key={g.key} label={g.excluded ? `${g.label} (not counted)` : g.label} disabled={!v.manage_scope} pressed={scopes.includes(g.key)} onClick={() => set({ scope: toggle(scopes, g.key) })} />)}
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <div role="group" aria-label="Missing" className="tc-chips">
-            {missingChip('reason', 'Missing reason', showReasonCount ? owing.length : undefined)}
-            {missingChip('data', 'Missing data', dataKnown ? lacking.length : undefined)}
-          </div>
-          <Seg<Reach> outline label="Cases in scope" items={REACH} value={reach} onPick={(value) => set({ reach: value === 'all' ? undefined : value })} />
-          {!target.group && search.phased && <Button size="sm" iconAfter="x" aria-label="Clear phased files filter"
-            onClick={() => set({ phased: undefined })}>Files with a Phase</Button>}
-          <PhasePicker phases={whole.phases} value={search.phase} onChange={(p) => set({ phase: p, file: undefined, sheet: undefined })} />
-          <select className="tc-select" aria-label="File" title={search.file ? files.get(search.file) : undefined} value={search.file ?? ''} style={{ width: 200 }}
-            onChange={(e) => set({ sheet: undefined, file: e.target.value ? Number(e.target.value) : undefined })}>
-            <option value="">Every file</option>
-            {v.files.map((f) => <option key={f.id} value={f.id}>{target.group ? f.epic + ' · ' : ''}{fileName(f.name)}</option>)}
-          </select>
-          {search.sheet && (
-            <Button appearance="secondary" size="sm" iconAfter="x" title={sheets.join(', ')} aria-label={`Clear sheet filter for ${sheets.join(', ')}`}
-              onClick={() => set({ sheet: undefined })}>{sheets.length > 1 ? sheets.length + ' sheets' : 'Sheet · ' + sheets[0]}</Button>
-          )}
-          <select className="tc-select" aria-label="Device" value={where} style={{ width: 180 }}
-            onChange={(e) => {
-              const val = e.target.value;
-              set({ device: val.startsWith('d:') ? val.slice(2) : undefined, family: val.startsWith('f:') ? val.slice(2) : undefined });
-            }}>
-            <option value="">Every device</option>
-            {device && !devices.includes(device) && <option value={'d:' + device}>{device}</option>}
-            {family && !families.includes(family) && <option value={'f:' + family}>{family}</option>}
-            <optgroup label="Device types">{families.map((f) => <option key={f} value={`f:${f}`}>{f}</option>)}</optgroup>
-            <optgroup label="Devices">{devices.map((d) => <option key={d} value={`d:${d}`}>{d}</option>)}</optgroup>
-          </select>
-          <select className="tc-select" aria-label="PIC" value={tester} style={{ width: 150 }} onChange={(e) => { setPic(e.target.value); setPage(0); }}>
-            <option value="">Every PIC</option>
-            {tester && !pics.includes(tester) && <option value={tester}>{tester}</option>}
-            {pics.map((p) => <option key={p} value={p}>{p}</option>)}
-          </select>
-          <DateRangeField size="sm" from={range.from} to={range.to} onChange={(r) => { setRange(r); setPage(0); }} />
-          <TextField size="sm" iconBefore="search" aria-label="Search the cases" placeholder="No., note, ticket…" value={q}
-            onChange={(t) => { setQ(t); setPage(0); }} style={{ width: 220 }} />
-        </div>
-      </section>
+      {bar}
       <section className="card" aria-label="Test cases" style={{ minWidth: 0 }}>
         <div className="tc-bar">
           <span className="title">{shown.length} case{shown.length === 1 ? '' : 's'}</span>
-          <Freshness files={v.files} ids={new Set(shown.map((r) => r.file_id))} group={target.group} />
+          <div className="tc-search">
+            <TextField size="sm" iconBefore="search" aria-label="Search the cases" placeholder="No., note, ticket…" value={q}
+              onChange={(t) => { setQ(t); setPage(0); }} style={{ width: 220, maxWidth: '100%' }} />
+          </div>
           {cases.isFetching && <span className="eyebrow">Loading…</span>}
           <span className="spacer" />
           {pages > 1 && (
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
               <span className="eyebrow">{at * PAGE + 1}–{Math.min(shown.length, (at + 1) * PAGE)} of {shown.length}</span>
-              <Button appearance="subtle" size="sm" iconBefore="chevron-left" disabled={at === 0} onClick={() => setPage(at - 1)}>Previous</Button>
-              <Button appearance="subtle" size="sm" iconAfter="chevron-right" disabled={at >= pages - 1} onClick={() => setPage(at + 1)}>Next</Button>
+              <IconButton label="Previous" size="sm" icon="chevron-left" disabled={at === 0} onClick={() => setPage(at - 1)} />
+              <IconButton label="Next" size="sm" icon="chevron-right" disabled={at >= pages - 1} onClick={() => setPage(at + 1)} />
             </span>
           )}
+        </div>
+        <div className="tc-bar tc-detail-chips">
+          <div role="group" aria-label="Statuses" className="tc-chips">
+            <span className="tc-chips-l">Status</span>
+            <FilterChip label="All" pressed={!asked.length} onClick={() => set({ status: [] })} />
+            {v.statuses.map((s) => <FilterChip key={s.key} label={s.label} tone={s.tone} pressed={asked.includes(s.key)} onClick={() => set({ status: toggle(asked, s.key) })} />)}
+          </div>
+          <div role="group" aria-label="Missing" className="tc-chips">
+            {missingChip('reason', 'Missing reason', showReasonCount ? owing.length : undefined)}
+            {missingChip('data', 'Missing data', dataKnown ? lacking.length : undefined)}
+          </div>
         </div>
         {cases.isError ? <QueryError error={cases.error} /> : cases.isPending ? <Loading /> : (
           <CaseTable missing={(c) => lacksReason(c, needsReason)} rows={shown.slice(at * PAGE, (at + 1) * PAGE)} files={files} owners={owners} statuses={v.statuses} manageScope={v.manage_scope}

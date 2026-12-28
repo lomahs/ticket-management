@@ -1,15 +1,15 @@
 import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import type { Schemas } from '../../../shared/api/types';
-import { Icon } from '../../../shared/ds';
+import { Icon, Select } from '../../../shared/ds';
 import type { SortBy, SortDir } from '../model/sort';
 import { toneOf } from '../model/tone';
 
 /**
  * A header that sorts its table: the first click sorts numbers high to low and text A to Z, the next click turns it around,
- * the third goes back to the table's normal order (`onSort(null)`). `color` paints a status column in its status colour.
+ * the third goes back to the table's normal order (`onSort(null)`).
  */
-export function SortTh<K extends string>({ k, label, sort, onSort, num, color, colSpan, width, children }: {
-  k: K; label: ReactNode; sort: SortBy<K> | null; onSort: (s: SortBy<K> | null) => void; num?: boolean; color?: string; colSpan?: number;
+export function SortTh<K extends string>({ k, label, sort, onSort, num, colSpan, width, children }: {
+  k: K; label: ReactNode; sort: SortBy<K> | null; onSort: (s: SortBy<K> | null) => void; num?: boolean; colSpan?: number;
   /** A width set by the user (px); unset, the table sizes the column. */
   width?: number; children?: ReactNode;
 }) {
@@ -18,7 +18,7 @@ export function SortTh<K extends string>({ k, label, sort, onSort, num, color, c
   const next: SortBy<K> | null = !dir ? { key: k, dir: first } : dir === first ? { key: k, dir: first === 'asc' ? 'desc' : 'asc' } : null;
   return (
     <th className={num ? 'num' : undefined} colSpan={colSpan}
-      style={{ color, ...(width ? { width, minWidth: width, maxWidth: width } : {}) }}
+      style={width ? { width, minWidth: width, maxWidth: width } : undefined}
       aria-sort={dir ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}>
       <button type="button" className="tc-sort" onClick={() => onSort(next)}>
         {label}{dir && <Icon name={dir === 'asc' ? 'arrow-up' : 'arrow-down'} size={12} />}
@@ -28,14 +28,11 @@ export function SortTh<K extends string>({ k, label, sort, onSort, num, color, c
   );
 }
 
-/** Neutral and muted statuses (Cancel, NYS, Out Of Scope…) read grey in a table, as in the source tool. */
-const grey = (tone: string) => tone === 'neutral' || tone === 'muted';
+export const countColor = (s: Schemas['Status'], n: number) => n ? toneOf(s.tone).fg : 'var(--text-muted)';
 
-/** A status count in its status colour; grey for a neutral or muted status, and for 0. */
-export const countColor = (s: Schemas['Status'], n: number) => (n && !grey(s.tone) ? toneOf(s.tone).fg : 'var(--text-muted)');
-
-/** A status's share in a bar or the ring: its status colour; a grey status darker (Cancel) or lighter (NYS, not yet run). */
-export const segColor = (s: Schemas['Status']) => (!grey(s.tone) ? toneOf(s.tone).fg : s.empty ? 'var(--border-strong)' : 'var(--text-muted)');
+/** Empty results use the lighter neutral fill. Keep Cancel distinct in the ring and stack. */
+export const segColor = (s: Schemas['Status']) =>
+  s.empty ? toneOf('neutral').fill : s.tone === 'neutral' ? toneOf('neutral').fg : toneOf(s.tone).fill;
 
 /** A thin bar of a row's results, a segment per status in the order of the setting; the label lists them. */
 export function StackBar({ counts, statuses }: { counts: Record<string, number>; statuses: Schemas['Status'][] }) {
@@ -55,14 +52,10 @@ export const pct = (part: number, whole: number) => `${whole ? Math.round((part 
 
 /** The Phase picker of Summary, Burndown, Daily and Detail: the declared phases that have a file (spec 2026-12-13, rules 9 and 12). */
 export function PhasePicker({ phases, value, onChange }: { phases: string[]; value?: string; onChange: (phase: string | undefined) => void }) {
-  return (
-    <select className="tc-select" aria-label="Phase" value={value ?? ''} style={{ width: 150 }} disabled={!phases.length && !value}
-      title={phases.length ? undefined : 'No file is linked to a Phase yet'} onChange={(e) => onChange(e.target.value || undefined)}>
-      <option value="">Every phase</option>
-      {phases.map((p) => <option key={p} value={p}>{p}</option>)}
-      {value && !phases.includes(value) && <option value={value}>{value}</option>}
-    </select>
-  );
+  return <Select size="sm" aria-label="Phase" style={{ width: 150 }} disabled={!phases.length && !value}
+    title={phases.length ? undefined : 'No file is linked to a Phase yet'} value={value ?? ''} onChange={(p) => onChange(p || undefined)}
+    options={[{ value: '', label: 'Every phase' }, ...phases.map((p) => ({ value: p, label: p })),
+      ...(value && !phases.includes(value) ? [{ value, label: value }] : [])]} />;
 }
 
 /**

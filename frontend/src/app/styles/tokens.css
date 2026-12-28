@@ -92,6 +92,13 @@
   --easing-standard: ease-in-out;
 
   /* Team Tracker app tokens: status (st), timeline tone (tn) and highlight (hl) colours */
+  /* Testing results: text, chip ground and chart fill. */
+  --tr-success: #216e4e; --tr-success-bg: #dcfff1; --tr-success-fill: #22a06b;
+  --tr-danger: #ae2e24; --tr-danger-bg: #ffeceb; --tr-danger-fill: #e2483d;
+  --tr-warn: #7f5f01; --tr-warn-bg: #fff7d6; --tr-warn-fill: #b38600;
+  --tr-info: #0055cc; --tr-info-bg: #e9f2ff; --tr-info-fill: #388bff;
+  --tr-neutral: #44546f; --tr-neutral-bg: #f1f2f4; --tr-neutral-fill: #808b9d;
+
   --app-bg: #f6f7f9; --side-bg: #ffffff;
   --st-nys: #b3b8bf; --st-nys-bg: #f3f4f6;
   --st-wip: #1d6ce0; --st-wip-bg: #e2ecfc;
@@ -149,6 +156,13 @@
   --text-disabled: rgba(233, 235, 238, .32); --text-inverse: #101214; --text-link: #a9c7f7;
   --border-subtle: rgba(233, 235, 238, .14); --border-strong: rgba(233, 235, 238, .3); --border-focus: #a9c7f7;
   --button-primary-bg: #a9c7f7; --button-primary-bg-hover: #e9ebee; --button-primary-fg: #101214; --control-checked: #a9c7f7;
+  /* Testing results: text, chip ground and chart fill. */
+  --tr-success: #7ee2b8; --tr-success-bg: #1c3329; --tr-success-fill: #2abb7f;
+  --tr-danger: #fd9891; --tr-danger-bg: #42221f; --tr-danger-fill: #f15b50;
+  --tr-warn: #f5cd47; --tr-warn-bg: #332e1b; --tr-warn-fill: #cf9f02;
+  --tr-info: #85b8ff; --tr-info-bg: #1c2b41; --tr-info-fill: #579dff;
+  --tr-neutral: #9fadbc; --tr-neutral-bg: #2c333a; --tr-neutral-fill: #738496;
+
   --app-bg: #121417; --side-bg: #16181c;
   --st-nys: #6c7179; --st-nys-bg: #202328; --st-wip: #6fa3f5; --st-wip-bg: #1c2a44;
   --st-res: #3cc4b7; --st-res-bg: #163634; --st-clo: #d0d4da; --st-clo-bg: #454a52;

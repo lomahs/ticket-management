@@ -4,17 +4,16 @@ import { useQuery } from '@tanstack/react-query';
 import { getRouteApi } from '@tanstack/react-router';
 import { Fragment, useEffect, useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
-import { Button, DateRangeField, Icon, IconButton } from '../../../shared/ds';
+import { IconButton } from '../../../shared/ds';
 import { D, dm, WDN, ymd } from '../../../shared/format/dates';
-import { Legend } from '../../../shared/ui/bits';
+import { CaseFilters, dateLabel, fileLabel, ReportBar, type AppliedFilter } from './ReportBar';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { useMeta } from '../../../shared/api/queries';
 import { dailyQuery, testingMetadataQuery, type ReportTarget } from '../api';
 import { filesOfPhase } from '../model/summary';
 import { pivot, roundedPlan, sortDaily, type DailyCounts, type DailyFilter, type DailyKey } from '../model/daily';
 import type { SortBy } from '../model/sort';
-import { functionLabel } from '../model/tone';
-import { countColor, SortTh, PhasePicker } from './TableBits';
+import { countColor, SortTh } from './TableBits';
 import { TestingHead, WithReport, AnkenCell, fileOwners, type FileOwners } from './TestingTabs';
 
 /** Daily's normal order: the days newest first. */
@@ -33,6 +32,7 @@ export function DailyPage() {
 }
 
 function Daily({ target, members }: { target: ReportTarget; members: Schemas['ReportGroupMember'][] }) {
+  const [sort, setSort] = useState<SortBy<DailyKey> | null>(null); // null: the normal order, newest day first
   const f = route.useSearch();
   const navigate = route.useNavigate();
   const daily = useQuery(dailyQuery(target));
@@ -50,52 +50,45 @@ function Daily({ target, members }: { target: ReportTarget; members: Schemas['Re
       void navigate({ replace: true, search: (s) => ({ ...s, device, pic }) });
     }
   }, [ready, device, pic, f.device, f.pic, navigate]);
-  if (daily.isPending || meta.isPending) return <Loading />;
-  if (daily.isError) return <QueryError error={daily.error} />;
-  if (meta.isError) return <QueryError error={meta.error} />;
+  if (daily.isPending || meta.isPending) return <><ReportBar phases={meta.data?.phases} /><Loading /></>;
+  if (daily.isError) return <><ReportBar phases={meta.data?.phases} /><QueryError error={daily.error} /></>;
+  if (meta.isError) return <><ReportBar phases={meta.data?.phases} /><QueryError error={meta.error} /></>;
   const set = (patch: Partial<DailyFilter>) => void navigate({ search: (s) => ({ ...s, ...patch }) });
   const plan = daily.data.plan.filter((c) => ids == null || ids.has(c.file_id));
   // Daily counts only files with a Phase, so a file with none is not offered.
   const files = meta.data.files.filter((x) => x.phase != null && (ids == null || ids.has(x.id)));
-  if (f.file != null && !files.some((x) => x.id === f.file)) {
-    return <UnavailableFile clear={() => set({ file: undefined })} />;
-  }
+  const file = files.find((x) => x.id === f.file);
+  const filters: AppliedFilter[] = [];
+  if (file) filters.push({ label: 'File: ' + fileLabel(file, target.group), title: file.name, clear: () => set({ file: undefined }) });
+  if (device) filters.push({ label: 'Device: ' + device, clear: () => set({ device: undefined }) });
+  if (pic) filters.push({ label: 'PIC: ' + pic, clear: () => set({ pic: undefined }) });
+  if (f.from || f.to) filters.push({ label: dateLabel(f.from, f.to), clear: () => set({ from: undefined, to: undefined }) });
   const p = pivot(rows, plan, { ...f, device, pic }, today, meta.data.statuses);
   const contributing = new Set(p.dates.flatMap((date) => date.files.map((x) => x.fileId)));
   return (
     <>
-      <section className="card" aria-label="Filters" style={{ padding: '12px 16px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <PhasePicker phases={meta.data.phases} value={f.phase} onChange={(p) => set({ phase: p, file: undefined })} />
-        <select className="tc-select" aria-label="File" title={files.find((x) => x.id === f.file)?.name}
-          value={f.file ?? ''} style={{ width: 200 }} onChange={(e) => set({ file: e.target.value ? Number(e.target.value) : undefined })}>
-          <option value="">Every file</option>
-          {files.map((x) => <option key={x.id} value={x.id}>{target.group ? x.epic + ' · ' : ''}{fileName(x.name)}</option>)}
-        </select>
-        <select className="tc-select" aria-label="Device" value={device ?? ''} style={{ width: 180 }} onChange={(e) => set({ device: e.target.value || undefined })}>
-          <option value="">Every device</option>
-          {devices.map((d) => <option key={d} value={d}>{d}</option>)}
-        </select>
-        <select className="tc-select" aria-label="PIC" value={pic ?? ''} style={{ width: 150 }} onChange={(e) => set({ pic: e.target.value || undefined })}>
-          <option value="">Every PIC</option>
-          {pics.map((x) => <option key={x} value={x}>{x}</option>)}
-        </select>
-        <DateRangeField size="sm" from={f.from ?? ''} to={f.to ?? ''} onChange={(r) => set({ from: r.from || undefined, to: r.to || undefined })} />
-        <Freshness files={files} ids={contributing} group={target.group} />
-        {(pic || device) && <span className="eyebrow tc-daily-row"><Icon name="info" size={12} />The plan is for each whole file, so it is hidden for one {pic ? 'PIC' : 'device'}.</span>}
-      </section>
-      {!p.days.length ? (
+      <ReportBar phases={meta.data.phases} filters={filters}
+        clear={() => set({ file: undefined, device: undefined, pic: undefined, from: undefined, to: undefined })}
+        freshness={<Freshness files={files} ids={contributing} />}>
+        <CaseFilters files={files} group={target.group} file={file?.id} devices={devices} device={device} pics={pics} pic={pic}
+          from={f.from} to={f.to} onFile={(file) => set({ file })} onDevice={(device) => set({ device })}
+          onPic={(value) => set({ pic: value || undefined })} onRange={({ from, to }) => set({ from: from || undefined, to: to || undefined })} />
+      </ReportBar>
+      {f.file != null && !file ? <UnavailableFile clear={() => set({ file: undefined })} /> : !p.days.length ? (
         <div className="card" style={{ padding: 20, color: 'var(--text-muted)' }}>No case was executed on a dated day{f.file || f.device || f.pic || f.from || f.to ? ' with these filters' : ' yet'}.</div>
       ) : (
         <>
-          <Bars days={p.days} byDay={p.byDay} planByDay={p.planByDay} plan={p.plan} />
-          <DailyTable owners={fileOwners(files, members)} p={p} files={meta.data.files} statuses={meta.data.statuses} />
+          <Bars days={p.days} byDay={p.byDay} planByDay={p.planByDay} hiddenFor={pic ? 'PIC' : device ? 'device' : undefined} />
+          <DailyTable key={JSON.stringify([device, pic])} expanded={!!(device || pic)} sort={sort} setSort={setSort}
+            owners={fileOwners(files, members)} p={p} files={meta.data.files} statuses={meta.data.statuses} />
         </>
       )}
     </>
   );
 }
 
-function Bars({ days, byDay, planByDay, plan }: { days: string[]; byDay: Record<string, number>; planByDay: Record<string, number>; plan: boolean }) {
+function Bars({ days, byDay, planByDay, hiddenFor }: { days: string[]; byDay: Record<string, number>; planByDay: Record<string, number>; hiddenFor?: 'PIC' | 'device' }) {
+  const plan = !hiddenFor;
   const top = Math.max(1, ...days.map((d) => Math.max(byDay[d] ?? 0, planByDay[d] ?? 0)));
   const sum = days.reduce((a, d) => a + (byDay[d] ?? 0), 0);
   const planned = days.reduce((a, d) => a + (planByDay[d] ?? 0), 0);
@@ -105,24 +98,28 @@ function Bars({ days, byDay, planByDay, plan }: { days: string[]; byDay: Record<
         <span className="title">Executed per day</span>
         <span className="eyebrow">{sum} executed{plan && planned ? ` · ${planText(planned)} planned` : ''}</span>
         <span className="spacer" />
-        <Legend items={[{ label: 'Executed (OK, NG, NG-OK)', bg: 'var(--st-wip)' }, ...(plan ? [{ label: 'Plan of the day', bg: 'var(--text-heading)' }] : [])]} />
+        <span className="tc-lines">
+          <span><span className="tc-line-executed" />Executed (OK, NG, NG-OK)</span>
+          {hiddenFor ? <span>Plan hidden for one {hiddenFor}</span> : <span><span className="tc-line-plan" />Plan of the day</span>}
+        </span>
       </div>
-      <div role="img" aria-label={`Executed per day: ${sum} cases over ${days.length} days${plan && planned ? `, ${planText(planned)} planned` : ''}`} className="tc-bars">
+      <ul aria-label={`Executed per day: ${sum} cases over ${days.length} days${plan && planned ? `, ${planText(planned)} planned` : ''}`} className="tc-bars">
         {days.map((d) => {
           const n = byDay[d] ?? 0;
           const pl = plan ? planByDay[d] : undefined;
+          const label = `${WDN[D(d).getUTCDay()]} ${ymd(d)}: ${n} executed${pl ? `, plan ${planText(pl)}` : ''}`;
           return (
-            <div key={d} className="tc-bar-col" title={`${WDN[D(d).getUTCDay()]} ${dm(d)}: ${n} executed${pl ? `, plan ${planText(pl)}` : ''}`}>
+            <li key={d} className="tc-bar-col" aria-label={label} title={label}>
               <div className="tc-bar-track">
                 <div className="tc-bar-fill" style={{ height: `${(n / top) * 100}%` }} />
                 {pl ? <div data-plan={pl} className="tc-bar-plan" style={{ bottom: `${(pl / top) * 100}%` }} /> : null}
               </div>
               <span className="tc-bar-n">{n || ''}</span>
               <span className="tc-bar-d">{dm(d)}</span>
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
     </section>
   );
 }
@@ -130,48 +127,58 @@ function Bars({ days, byDay, planByDay, plan }: { days: string[]; byDay: Record<
 /** Planned cases, to two decimals at most. */
 const planText = (n: number) => String(roundedPlan(n));
 
-/** Each day, then its files, then each device and PIC of a file, with the results by status, and the plan. */
-function DailyTable({ owners, p, files, statuses }: { owners?: FileOwners; p: ReturnType<typeof pivot>; files: Schemas['FileInfo'][]; statuses: Schemas['Status'][] }) {
-  const [sort, setSort] = useState<SortBy<DailyKey> | null>(null); // null: the normal order, newest day first
+/** Each day, then its files, then each device and PIC of a file. Plans stay in the chart. */
+function DailyTable({ owners, p, files, statuses, expanded, sort, setSort }: {
+  expanded: boolean; owners?: FileOwners; p: ReturnType<typeof pivot>; files: Schemas['FileInfo'][]; statuses: Schemas['Status'][];
+  sort: SortBy<DailyKey> | null; setSort: (sort: SortBy<DailyKey> | null) => void;
+}) {
   const [closedDays, setClosedDays] = useState<string[]>([]);
-  const [closedFiles, setClosedFiles] = useState<string[]>([]);
+  const [allOpen, setAllOpen] = useState(expanded);
+  const [exceptions, setExceptions] = useState<string[]>([]);
+  const isOpen = (key: string) => allOpen !== exceptions.includes(key);
   const byId = new Map(files.map((f) => [f.id, f]));
   const nameOf = (id: number) => fileName(byId.get(id)?.name ?? `File ${id}`);
   // A status left out of the total (Out Of Scope, Other) gets a column only when some row has it.
   const cols = statuses.filter((s) => !s.excluded || (p.totals.counts[s.key] ?? 0) > 0);
-  const dates = sortDaily(p.dates, sort ?? NEWEST_FIRST, nameOf);
-  const figures = (x: DailyCounts & { plan?: number }, withPlan: boolean) => {
+  const visible = p.dates.map((day) => ({
+    ...day, files: day.files.filter((file) => Object.values(file.counts).some((n) => n > 0)),
+  })).filter((day) => day.files.length);
+  const dates = sortDaily(visible, sort ?? NEWEST_FIRST, nameOf);
+  if (!dates.length) return <section className="card empty-row" aria-label="Daily results">No case was executed on these days.</section>;
+  const expand = dates.some((day) => closedDays.includes(day.date) || day.files.some((file) => !isOpen(`${day.date}|${file.fileId}`)));
+  const toggleAll = () => {
+    setClosedDays(expand ? [] : dates.map((day) => day.date));
+    setAllOpen(expand);
+    setExceptions([]);
+  };
+  const figures = (x: DailyCounts) => {
     return (
       <>
-        <td className="num mono" style={{ fontWeight: 700 }}>{x.total}</td>
+        <td className="num mono tc-total">{x.total}</td>
         {cols.map((s) => {
           const n = x.counts[s.key] ?? 0;
           return <td key={s.key} className="num mono" style={{ color: countColor(s, n) }}>{n}</td>;
         })}
-        <td className="num mono">{x.executed}</td>
-        <td className="num mono">{withPlan ? (x.plan != null ? planText(x.plan) : <span className="muted">—</span>) : ''}</td>
       </>
     );
   };
-  const th = (k: DailyKey, label: string, num = false, color?: string) => <SortTh key={k} k={k} label={label} sort={sort} onSort={setSort} num={num} color={color} />;
+  const th = (k: DailyKey, label: string, num = false) => <SortTh key={k} k={k} label={label} sort={sort} onSort={setSort} num={num} />;
   return (
     <section className="card" aria-label="Daily results" style={{ minWidth: 0 }}>
       <div className="tc-bar">
         <span className="title">By day</span>
-        <span className="eyebrow">{p.dates.length} day{p.dates.length === 1 ? '' : 's'}</span>
+        <span className="eyebrow">{dates.length} day{dates.length === 1 ? '' : 's'}</span>
         <span className="spacer" />
-        <Button size="sm" appearance="subtle" onClick={() => { setClosedDays([]); setClosedFiles([]); }}>Expand all</Button>
-        <Button size="sm" appearance="subtle" onClick={() => setClosedDays(p.dates.map((d) => d.date))}>Collapse all</Button>
+        <IconButton size="sm" icon={expand ? 'chevrons-up-down' : 'chevrons-down-up'}
+          label={expand ? 'Expand all' : 'Collapse all'} onClick={toggleAll} />
       </div>
       <div style={{ overflowX: 'auto' }}>
-        <table className="tc-table">
+        <table className="tc-table tc-daily">
           <thead>
             <tr>
               {th('date', 'Date')}{owners && <th>Anken</th>}{th('file', 'File')}{th('device', 'Device')}{th('pic', 'PIC')}
               {th('total', 'Total', true)}
-              {cols.map((s) => th(`s:${s.key}`, s.label, true, countColor(s, 1)))}
-              {th('executed', 'Executed', true)}{th('plan', 'Plan', true)}
-              <th className="num">PICs</th>
+              {cols.map((s) => th(`s:${s.key}`, s.label, true))}
             </tr>
           </thead>
           <tbody>
@@ -182,46 +189,39 @@ function DailyTable({ owners, p, files, statuses }: { owners?: FileOwners; p: Re
                   <tr className="tc-day">
                     <td colSpan={owners ? 5 : 4}>
                       <span className="tc-daily-row">
-                        <IconButton icon={dayOpen ? 'chevron-down' : 'chevron-right'} size="sm" label={`${dayOpen ? 'Hide' : 'Show'} the files of ${ymd(d.date)}`}
+                        <IconButton icon={dayOpen ? 'chevron-down' : 'chevron-right'} size="sm" className="tc-disclose" label={`${dayOpen ? 'Hide' : 'Show'} the files of ${ymd(d.date)}`}
                           aria-expanded={dayOpen} onClick={() => setClosedDays((c) => (dayOpen ? [...c, d.date] : c.filter((x) => x !== d.date)))} />
                         <span className="mono">{ymd(d.date)}</span><span className="muted">{WDN[D(d.date).getUTCDay()]}</span>
                       </span>
                     </td>
-                    {figures(d, p.plan)}
-                    <td className="num mono">{d.pics || ''}</td>
+                    {figures(d)}
                   </tr>
                   {dayOpen && d.files.map((x) => {
                     const key = `${d.date}|${x.fileId}`;
-                    const fileOpen = !closedFiles.includes(key);
+                    const fileOpen = isOpen(key);
                     const f = byId.get(x.fileId);
                     const name = nameOf(x.fileId);
                     return (
                       <Fragment key={key}>
-                        <tr className="tc-group">
+                        <tr>
                           <td />
                           {owners && <AnkenCell owner={owners.get(x.fileId)} />}
                           <td colSpan={3}>
                             <span className="tc-daily-row" style={{ minWidth: 280 }}>
-                              {x.rows.length > 0 ? (
-                                <IconButton icon={fileOpen ? 'chevron-down' : 'chevron-right'} size="sm" label={`${fileOpen ? 'Hide' : 'Show'} the devices of ${name} on ${ymd(d.date)}`}
-                                  aria-expanded={fileOpen} onClick={() => setClosedFiles((c) => (fileOpen ? [...c, key] : c.filter((y) => y !== key)))} />
-                              ) : <span aria-hidden="true" className="tc-disclosure-slot" />}
-                              <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-                                <span className="heading" title={f?.name} style={{ fontWeight: 600 }}>{name}</span>
-                                <span className="eyebrow">{f?.task && f.function ? functionLabel(f.task, f.function) : 'Not linked to a function'}</span>
-                              </span>
+                              <IconButton icon={fileOpen ? 'chevron-down' : 'chevron-right'} size="sm" className="tc-disclose"
+                                label={`${fileOpen ? 'Hide' : 'Show'} the devices of ${name} on ${ymd(d.date)}`}
+                                aria-expanded={fileOpen} onClick={() => setExceptions((c) => c.includes(key) ? c.filter((y) => y !== key) : [...c, key])} />
+                              <span title={f?.name}>{name}</span>
                             </span>
                           </td>
-                          {figures(x, p.plan)}
-                          <td />
+                          {figures(x)}
                         </tr>
                         {fileOpen && x.rows.map((r) => (
-                          <tr key={`${r.device}|${r.pic}`} className="tc-sub">
+                          <tr key={`${r.device}|${r.pic}`}>
                             <td />{owners && <td />}<td />
                             <td>{r.device}</td>
                             <td>{r.pic || <span className="muted">—</span>}</td>
-                            {figures(r, false)}
-                            <td />
+                            {figures(r)}
                           </tr>
                         ))}
                       </Fragment>
@@ -234,8 +234,7 @@ function DailyTable({ owners, p, files, statuses }: { owners?: FileOwners; p: Re
           <tfoot>
             <tr>
               <td colSpan={owners ? 5 : 4}>Total</td>
-              {figures(p.totals, p.plan)}
-              <td className="num mono">{p.totals.pics || ''}</td>
+              {figures(p.totals)}
             </tr>
           </tfoot>
         </table>
