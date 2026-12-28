@@ -1,17 +1,6 @@
 import type { Catalog, ProjectRef } from '../api';
 
-const p2 = (n: number) => String(n).padStart(2, '0');
-
-/**
- * `2026-10-06T18:00:00` → `2026-10-06 18:00`. An instant (`…Z` or with an offset, as `requested_at` and `decided_at` are) is shown in
- * local time; a borrowing's own times are local already.
- */
-export function dateTime(s?: string | null): string {
-  if (!s) return '';
-  if (!/(Z|[+-]\d{2}:\d{2})$/.test(s)) return s.slice(0, 16).replace('T', ' ');
-  const d = new Date(s);
-  return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
-}
+export { dateTime } from '../../../shared/format/dates';
 
 /** A project: the anken key, or the name of a project of the list. */
 export function projectLabel(p: ProjectRef | null | undefined, c: Catalog | undefined): string {

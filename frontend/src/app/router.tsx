@@ -226,7 +226,7 @@ const testingDetail = createRoute({ getParentRoute: () => app, path: 'testing/de
 const testingTool = createRoute({
   getParentRoute: () => app, path: 'testing/tool', ...needsAnken('testing'), validateSearch: testToolSearch,
   beforeLoad: requireTestingPage('tool'),
-  search: { middlewares: [dropOnAnkenChange('view', 'attention')] },
+  search: { middlewares: [dropOnAnkenChange('view', 'attention', 'q')] },
   component: lazyRouteComponent(testingPages, 'TestToolPage'),
 });
 const testingConfig = createRoute({

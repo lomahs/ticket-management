@@ -51,3 +51,6 @@ export const inReach = (c: Schemas['CaseRow'], reach: Reach) => reach === 'all' 
 
 /** The choices of the In scope / Out scope switch. */
 export const REACH: [Reach, string][] = [['all', 'All'], ['in', 'In scope'], ['out', 'Out scope']];
+
+/** Keep the original relative path for workbook actions and tooltips. */
+export const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);

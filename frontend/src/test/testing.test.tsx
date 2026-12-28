@@ -179,7 +179,7 @@ describe('Testing › Tool', () => {
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
     fireEvent.click(button('Upload all results'));
-    await screen.findByText('Results uploaded');
+    await screen.findByText('Uploaded 2 files');
     expect(sourceReads).toBe(1);
   });
 
@@ -342,8 +342,9 @@ describe('Testing › Tool', () => {
   it('keeps row selection after Create and Upload so bulk Upload still targets only the selection', async () => {
     const [other, , missing] = source.files;
     let created = false;
+    let uploaded = false;
     const view = () => HttpResponse.json({ ...source, files: source.files.map((f) =>
-      created && f.name === missing.name ? { ...f, has_tool_data: true, blocks: 1 } : f) });
+      created && f.name === missing.name ? { ...f, has_tool_data: true, blocks: 1, id: uploaded ? 21 : null } : f) });
     server.use(
       http.get(`${API}/PAY-1100/source`, view),
       http.post(`${API}/PAY-1100/runs/tool-data`, () => {
@@ -352,6 +353,7 @@ describe('Testing › Tool', () => {
       }),
       http.post(`${API}/PAY-1100/upload`, async ({ request }) => {
         sent.push({ call: 'upload', body: await request.json() });
+        uploaded = true;
         return view();
       }),
     );
@@ -368,7 +370,7 @@ describe('Testing › Tool', () => {
     const second = within(await row(other.name)).getByRole('checkbox') as HTMLInputElement;
     fireEvent.click(second);
     fireEvent.click(target.getByRole('button', { name: 'Upload' }));
-    await screen.findByText('Results uploaded');
+    await screen.findByText('Uploaded 1 file');
     expect(sent[0].body).toEqual({ files: [missing.name] });
     expect(checkbox.checked).toBe(true);
     expect(second.checked).toBe(true);
@@ -748,7 +750,7 @@ describe('Testing › Tool', () => {
     await ready();
     fireEvent.click(within(await row('TC_Sample_02.xlsx')).getByRole('button', { name: 'Upload' }));
     await waitFor(() => expect(sent.some((r) => r.call === 'POST /PAY-1100/upload')).toBe(true));
-    expect(await screen.findByText('Results uploaded')).toBeTruthy();
+    expect(await screen.findByText('Uploaded 1 file')).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Link the files just uploaded' })).toBeNull();
     expect(sent.some((r) => r.call.startsWith('PUT'))).toBe(false);
   });
@@ -2599,5 +2601,284 @@ describe('Testing report groups', () => {
     expect(sent).toHaveLength(2);
     fireEvent.click(button('Confirm delete'));
     await waitFor(() => expect(sent[2]?.call).toBe('DELETE -groups/12'));
+  });
+});
+
+describe('Testing review', () => {
+  const primary = { ...source.files[1], name: 'first/ガ.xlsx', same_name: ['second/ガ.xlsx'], counted_file: 'first/ガ.xlsx', changed: 0 };
+  const duplicate = { ...source.files[0], name: 'second/ガ.xlsx', same_name: [primary.name], counted_file: primary.name, state: 'duplicate' };
+  const copies = (files: unknown[] = [primary, duplicate]) =>
+    server.use(http.get(API + '/PAY-1100/source', () => HttpResponse.json({ ...source, files })));
+
+  it.each([{ state: 'error', error: 'Cannot read file' }, { state: 'new', has_tool_data: false }])(
+    'protects a selected unusable primary ($state) without blocking a deliberate sibling upload', async (problem) => {
+      copies([{ ...primary, ...problem }, duplicate, source.files[0]]);
+      renderApp('/testing/tool?anken=PAY-1100');
+      await ready();
+      fireEvent.click(screen.getByLabelText('Select ' + primary.name));
+      fireEvent.click(screen.getByLabelText('Select ' + duplicate.name));
+      expect(button('Upload 0 files').disabled).toBe(true);
+      fireEvent.click(screen.getByLabelText('Select TC_Sample_01.xlsx'));
+      fireEvent.click(button('Upload 1 file'));
+      await waitFor(() => expect(sent.at(-1)?.body).toEqual({ files: ['TC_Sample_01.xlsx'] }));
+      expect(await screen.findByText('No results uploaded')).toBeTruthy();
+    });
+
+  it('uploads a sibling selected alone even when its primary is unreadable', async () => {
+    copies([{ ...primary, state: 'error', error: 'Cannot read file' }, duplicate]);
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    fireEvent.click(screen.getByLabelText('Select ' + duplicate.name));
+    fireEvent.click(button('Upload 1 file'));
+    await waitFor(() => expect(sent.at(-1)?.body).toEqual({ files: [duplicate.name] }));
+    const toast = await screen.findByText('No results uploaded');
+    expect(toast.closest('[role="status"]')?.querySelector('.lucide-circle-alert')).toBeTruthy();
+    expect(toast.style.overflowWrap).toBe('anywhere');
+  });
+
+  it('places siblings directly below the counted file and keeps its phase when search hides it', async () => {
+    copies([duplicate, primary, source.files[3]]);
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const primaryRow = screen.getByLabelText('Select ' + primary.name).closest('tr');
+    expect(primaryRow?.nextElementSibling).toBe(screen.getByLabelText('Select ' + duplicate.name).closest('tr'));
+    expect(screen.getByText('Not counted').dataset.tone).toBe('muted');
+    const input = screen.getByLabelText('Search files');
+    fireEvent.change(input, { target: { value: 'second' } });
+    await waitFor(() => expect(screen.queryByLabelText('Select ' + primary.name)).toBeNull());
+    expect(screen.getByText('ITA')).toBeTruthy();
+    expect(screen.queryByText('No phase')).toBeNull();
+    const clear = button('Clear file search');
+    clear.focus();
+    fireEvent.click(clear);
+    await waitFor(() => expect(document.activeElement).toBe(input));
+  });
+
+  it('shows the first three other paths and the number left', async () => {
+    const paths = ['A', 'B', 'C', 'D', 'E'].map((folder) => folder + '/ガ.xlsx');
+    copies([{ ...primary, same_name: paths }]);
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const others = screen.getByText(/Also in A\/ガ.xlsx, B\/ガ.xlsx, C\/ガ.xlsx.*and 2 more/);
+    expect(others.closest('[title]')?.getAttribute('title')).toContain(paths[4]);
+  });
+
+  it('disables removal in the missing tab during a run', async () => {
+    current = { run_id: 'busy', kind: 'load', running: true, completed: 0, failed: 0, total: 1, error: null,
+      files: [progress('A.xlsx', 'working')] };
+    renderApp('/testing/tool?anken=PAY-1100&view=missing');
+    await screen.findByRole('progressbar');
+    expect(button('Actions for Old.xlsx').disabled).toBe(true);
+  });
+
+  it('warns on both copies, counts one selected upload and offers manual promotion', async () => {
+    copies();
+    server.use(http.post(API + '/PAY-1100/upload', async ({ request }) => {
+      await log(request);
+      return HttpResponse.json({ ...source, files: [primary, duplicate] });
+    }));
+    renderApp('/testing/tool?anken=PAY-1100&attention=true');
+    await ready();
+    expect(screen.getAllByText('Same file name')).toHaveLength(2);
+    expect(screen.getByText('Counted')).toBeTruthy();
+    expect(screen.getByText('Using first/ガ.xlsx')).toBeTruthy();
+    expect(screen.getByText('TOOL_DATA changed')).toBeTruthy();
+    expect(screen.queryByText('Changed 0')).toBeFalsy();
+    fireEvent.click(screen.getByLabelText('Select every file shown'));
+    fireEvent.click(button('Upload 1 file'));
+    expect(await screen.findByText('Uploaded 1 file')).toBeTruthy();
+    expect(sent.at(-1)?.body).toEqual({ files: [primary.name, duplicate.name] });
+    fireEvent.click(button('Upload this copy'));
+    await waitFor(() => expect(sent.at(-1)?.body).toEqual({ files: [duplicate.name] }));
+  });
+
+  it('keeps a broken primary checkable without replacing it in Upload all', async () => {
+    copies([{ ...primary, state: 'error', error: 'TOOL_DATA has no blocks. Run Check TOOL_DATA, then Update.' }, duplicate]);
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    expect(screen.getByText(/has no blocks/)).toBeTruthy();
+    expect(button('Check TOOL_DATA in all 2').disabled).toBe(false);
+    expect(button('Upload all results').disabled).toBe(true);
+    expect(button('Upload this copy').disabled).toBe(false);
+  });
+
+  it('searches the open tab by path and link, replaces history, and selects only visible rows', async () => {
+    copies([primary, duplicate, source.files[0], source.files[4]]);
+    const { router } = renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const field = screen.getByLabelText('Search files');
+    field.focus();
+    const length = router.history.length;
+    for (const q of ['ita', 'baro-14', 'execute', 'LOGIN', 'first/カ\u3099']) {
+      fireEvent.change(field, { target: { value: q } });
+      await waitFor(() => expect(router.state.location.search.q).toBe(q));
+      expect(screen.getByLabelText('Select ' + primary.name)).toBeTruthy();
+      expect(screen.queryByLabelText('Select ' + duplicate.name)).toBeNull();
+    }
+    expect(document.activeElement).toBe(field);
+    expect(router.history.length).toBe(length);
+    fireEvent.click(screen.getByLabelText('Select every file shown'));
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    fireEvent.click(button('Clear file search'));
+    const header = screen.getByLabelText('Select every file shown') as HTMLInputElement;
+    await waitFor(() => expect(header.indeterminate).toBe(true));
+    fireEvent.change(field, { target: { value: 'second' } });
+    await screen.findByText(/1 hidden/);
+    fireEvent.click(header);
+    expect(screen.getByText('2 selected · 1 hidden')).toBeTruthy();
+    fireEvent.click(header);
+    expect(screen.getByText('1 selected · 1 hidden')).toBeTruthy();
+    fireEvent.change(field, { target: { value: 'sample' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Needs attention · 2' }));
+    expect(await screen.findByText(/No files match/)).toBeTruthy();
+    const next = router.buildLocation({ to: '/testing/tool', search: { anken: 'PAY-1213', q: 'sample' } });
+    expect(next.searchStr).not.toContain('q=');
+    fireEvent.click(button('Not in folder 1'));
+    fireEvent.change(field, { target: { value: 'old' } });
+    expect(await screen.findByText('Old.xlsx')).toBeTruthy();
+  });
+
+  it('refreshes Tool when a missing file is present again', async () => {
+    server.use(http.delete(API + '/PAY-1100/files/9', () => HttpResponse.json({ code: 'invalid', detail: 'Still present' }, { status: 422 })));
+    renderApp('/testing/tool?anken=PAY-1100&view=missing');
+    await ready();
+    fireEvent.click(button('Actions for Old.xlsx'));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+    fireEvent.click(button('Remove'));
+    await waitFor(() => expect(sourceReads).toBeGreaterThan(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('limits auto-detect and clear error examples', async () => {
+    const results = Array.from({ length: 6 }, (_, i) => ({ file: i + '.xlsx', outcome: 'none', error: 'failure ' + i }));
+    server.use(http.post(API + '/PAY-1100/auto-link', () => HttpResponse.json({ source, results })),
+      http.post(API + '/PAY-1100/clear', async ({ request }) => HttpResponse.json((await request.json() as { apply: boolean }).apply
+        ? results : results.map((r) => ({ file: r.file, token: r.file, blocks: [], rows: 1 })))));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    fireEvent.click(button('Auto-detect functions'));
+    expect(await screen.findByText(/2.xlsx: no function matches · and 3 more/)).toBeTruthy();
+    openClear();
+    fireEvent.click(button('Preview'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
+    expect(await screen.findByText(/failure 2 · and 3 more/)).toBeTruthy();
+  });
+
+  const files = [
+    { ...summary.files[0], name: 'ITA/First.xlsx', uploaded_at: '2026-10-07T10:00:00+07:00', uploaded_by: 'Lan' },
+    { ...summary.files[1], name: 'ITB/Next.xlsx', uploaded_at: '2026-10-07T04:00:00Z', uploaded_by: 'Huy' },
+  ];
+  const report = { ...summary, files, needs_reason: ['NG', 'Pending'] };
+  const reportRows = [...fileView.cases, { ...cases[0], row: 88, case_no: 'R1', ticket_id: '', note: '', missing_data: true }];
+  function reports() {
+    server.use(http.get(API + '/PAY-1100/summary', () => HttpResponse.json(report)),
+      http.get(API + '/PAY-1100/daily', () => HttpResponse.json(dailyView)),
+      http.get(API + '/PAY-1100/cases', ({ request }) => {
+        const picked = new URL(request.url).searchParams.getAll('status');
+        return HttpResponse.json(reportRows.filter((r) => !picked.length || picked.includes(r.status)));
+      }),
+      http.get(API + '/PAY-1100/files/7', () => HttpResponse.json({ ...fileView, file: files[0] })));
+  }
+
+  it('defaults Out scope to every status and group and respects explicit empty scope', async () => {
+    reports();
+    const { router } = renderApp('/testing/detail?anken=PAY-1100&reach=out');
+    await screen.findByText('L2');
+    expect(screen.getByText('L3')).toBeTruthy();
+    expect(button('JP (not counted)').getAttribute('aria-pressed')).toBe('true');
+    await router.navigate({ to: '/testing/detail', search: { anken: 'PAY-1100', scope: [], reach: 'out', status: [] } });
+    await screen.findByText('0 cases');
+    expect(button('JP (not counted)').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('shows open work marks and filters missing data across groups and statuses', async () => {
+    reports();
+    const { router } = renderApp('/testing/detail?anken=PAY-1100');
+    await screen.findByText('R1');
+    expect(screen.getByText('Missing reason')).toBeTruthy();
+    fireEvent.click(button('Missing reason · 1'));
+    await screen.findByText('1 case');
+    expect(router.state.location.search.missing).toBe('reason');
+    fireEvent.click(button(/^Missing data/));
+    await screen.findByText('E3');
+    expect(screen.getByText('L3')).toBeTruthy();
+    expect(screen.getByText('L2')).toBeTruthy();
+    expect(button('Missing data · 4').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('option', { name: 'First.xlsx' }).title).toBe('');
+    expect(within(screen.getByRole('table', { name: 'Cases' })).getAllByText('First.xlsx')[0].title).toBe(files[0].name);
+    expect(screen.getByText(/Latest upload/)).toBeTruthy();
+    expect(screen.queryByText(/Oldest/)).toBeNull();
+    fireEvent.click(button('OK'));
+    await screen.findByText('1 case');
+    expect(screen.getByText('E3')).toBeTruthy();
+  });
+
+  it('honours explicit scope and status on group missing links', async () => {
+    server.use(http.get('*/api/v1/testing-groups', () => HttpResponse.json([release])),
+      http.get('*/api/v1/testing-groups/12/summary', () => HttpResponse.json(report)),
+      http.get('*/api/v1/testing-groups/12/cases', () => HttpResponse.json(reportRows.filter((r) => r.status === 'NG'))));
+    const { router } = renderApp('/testing/detail?group=12&missing=data');
+    await router.navigate({ to: '/testing/detail', search: { group: 12, missing: 'data', status: ['NG'], scope: ['FPT'] } });
+    await screen.findByText('R1');
+    expect(screen.getByText('1 case')).toBeTruthy();
+    expect(screen.queryByText('L3')).toBeNull();
+  });
+
+  it.each(['daily', 'detail'])('recovers a retired file on %s', async (tab) => {
+    reports();
+    const { router } = renderApp('/testing/' + tab + '?anken=PAY-1100&file=999');
+    const recovery = await screen.findByRole('region', { name: 'File unavailable' });
+    fireEvent.click(within(recovery).getByRole('button', { name: 'Show every file' }));
+    await waitFor(() => expect(router.state.location.search.file).toBeUndefined());
+    const picker = await screen.findByLabelText('File');
+    fireEvent.change(picker, { target: { value: '7' } });
+    await waitFor(() => expect(picker.title).toBe(files[0].name));
+  });
+
+  it('shows upload instants, base names and the oldest contributing file', async () => {
+    reports();
+    const { router } = renderApp('/testing?anken=PAY-1100');
+    const latest = await screen.findByText(/Latest upload/);
+    expect(latest.querySelector('time')?.dateTime).toBe(files[1].uploaded_at);
+    expect(latest.textContent).toMatch(/Oldest.*First.xlsx/);
+    expect(screen.getAllByRole('link', { name: 'First.xlsx' })[0].title).toBe(files[0].name);
+    const card = await screen.findByRole('region', { name: 'Burndown chart' });
+    expect((await within(card).findByText('Next.xlsx')).title).toBe(files[1].name);
+    await router.navigate({ to: '/testing', search: { anken: 'PAY-1100', phase: 'ITA' } });
+    expect(screen.getByText(/Latest upload/).textContent).not.toContain('Oldest');
+    await router.navigate({ to: '/testing/file', search: { anken: 'PAY-1100', file: 7 } });
+    expect((await screen.findByRole('heading', { name: 'First.xlsx' })).title).toBe(files[0].name);
+    expect(screen.getByText(/by Lan/).textContent).toMatch(/Uploaded .* by Lan/);
+  });
+
+  it('aligns Daily plan-only rows and only dates the contributing upload', async () => {
+    reports();
+    renderApp('/testing/daily?anken=PAY-1100');
+    expect((await screen.findByRole('option', { name: 'First.xlsx' })).title).toBe('');
+    expect(screen.getByText(/Latest upload/).querySelector('time')?.dateTime).toBe(files[0].uploaded_at);
+    expect(screen.queryByText(/Oldest/)).toBeNull();
+    expect(document.querySelectorAll('.tc-daily-row .tc-disclosure-slot[aria-hidden]')).toHaveLength(1);
+  });
+
+  it.each([[12, '2 cases behind plan'], [8, '2 cases ahead of plan'], [10, 'on plan']] as const)('shows today at %i remaining', async (actual, label) => {
+    const days = burndownView.chart.days.map((d) => d.date === '2026-10-07' ? { ...d, plan_remaining: 10.2, actual_remaining: actual } : d);
+    server.use(http.get(API + '/PAY-1100/burndown', () => HttpResponse.json({ ...burndownView, chart: { ...burndownView.chart, days } })));
+    renderApp('/testing?anken=PAY-1100');
+    await screen.findByText('Plan 10 left · Actual ' + actual + ' left · ' + label);
+  });
+  it.each(['first', 'last', 'absent', 'empty'])('keeps today inside the chart or hides the line for %s', async (position) => {
+    const days = burndownView.chart.days.filter((d) => position === 'first' ? d.date >= '2026-10-07'
+      : position === 'last' ? d.date <= '2026-10-07' : position === 'absent' && d.date > '2026-10-07');
+    server.use(http.get(API + '/PAY-1100/burndown', () => HttpResponse.json({ ...burndownView, chart: { ...burndownView.chart, days } })));
+    renderApp('/testing?anken=PAY-1100');
+    if (!days.length) await screen.findByText(/No linked function/);
+    else {
+      const chart = await screen.findByRole('img', { name: /Burndown:/ });
+      if (position !== 'absent') {
+        expect(within(chart).getByText('Today').style[position === 'first' ? 'left' : 'right']).toBe('4px');
+        return;
+      }
+    }
+    expect(screen.queryByText(/Plan .* left/)).toBeNull();
   });
 });

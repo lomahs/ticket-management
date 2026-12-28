@@ -1,7 +1,6 @@
 package tracker.domain.testing;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
@@ -33,11 +32,11 @@ public final class TestLinks {
     }
 
     private static String basename(String fileName) {
-        return fileName.substring(fileName.lastIndexOf('/') + 1).replaceFirst("(?i)\\.xlsx?$", "").toLowerCase(Locale.ROOT);
+        return TestFileNames.basename(fileName).replaceFirst("(?i)\\.xlsx?$", "");
     }
 
     private static String squeeze(String s) {
-        return SPACES.matcher(s.toLowerCase(Locale.ROOT)).replaceAll("");
+        return SPACES.matcher(TestFileNames.fold(s)).replaceAll("");
     }
 
     /**
@@ -46,14 +45,14 @@ public final class TestLinks {
      * {@code Create} in its name).
      */
     public static @Nullable Candidate suggest(String fileName, List<Candidate> free) {
-        String path = WorkStructure.normalise(fileName.replaceFirst("(?i)\\.xlsx?$", ""));
+        String path = WorkStructure.normalise(TestFileNames.fold(fileName).replaceFirst("(?i)\\.xlsx?$", ""));
         if (hasWord(path, "create")) {
             return null;
         }
         String suffix = squeeze(basename(fileName));
         List<Candidate> ends = free.stream().filter(c -> endsWithWord(suffix, squeeze(c.function()))).toList();
         if (ends.size() > 1) {
-            ends = ends.stream().filter(c -> c.phase() != null && hasWord(path, c.phase().toLowerCase(Locale.ROOT))).toList();
+            ends = ends.stream().filter(c -> c.phase() != null && hasWord(path, TestFileNames.fold(c.phase()))).toList();
         }
         return ends.size() == 1 ? ends.get(0) : null;
     }

@@ -1,5 +1,6 @@
 package tracker.application.service;
 
+import java.nio.file.attribute.FileTime;
 import java.util.Collections;
 import java.util.Map;
 import java.util.TreeMap;
@@ -19,15 +20,16 @@ public class TestingWorkspace {
     }
 
     /** @param files by name (the path inside the folder, "/"-separated) */
-    public record Preview(String path, String loadedAt, Map<String, Loaded> files, UUID generation) {
+    public record Preview(String path, String loadedAt, Map<String, Loaded> files, Map<String, FileTime> modified, UUID generation) {
         public Preview(String path, String loadedAt, Map<String, Loaded> files) {
-            this(path, loadedAt, files, UUID.randomUUID());
+            this(path, loadedAt, files, Map.of(), UUID.randomUUID());
         }
 
         public Preview {
             var sorted = new TreeMap<String, Loaded>(NAME_ORDER);
             sorted.putAll(files);
             files = Collections.unmodifiableMap(sorted);
+            modified = Map.copyOf(modified);
         }
     }
 
@@ -54,7 +56,7 @@ public class TestingWorkspace {
             if (!p.generation().equals(expected.generation())) return p;
             Map<String, Loaded> files = new java.util.HashMap<>(p.files());
             files.put(name, loaded);
-            return new Preview(p.path(), p.loadedAt(), files, p.generation());
+            return new Preview(p.path(), p.loadedAt(), files, p.modified(), p.generation());
         });
     }
 }

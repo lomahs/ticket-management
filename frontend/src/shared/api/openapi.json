@@ -8824,9 +8824,15 @@
           },
           "task" : {
             "type" : [ "string", "null" ]
+          },
+          "uploaded_at" : {
+            "type" : "string"
+          },
+          "uploaded_by" : {
+            "type" : "string"
           }
         },
-        "required" : [ "epic", "function", "id", "name", "phase", "task" ]
+        "required" : [ "epic", "function", "id", "name", "phase", "task", "uploaded_at", "uploaded_by" ]
       },
       "FileProgress" : {
         "type" : "object",
@@ -8874,6 +8880,9 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "counted_file" : {
+            "type" : [ "string", "null" ]
+          },
           "error" : {
             "type" : [ "string", "null" ]
           },
@@ -8892,6 +8901,12 @@
           },
           "phase" : {
             "type" : [ "string", "null" ]
+          },
+          "same_name" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
           },
           "state" : {
             "type" : "string"
@@ -8916,7 +8931,7 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "blocks", "cases", "changed", "error", "function", "has_tool_data", "id", "name", "phase", "state", "suggestion", "task", "task_key", "uploaded_at", "uploaded_by" ]
+        "required" : [ "blocks", "cases", "changed", "counted_file", "error", "function", "has_tool_data", "id", "name", "phase", "same_name", "state", "suggestion", "task", "task_key", "uploaded_at", "uploaded_by" ]
       },
       "FileSheetRow" : {
         "type" : "object",
@@ -12031,6 +12046,12 @@
           "manage_scope" : {
             "type" : "boolean"
           },
+          "needs_reason" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
           "phases" : {
             "type" : "array",
             "items" : {
@@ -12059,7 +12080,7 @@
             }
           }
         },
-        "required" : [ "files", "manage_scope", "phases", "rows", "scopes", "show_total_item", "statuses" ]
+        "required" : [ "files", "manage_scope", "needs_reason", "phases", "rows", "scopes", "show_total_item", "statuses" ]
       },
       "SyncIn" : {
         "type" : "object",

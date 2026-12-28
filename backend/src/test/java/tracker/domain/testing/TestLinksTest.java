@@ -18,6 +18,14 @@ class TestLinksTest {
     }
 
     @Test
+    void canonicalEquivalentsMatchOnEitherSideWithoutChangingTheJiraName() {
+        var fn = new Candidate("T", "Execute", "Đa\u0306ng nhập", "ITA");
+        assertThat(TestLinks.suggest("ITA/TC_Đăng nhập.xlsx", List.of(fn))).isEqualTo(fn);
+        assertThat(TestLinks.detect("TC_カ\u3099.xlsx", List.of("ガ"))).containsExactly("ガ");
+        assertThat(TestLinks.detect("TC_ガ.xlsx", List.of("カ\u3099"))).containsExactly("カ\u3099");
+    }
+
+    @Test
     void theWholeEndOfTheNameMustBeTheFunction() {
         // "refund" ends "Partial refund" only inside a word once spacing is aside, so it is not a match
         assertThat(TestLinks.detect("ITA-Execute_Partial refund.xlsx", List.of("Refund", "Partial refund"))).containsExactly("Partial refund");

@@ -14,6 +14,7 @@ import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -250,6 +251,11 @@ public class PoiTestWorkbooks implements TestWorkbooks {
         }
         if (config.manageScope() && (report.scope() == null || !report.scope().ref().equals(block.scopeCol() + report.scope().row()))) {
             throw mappingError(block, "Scope column changed");
+        }
+        int lowest = Math.max(report.testNo().row(), report.result().row());
+        if (config.manageScope()) lowest = Math.max(lowest, report.scope().row());
+        if (block.startRow() <= lowest) {
+            throw mappingError(block, "Test cases must start below header row " + lowest);
         }
         Row header = sheet.getRow(report.result().row() - 1);
         for (String field : SheetLabels.RESULT_FIELDS) {
@@ -504,6 +510,35 @@ public class PoiTestWorkbooks implements TestWorkbooks {
     }
 
     private static <T> T rewrite(Path file, WorkbookFn<T> change, Predicate<T> save, Runnable beforeReplace) {
+        Path real;
+        try {
+            real = file.toRealPath();
+        } catch (IOException e) {
+            throw failed(file, e);
+        }
+        // Count waiters as well as the writer so a new arrival cannot split a queue across two locks.
+        WriteLock lock;
+        synchronized (WRITERS) {
+            lock = WRITERS.computeIfAbsent(real, ignored -> new WriteLock());
+            lock.users++;
+        }
+        try {
+            synchronized (lock) {
+                return rewriteLocked(real, change, save, beforeReplace);
+            }
+        } finally {
+            synchronized (WRITERS) {
+                if (--lock.users == 0) WRITERS.remove(real);
+            }
+        }
+    }
+
+    private static final Map<Path, WriteLock> WRITERS = new HashMap<>();
+    private static final class WriteLock {
+        int users;
+    }
+
+    private static <T> T rewriteLocked(Path file, WorkbookFn<T> change, Predicate<T> save, Runnable beforeReplace) {
         Path tmp = null;
         T result;
         try {

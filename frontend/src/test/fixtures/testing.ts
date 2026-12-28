@@ -14,7 +14,7 @@ export const testingConfig = {
 };
 
 const file = (over: Record<string, unknown>) => ({
-  id: null, name: '', state: 'new', has_tool_data: true, blocks: 1, cases: 0, changed: 0, error: null,
+  same_name: [], counted_file: null, id: null, name: '', state: 'new', has_tool_data: true, blocks: 1, cases: 0, changed: 0, error: null,
   task_key: null, task: null, function: null, uploaded_at: null, uploaded_by: null, phase: null, suggestion: null, ...over,
 });
 
@@ -63,8 +63,8 @@ const counts = (c: Record<string, number>) => ({ ...zero, ...c });
 const items = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i);
 export const summary = {
   manage_scope: true, show_total_item: true,
-  statuses, scopes,
-  files: [{ id: 7, epic: 'PAY-1100', name: 'TC_Sample_02.xlsx', task: TASK, function: 'Login', phase: 'ITA' }, { id: 8, epic: 'PAY-1100', name: 'TC_Sample_04.xlsx', task: null, function: null, phase: 'ITB' }],
+  statuses, scopes, needs_reason: resultStatus.needs_reason,
+  files: [{ id: 7, uploaded_at: '2026-10-06T10:00:00Z', uploaded_by: 'Minh', epic: 'PAY-1100', name: 'TC_Sample_02.xlsx', task: TASK, function: 'Login', phase: 'ITA' }, { id: 8, uploaded_at: '2026-10-06T10:00:00Z', uploaded_by: 'Minh', epic: 'PAY-1100', name: 'TC_Sample_04.xlsx', task: null, function: null, phase: 'ITB' }],
   phases: ['ITA', 'ITB'],
   rows: [
     { scope_group: 'FPT', file_id: 7, device: 'iPhone 15', family: 'iPhone', counts: counts({ OK: 10, NG: 2, 'NG-OK': 1, Pending: 1, NYS: 6 }), total: 20, items: items(0, 20) },

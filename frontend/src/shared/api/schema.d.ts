@@ -3429,6 +3429,8 @@ export interface components {
             name: string;
             phase: string | null;
             task: string | null;
+            uploaded_at: string;
+            uploaded_by: string;
         };
         FileProgress: {
             already_up_to_date: boolean;
@@ -3446,6 +3448,7 @@ export interface components {
             cases: number;
             /** Format: int32 */
             changed: number;
+            counted_file: string | null;
             error: string | null;
             function: string | null;
             has_tool_data: boolean;
@@ -3453,6 +3456,7 @@ export interface components {
             id: number | null;
             name: string;
             phase: string | null;
+            same_name: string[];
             state: string;
             suggestion: components["schemas"]["Suggestion"] | null;
             task: string | null;
@@ -4488,6 +4492,7 @@ export interface components {
         SummaryView: {
             files: components["schemas"]["FileInfo"][];
             manage_scope: boolean;
+            needs_reason: string[];
             phases: string[];
             rows: components["schemas"]["SummaryRow"][];
             scopes: components["schemas"]["Group"][];

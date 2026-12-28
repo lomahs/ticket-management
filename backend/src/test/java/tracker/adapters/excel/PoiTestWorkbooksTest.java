@@ -14,6 +14,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -950,6 +954,34 @@ class PoiTestWorkbooksTest {
         try (var wb = org.apache.poi.ss.usermodel.WorkbookFactory.create(path.toFile(), null, true)) {
             assertThat(ExcelCells.text(wb.getSheet("Login").getRow(3), 6)).isEqualTo("Section 2");
         }
+    }
+
+    @Test
+    void concurrentCreatesFromTwoAnkenOnlyWriteTheSameWorkbookOnce() throws Exception {
+        Path file = workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "FPT", "OK")))).write(dir, "shared.xlsx");
+        var start = new CyclicBarrier(2);
+        Callable<TestWorkbooks.Detection> create = () -> {
+            start.await(5, TimeUnit.SECONDS);
+            return workbooks.toolData(file, config.labels(), Operation.CREATE);
+        };
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(create);
+            var second = pool.submit(create);
+            assertThat(List.of(first.get(), second.get())).flatExtracting(TestWorkbooks.Detection::issues)
+                    .extracting(ToolIssue::code).containsExactly(Code.TOOL_DATA_EXISTS);
+        }
+        assertThat(workbooks.read(file).cases()).hasSize(2);
+    }
+
+    @Test
+    void clearRefusesToBlankHeaderCells() throws IOException {
+        var block = row("Login", "iPhone", 2, 4, "A", "B", "C", "D", "E", "F", "G");
+        Path file = workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "FPT", "OK"))))
+                .toolData(List.of(block)).write(dir, "header.xlsx");
+        byte[] before = Files.readAllBytes(file);
+        assertThatThrownBy(() -> workbooks.planClear(file, config, Set.of()))
+                .isInstanceOf(TestWorkbooks.Failed.class).hasMessageContaining("below header row 2");
+        assertThat(Files.readAllBytes(file)).isEqualTo(before);
     }
 
     @Test

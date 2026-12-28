@@ -1,3 +1,5 @@
+import { Freshness, UnavailableFile } from './UploadInfo';
+import { fileName } from '../model/file';
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi } from '@tanstack/react-router';
 import { Fragment, useEffect, useState } from 'react';
@@ -55,14 +57,19 @@ function Daily({ target, members }: { target: ReportTarget; members: Schemas['Re
   const plan = daily.data.plan.filter((c) => ids == null || ids.has(c.file_id));
   // Daily counts only files with a Phase, so a file with none is not offered.
   const files = meta.data.files.filter((x) => x.phase != null && (ids == null || ids.has(x.id)));
+  if (f.file != null && !files.some((x) => x.id === f.file)) {
+    return <UnavailableFile clear={() => set({ file: undefined })} />;
+  }
   const p = pivot(rows, plan, { ...f, device, pic }, today, meta.data.statuses);
+  const contributing = new Set(p.dates.flatMap((date) => date.files.map((x) => x.fileId)));
   return (
     <>
       <section className="card" aria-label="Filters" style={{ padding: '12px 16px', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <PhasePicker phases={meta.data.phases} value={f.phase} onChange={(p) => set({ phase: p, file: undefined })} />
-        <select className="tc-select" aria-label="File" value={f.file ?? ''} style={{ width: 200 }} onChange={(e) => set({ file: e.target.value ? Number(e.target.value) : undefined })}>
+        <select className="tc-select" aria-label="File" title={files.find((x) => x.id === f.file)?.name}
+          value={f.file ?? ''} style={{ width: 200 }} onChange={(e) => set({ file: e.target.value ? Number(e.target.value) : undefined })}>
           <option value="">Every file</option>
-          {files.map((x) => <option key={x.id} value={x.id}>{target.group ? x.epic + ' · ' : ''}{x.name}</option>)}
+          {files.map((x) => <option key={x.id} value={x.id}>{target.group ? x.epic + ' · ' : ''}{fileName(x.name)}</option>)}
         </select>
         <select className="tc-select" aria-label="Device" value={device ?? ''} style={{ width: 180 }} onChange={(e) => set({ device: e.target.value || undefined })}>
           <option value="">Every device</option>
@@ -73,6 +80,7 @@ function Daily({ target, members }: { target: ReportTarget; members: Schemas['Re
           {pics.map((x) => <option key={x} value={x}>{x}</option>)}
         </select>
         <DateRangeField size="sm" from={f.from ?? ''} to={f.to ?? ''} onChange={(r) => set({ from: r.from || undefined, to: r.to || undefined })} />
+        <Freshness files={files} ids={contributing} group={target.group} />
         {(pic || device) && <span className="eyebrow tc-daily-row"><Icon name="info" size={12} />The plan is for each whole file, so it is hidden for one {pic ? 'PIC' : 'device'}.</span>}
       </section>
       {!p.days.length ? (
@@ -128,7 +136,7 @@ function DailyTable({ owners, p, files, statuses }: { owners?: FileOwners; p: Re
   const [closedDays, setClosedDays] = useState<string[]>([]);
   const [closedFiles, setClosedFiles] = useState<string[]>([]);
   const byId = new Map(files.map((f) => [f.id, f]));
-  const nameOf = (id: number) => byId.get(id)?.name ?? `File ${id}`;
+  const nameOf = (id: number) => fileName(byId.get(id)?.name ?? `File ${id}`);
   // A status left out of the total (Out Of Scope, Other) gets a column only when some row has it.
   const cols = statuses.filter((s) => !s.excluded || (p.totals.counts[s.key] ?? 0) > 0);
   const dates = sortDaily(p.dates, sort ?? NEWEST_FIRST, nameOf);
@@ -194,12 +202,12 @@ function DailyTable({ owners, p, files, statuses }: { owners?: FileOwners; p: Re
                           {owners && <AnkenCell owner={owners.get(x.fileId)} />}
                           <td colSpan={3}>
                             <span className="tc-daily-row" style={{ minWidth: 280 }}>
-                              {x.rows.length > 0 && (
+                              {x.rows.length > 0 ? (
                                 <IconButton icon={fileOpen ? 'chevron-down' : 'chevron-right'} size="sm" label={`${fileOpen ? 'Hide' : 'Show'} the devices of ${name} on ${ymd(d.date)}`}
                                   aria-expanded={fileOpen} onClick={() => setClosedFiles((c) => (fileOpen ? [...c, key] : c.filter((y) => y !== key)))} />
-                              )}
+                              ) : <span aria-hidden="true" className="tc-disclosure-slot" />}
                               <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-                                <span className="heading" style={{ fontWeight: 600 }}>{name}</span>
+                                <span className="heading" title={f?.name} style={{ fontWeight: 600 }}>{name}</span>
                                 <span className="eyebrow">{f?.task && f.function ? functionLabel(f.task, f.function) : 'Not linked to a function'}</span>
                               </span>
                             </span>

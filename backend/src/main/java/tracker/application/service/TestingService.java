@@ -7,6 +7,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -19,6 +20,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import tracker.application.service.TestingRuns.Batch;
@@ -59,6 +61,7 @@ import tracker.domain.AnkenScope;
 import tracker.domain.RuleError;
 import tracker.domain.Viewer;
 import tracker.domain.testing.ResultStatuses.Status;
+import tracker.domain.testing.TestFileNames;
 import tracker.domain.testing.TestLinks;
 import tracker.domain.testing.ScopeGroups.Group;
 import tracker.domain.testing.TestCase;
@@ -113,7 +116,7 @@ public class TestingService {
      * A file of the Tool screen.
      *
      * @param id      the uploaded file; null before its first upload
-     * @param state   new (not uploaded), changed (differs from the upload), same, missing (uploaded, not in the folder any
+     * @param state   new (not uploaded), duplicate (another copy counts), changed (differs from the upload), same, missing (uploaded, not in the folder any
      *                more: R5), error (cannot be read), uploaded (on the server before Load), untracked (excluded from operations)
      * @param cases   In Scope cases (R16), of the loaded file or else of the upload
      * @param changed cases whose result, test date or PIC differ from the upload, rows added or gone included
@@ -123,7 +126,7 @@ public class TestingService {
     public record FileRow(@Nullable Long id, String name, String state, boolean hasToolData, int blocks, int cases, int changed,
                           @Nullable String error, @Nullable String taskKey, @Nullable String task, @Nullable String function,
                           @Nullable String uploadedAt, @Nullable String uploadedBy, @Nullable String phase,
-                          @Nullable Suggestion suggestion) {
+                          @Nullable Suggestion suggestion, List<String> sameName, @Nullable String countedFile) {
     }
 
     /**
@@ -182,7 +185,8 @@ public class TestingService {
     }
 
     /** @param phase the file's effective phase, if any */
-    public record FileInfo(long id, String epic, String name, @Nullable String task, @Nullable String function, @Nullable String phase) {
+    public record FileInfo(long id, String epic, String name, @Nullable String task, @Nullable String function, @Nullable String phase,
+                           String uploadedAt, String uploadedBy) {
     }
 
     /**
@@ -190,7 +194,7 @@ public class TestingService {
      * @param showTotalItem Summary shows the Total Item column (config Result statuses)
      */
     public record SummaryView(boolean manageScope, boolean showTotalItem, List<Status> statuses, List<Group> scopes, List<FileInfo> files,
-                              List<SummaryRow> rows, List<String> phases) {
+                              List<SummaryRow> rows, List<String> phases, List<String> needsReason) {
     }
 
     public record FileView(FileInfo file, boolean manageScope, List<Status> statuses, List<Group> scopes,
@@ -240,9 +244,10 @@ public class TestingService {
         Preview p = preview(epic, path);
         TestingConfig c = config(epic);
         Map<String, TestFile> stored = new TreeMap<>(TestingWorkspace.NAME_ORDER);
-        files.forEach(f -> stored.put(f.name(), f));
         Map<Long, List<TestCase>> storedCases = repo.cases(epic);
         Set<String> untracked = repo.untracked(epic);
+        TestingCopies copies = new TestingCopies(p, files, untracked);
+        files.forEach(f -> stored.put(copies.primary(f.name()), f));
         Map<String, String> phases = j.phases();
         Set<List<String>> held = new HashSet<>();
         stored.values().forEach(f -> {
@@ -257,14 +262,16 @@ public class TestingService {
         List<FileRow> rows = new ArrayList<>();
         for (String name : names) {
             TestFile f = stored.get(name);
+            List<String> others = copies.others(name);
+            String counted = others.isEmpty() ? null : copies.primary(name);
             Loaded l = p == null ? null : p.files().get(name);
             List<TestCase> up = f == null ? List.of() : storedCases.getOrDefault(f.id(), List.of());
             if (untracked.contains(name)) {
                 // Left out of workbook actions; its last upload and link still count (2026-12-22).
                 if (l != null || f != null) rows.add(f == null
-                        ? new FileRow(null, name, "untracked", false, 0, 0, 0, null, null, null, null, null, null, null, null)
+                        ? new FileRow(null, name, "untracked", false, 0, 0, 0, null, null, null, null, null, null, null, null, others, counted)
                         : new FileRow(f.id(), name, "untracked", false, 0, TestFigures.functionCounts(up, c).total(), 0, null,
-                                f.taskKey(), j.taskName(f), f.functionName(), f.uploadedAt(), f.uploadedBy(), j.phaseOf(f), null));
+                                f.taskKey(), j.taskName(f), f.functionName(), f.uploadedAt(), f.uploadedBy(), j.phaseOf(f), null, others, counted));
                 continue;
             }
             String state;
@@ -285,7 +292,9 @@ public class TestingService {
             } else {
                 Read r = l.read();
                 changed = f == null ? 0 : changes(up, r.cases(), c.manageScope());
-                state = f == null ? "new" : changed > 0 || f.blocks() != r.blocks().size() ? "changed" : "same";
+                if (counted != null && !name.equals(counted)) state = "duplicate";
+                else if (f == null) state = "new";
+                else state = changed > 0 || f.blocks() != r.blocks().size() ? "changed" : "same";
                 cases = TestFigures.functionCounts(r.cases(), c).total();
                 tool = r.hasToolData();
                 blocks = r.blocks().size();
@@ -293,7 +302,7 @@ public class TestingService {
             rows.add(new FileRow(f == null ? null : f.id(), name, state, tool, blocks, cases, changed, l == null ? null : l.error(),
                     f == null ? null : f.taskKey(), f == null ? null : j.taskName(f), f == null ? null : f.functionName(),
                     f == null ? null : f.uploadedAt(), f == null ? null : f.uploadedBy(), f == null ? null : j.phaseOf(f),
-                    suggestion(name, f, free)));
+                    suggestion(name, f, free), others, counted));
         }
         return new SourceView(c.manageScope(), path, p == null ? null : p.loadedAt(), rows, j.phaseOrder());
     }
@@ -359,14 +368,15 @@ public class TestingService {
         boolean manageScope = repo.manageScope(epic);
         Preview previous = workspace.get(epic);
         Map<String, Path> paths = new TreeMap<>(TestingWorkspace.NAME_ORDER);
-        for (Path file : list(dir)) paths.put(nameOf(dir, file), file);
+        Map<String, FileTime> modified = new HashMap<>();
+        list(dir, paths, modified);
         Map<String, Loaded> files = new ConcurrentHashMap<>();
         return new Batch(Kind.LOAD, List.copyOf(paths.keySet()), name -> {
             Loaded loaded = read(paths.get(name), manageScope);
             files.put(name, loaded);
             return loaded.error() == null ? FileProgress.state(name, State.DONE)
                     : FileProgress.failed(name, ToolIssue.failure(Code.FILE_ERROR, loaded.error()));
-        }, () -> workspace.publish(epic, previous, new Preview(path, Instant.now(clock).toString(), files)));
+        }, () -> workspace.publish(epic, previous, new Preview(path, Instant.now(clock).toString(), files, modified, UUID.randomUUID())));
     }
 
     /** Stores the loaded files named, every loaded one with TOOL_DATA when none is named (R3), all or none; a file's link is kept. */
@@ -380,7 +390,8 @@ public class TestingService {
         boolean named = files != null && !files.isEmpty();
         String at = Instant.now(clock).toString();
         Map<String, Read> chosen = new LinkedHashMap<>();
-        for (String name : selection.names()) {
+        TestingCopies copies = new TestingCopies(selection.preview(), repo.files(epic), repo.untracked(epic));
+        for (String name : copies.uploads(selection.names())) {
             Loaded loaded = selection.preview().files().get(name);
             Read r = loaded.read();
             if (loaded.error() != null || r == null || !r.hasToolData()) {
@@ -422,9 +433,16 @@ public class TestingService {
 
     /** Removes an uploaded file, its cases and its link (R5). */
     public SourceView remove(AnkenScope scope, String epic, long fileId) {
-        fileOf(epic, fileId);
-        repo.remove(fileId);
-        return source(scope, epic);
+        return runs.exclusive(epic, () -> {
+            TestFile file = fileOf(epic, fileId);
+            Preview current = preview(epic, repo.folder(epic));
+            String key = TestFileNames.key(file.name());
+            if (current != null && current.files().keySet().stream().anyMatch(n -> TestFileNames.key(n).equals(key))) {
+                throw new Invalid(file.name() + " is still in the loaded folder", "id");
+            }
+            repo.remove(fileId);
+            return source(scope, epic);
+        });
     }
 
     /** The tracked Tasks of the anken and their Create functions. */
@@ -809,7 +827,7 @@ public class TestingService {
         config.scopes().groups().forEach(g -> groups.put(g.key(), g));
         if (modes.size() > 1) modes.get(false).scopes().groups().forEach(g -> groups.putIfAbsent(g.key(), g));
         return new SummaryView(managed, config.statuses().showTotalItem(), config.statuses().statuses(), List.copyOf(groups.values()),
-                files, rows, declared.stream().filter(used::contains).toList());
+                files, rows, declared.stream().filter(used::contains).toList(), config.statuses().needsReason());
     }
 
     /** The cases of the files with a Phase: "every phase" on Summary, Daily and Detail counts the same files. */
@@ -998,15 +1016,25 @@ public class TestingService {
     }
 
     /** The .xlsx files of the folder and its subfolders, as {@code test-management} found them: lock files (~$) and hidden ones left out. */
-    private static List<Path> list(Path dir) {
-        List<Path> out = new ArrayList<>();
+    private static void list(Path dir, Map<String, Path> paths, Map<String, FileTime> modified) {
         try {
             Files.walkFileTree(dir, new SimpleFileVisitor<>() {
                 @Override
-                public FileVisitResult visitFile(Path f, BasicFileAttributes attrs) {
+                public FileVisitResult preVisitDirectory(Path folder, BasicFileAttributes attrs) throws IOException {
+                    if (!folder.equals(dir) && (folder.getFileName().toString().startsWith(".") || Files.isHidden(folder))) {
+                        return FileVisitResult.SKIP_SUBTREE;
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public FileVisitResult visitFile(Path f, BasicFileAttributes attrs) throws IOException {
                     String n = f.getFileName().toString();
-                    if (attrs.isRegularFile() && n.toLowerCase().endsWith(".xlsx") && !n.startsWith("~$") && !n.startsWith(".")) {
-                        out.add(f);
+                    if (attrs.isRegularFile() && n.toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")
+                            && !n.startsWith("~$") && !n.startsWith(".") && !Files.isHidden(f)) {
+                        String name = nameOf(dir, f);
+                        paths.put(name, f);
+                        modified.put(name, attrs.lastModifiedTime());
                     }
                     return FileVisitResult.CONTINUE;
                 }
@@ -1020,8 +1048,6 @@ public class TestingService {
         } catch (IOException e) {
             throw new Invalid("The folder cannot be read: " + e.getMessage(), "path");
         }
-        out.sort(null);
-        return out;
     }
 
     private static String nameOf(Path dir, Path file) {
@@ -1035,6 +1061,10 @@ public class TestingService {
             if (manageScope && result.blocks().stream().anyMatch(block -> block.scopeCol().isEmpty())) {
                 // Keep the file checkable, but never upload a partial set of cases.
                 return new Loaded(result, "Missing Scope mapping. Run Check TOOL_DATA, then Update.");
+            }
+            if (result.hasToolData() && (result.blocks().isEmpty() || result.cases().isEmpty())) {
+                String reason = result.blocks().isEmpty() ? "TOOL_DATA has no blocks" : "No test case rows found";
+                return new Loaded(result, reason + ". Run Check TOOL_DATA, then Update.");
             }
             return new Loaded(result, null);
         } catch (TestWorkbooks.Failed e) {
@@ -1059,7 +1089,7 @@ public class TestingService {
     }
 
     private static FileInfo fileInfo(TestFile f, Jira jira) {
-        return new FileInfo(f.id(), f.epic(), f.name(), jira.taskName(f), f.functionName(), jira.phaseOf(f));
+        return new FileInfo(f.id(), f.epic(), f.name(), jira.taskName(f), f.functionName(), jira.phaseOf(f), f.uploadedAt(), f.uploadedBy());
     }
 
     /** Cases with any cell different between the upload and the file (result, date, PIC, scope, ticket, note…), rows added or gone included. */

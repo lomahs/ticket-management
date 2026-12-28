@@ -1,3 +1,4 @@
+import { UploadedAt } from './UploadInfo';
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link, useCanGoBack, useLocation, useRouter } from '@tanstack/react-router';
 import { useEffect, useMemo, useState } from 'react';
@@ -10,7 +11,7 @@ import { Loading, QueryError } from '../../../shared/ui/states';
 import { fileQuery } from '../api';
 import { testingAccess } from '../access';
 import { sortCases, type CaseKey } from '../model/detail';
-import { bySheet, caseCounts, inReach, lacksReason, REACH, sumRows, type Breakdown, type SheetFigures } from '../model/file';
+import { fileName, bySheet, caseCounts, inReach, lacksReason, REACH, sumRows, type Breakdown, type SheetFigures } from '../model/file';
 import { sortBy, type SortBy } from '../model/sort';
 import { counted } from '../model/summary';
 import { CaseTable } from './CaseTable';
@@ -86,8 +87,8 @@ function Workbook({ epic, view }: { epic: string; view: View }) {
     <>
       <div className="tc-file-heading">
         <div>
-          <h2 className="h1">{file.name}</h2>
-          <span className="muted">Uploaded results{file.phase && ` · ${file.phase}`}</span>
+          <h2 className="h1" title={file.name}>{fileName(file.name)}</h2>
+          <span className="muted">Uploaded <UploadedAt at={file.uploaded_at} /> by {file.uploaded_by}{file.phase && ` · ${file.phase}`}</span>
         </div>
         <span className="spacer" />
         {managed && <Select aria-label="Scope" value={scope ?? ''} onChange={(value) => set({ scope: value || undefined, sheet: undefined })}

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import { useMe } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
@@ -31,7 +31,7 @@ type Preview = { keep: string[]; results: ClearResult[] };
 const KEEP_PREF = 'testing.keep';
 
 /** In the folder now, so the workbook can be read and written. */
-const inFolder = (f: FileRow) => f.state === 'new' || f.state === 'changed' || f.state === 'same';
+const inFolder = (f: FileRow) => f.state === 'duplicate' || f.state === 'new' || f.state === 'changed' || f.state === 'same';
 const eligible = (f: FileRow) => inFolder(f) && !f.error;
 const selectableFile = (f: FileRow) => eligible(f) || (f.id != null && f.state !== 'untracked');
 /** Its results can be uploaded or cleared. */
@@ -39,10 +39,39 @@ const usable = (f: FileRow) => eligible(f) && f.has_tool_data;
 /** An empty Scope mapping can be repaired by Check and Update before uploading. */
 const checkable = (f: FileRow) => usable(f) || (f.state === 'error' && f.has_tool_data);
 
+const primary = (f: FileRow) => f.state !== 'duplicate';
+
+/** Use the counted path's position and phase even when a filter hides that row. */
+function groupFiles(files: FileRow[], visible: FileRow[], phases: string[]) {
+  const batches = new Map<string, FileRow[]>();
+  for (const file of visible) {
+    const key = file.counted_file ?? file.name;
+    const batch = batches.get(key) ?? [];
+    if (file.name === key) batch.unshift(file);
+    else batch.push(file);
+    batches.set(key, batch);
+  }
+  const byPhase = new Map<string | null, FileRow[]>();
+  for (const file of files) {
+    const batch = batches.get(file.name);
+    if (!batch) continue;
+    const group = byPhase.get(file.phase) ?? [];
+    group.push(...batch);
+    byPhase.set(file.phase, group);
+  }
+  const order = new Set([...phases, ...[...byPhase.keys()].filter((p): p is string => !!p).sort(), null]);
+  return [...order].map((phase) => ({ phase, files: byPhase.get(phase) ?? [] })).filter((g) => g.files.length);
+}
+
+const fold = (text: string) => text.normalize('NFC').toLowerCase();
+const matches = (f: FileRow, query: string) => !query || [f.name, f.task, f.task_key, f.function, f.phase]
+  .some((field) => field && fold(field).includes(query));
+const examples = (items: string[]) => [...items.slice(0, 3), ...(items.length > 3 ? [`and ${items.length - 3} more`] : [])].join(' · ');
+
 function reportWrites(toast: ReturnType<typeof useToast>, what: string, results: { error?: string | null }[]) {
   const failed = results.filter((r) => r.error);
   const written = results.length - failed.length;
-  const errors = failed.map((r) => r.error).join(' · ');
+  const errors = examples(failed.map((r) => r.error ?? ''));
   if (!failed.length) toast(what, 'success');
   else if (!written) toast(errors, true);
   else toast(`${what} in ${written} file${written === 1 ? '' : 's'} · ${failed.length} failed: ${errors}`, true);
@@ -58,7 +87,7 @@ const fileCount = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
 
 function nextSteps(files: FileRow[], results: Map<string, Result>, updates: string[]) {
   const create = files.filter(needsTool).length;
-  const upload = files.filter((f) => usable(f) && f.state !== 'same').length;
+  const upload = files.filter((f) => usable(f) && primary(f) && f.state !== 'same').length;
   const link = files.filter(needsLink).length;
   const errors = files.filter((f) => !updates.includes(f.name)
     && (f.error || f.state === 'error' || results.get(f.name)?.state === 'failed')).length;
@@ -108,7 +137,7 @@ function autoLinkMessage(results: Schemas['AutoLink'][]) {
     already: () => 'a function is linked already',
   };
   return [`Linked ${linked} of ${fileCount(results.length)}`,
-    ...results.filter((r) => r.outcome !== 'linked').map((r) => `${r.file}: ${why[r.outcome]?.(r) ?? r.outcome}`)].join(' · ');
+    examples(results.filter((r) => r.outcome !== 'linked').map((r) => `${r.file}: ${why[r.outcome]?.(r) ?? r.outcome}`))].join(' · ');
 }
 
 function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: {
@@ -165,29 +194,39 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
   const tabs: [View, string][] = loaded
     ? [['folder', 'In folder'], ['missing', 'Not in folder'], ['untracked', 'Not tracked']]
     : [['folder', 'On the server']];
-  const flagged = folder.filter((f) => f.error || f.state === 'error' || needsTool(f) || needsLink(f)
+  const flagged = folder.filter((f) => f.same_name?.length || f.error || f.state === 'error' || needsTool(f) || needsLink(f)
     || results.get(f.name)?.state === 'failed' || updates.includes(f.name));
-  const visible = attention ? flagged : views[tab];
+  const query = fold(search.q?.trim() ?? '');
+  const searchBox = useRef<HTMLDivElement>(null);
+  const find = (q: string) => void navigate({
+    search: (s) => ({ ...s, q: q || undefined }), replace: true, resetScroll: false,
+  });
+  const visible = (attention ? flagged : views[tab]).filter((f) => matches(f, query));
   // Load reports paths before they exist in Source. Keep them readable until the refreshed rows arrive.
   const known = new Set(files.map((f) => f.name));
-  const pending = feedback?.files.filter((r) => !known.has(r.file) && (!attention || r.state === 'failed')) ?? [];
-  const order = [...new Set([...phases, ...visible.map((f) => f.phase).filter((p): p is string => !!p).sort()])];
-  const groups = [...order, null].map((phase) => ({ phase, files: visible.filter((f) => (f.phase ?? null) === phase) })).filter((g) => g.files.length);
+  const pending = feedback?.files.filter((r) => !known.has(r.file) && fold(r.file).includes(query) && (!attention || r.state === 'failed')) ?? [];
+  const groups = groupFiles(files, visible, phases);
   const selectable = views[tab].filter(selectableFile).map((f) => f.name);
   const selected = picked.filter((name) => selectable.includes(name));
+  const shownPicks = visible.filter(selectableFile).map((f) => f.name);
+  const checked = shownPicks.filter((name) => selected.includes(name)).length;
   const uploads = files.filter((f): f is FileRow & { id: number } => f.id != null && selected.includes(f.name));
   const linkIds = uploads.map((f) => f.id);
   const common = uploads.every((f) => f.phase === uploads[0]?.phase) ? uploads[0]?.phase : null;
   const hidden = selected.filter((name) => !visible.some((f) => f.name === name)).length;
   const targets = files.filter((f) => eligible(f) && (!selected.length || selected.includes(f.name)));
   const chosen = targets.filter(usable).map((f) => f.name);
+  // A checked but unusable primary must not turn a bulk selection into a manual promotion.
+  const blocked = new Set(files.filter((f) => selected.includes(f.name) && !usable(f)).map((f) => f.name));
+  const uploadTargets = targets.filter((f) => usable(f) && (selected.length ? !blocked.has(f.counted_file ?? f.name) : primary(f)));
+  const uploadCount = new Set(uploadTargets.map((f) => f.counted_file ?? f.name)).size;
   const missing = targets.filter(needsTool).map((f) => f.name);
-  const lastUpload = files.filter((f) => f.uploaded_at).sort((a, b) => (b.uploaded_at ?? '').localeCompare(a.uploaded_at ?? ''))[0];
+  const lastUpload = files.filter((f) => f.uploaded_at).sort((a, b) => Date.parse(b.uploaded_at ?? '') - Date.parse(a.uploaded_at ?? ''))[0];
   const fail = (e: unknown) => toast(errorMessage(e), true);
   const refreshAfterWrite = useCallback(() => qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey }), [epic, qc]);
   const linking = link.isPending || setPhase.isPending || setTask.isPending || autoLink.isPending;
   const busy = linking || !!run?.running || start.isPending || setFolder.isPending || upload.isPending || (write && current.isPending)
-    || untrack.isPending || track.isPending || setManageScope.isPending;
+    || untrack.isPending || track.isPending || setManageScope.isPending || remove.isPending;
   const toggleScope = async () => {
     const next = await setManageScope.mutateAsync(!view.manage_scope);
     setPicked([]);
@@ -199,8 +238,9 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
   const confirmRemoval = async (f: FileRow) => {
     if (f.state === 'missing') {
       if (f.id == null) return;
-      await remove.mutateAsync(f.id);
+      await remove.mutateAsync(f.id).finally(() => setRemoving(null));
       toast(`${f.name} removed`, 'success');
+      return;
     } else {
       await untrack.mutateAsync(f.name);
       setPicked((names) => names.filter((name) => name !== f.name));
@@ -247,14 +287,17 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
     if (run.kind !== 'check') void refreshAfterWrite();
   }, [run, current.isFetching, current.isError, epic, resultKey, refreshAfterWrite, toast]);
 
-  const send = (target: string | string[]) => {
-    const names = typeof target === 'string' ? [target] : target.length ? target : files.filter(usable).map((f) => f.name);
-    void upload.mutateAsync(typeof target === 'string' ? [target] : target).then((next) => {
-      if (Array.isArray(target)) setPicked([]);
-      toast('Results uploaded', 'success');
-      // Only uploads with no Phase are asked about: a linked file keeps its Phase, Task and function.
-      const ids = next.files.filter((f) => names.includes(f.name) && f.id != null && !f.phase).map((f) => f.id as number);
-      setAsking(ids.length ? ids : null);
+  const send = (target?: string) => {
+    const names = target ? [target] : uploadTargets.map((f) => f.name);
+    if (!names.length) return;
+    // Only the explicit Upload all action may send the empty-list sentinel.
+    void upload.mutateAsync(target || selected.length ? names : []).then((next) => {
+      if (!target) setPicked([]);
+      const uploaded = next.files.filter((f) => names.includes(f.name) && usable(f) && f.id != null);
+      const ids = new Set(uploaded.map((f) => f.id));
+      toast(ids.size ? `Uploaded ${fileCount(ids.size)}` : 'No results uploaded', ids.size ? 'success' : true);
+      const unphased = [...new Set(uploaded.flatMap((f) => f.id != null && !f.phase ? [f.id] : []))];
+      setAsking(unphased.length ? unphased : null);
     }, fail);
   };
   const linkUploads = async (ids: number[], phase: string, task: string) => {
@@ -304,6 +347,14 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
                 <Icon name="triangle-alert" size={14} /> Needs attention · {flagged.length}
               </button>
             )}
+            <div ref={searchBox} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-1)', flex: '1 1 220px', maxWidth: 320, minWidth: 0 }}>
+              <TextField size="sm" iconBefore="search" aria-label="Search files" placeholder="File, Task, function or Phase"
+                value={search.q ?? ''} onChange={find} style={{ flex: 1, minWidth: 0 }} />
+              {search.q && <IconButton size="sm" icon="x" label="Clear file search" onClick={() => {
+                find('');
+                searchBox.current?.querySelector('input')?.focus();
+              }} />}
+            </div>
           </div>
           {write && selected.length > 0 && (
             <div className="tc-tool-line">
@@ -338,9 +389,9 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
                   </Button>
                 </div>
                 <div className="tc-tool-group">
-                  <Button appearance={!missing.length && chosen.length ? 'primary' : 'secondary'} size="sm" iconBefore="upload-cloud"
-                    disabled={busy || !chosen.length} onClick={() => send(selected.length ? chosen : [])}>
-                    {selected.length ? `Upload ${fileCount(chosen.length)}` : loaded ? 'Upload all results' : 'Upload results'}
+                  <Button appearance={!missing.length && uploadCount ? 'primary' : 'secondary'} size="sm" iconBefore="upload-cloud"
+                    disabled={busy || !uploadCount} onClick={() => send()}>
+                    {selected.length ? `Upload ${fileCount(uploadCount)}` : loaded ? 'Upload all results' : 'Upload results'}
                   </Button>
                   {loaded && (
                     <Menu label="More actions" disabled={busy || !chosen.length || !canClear}
@@ -373,9 +424,13 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
               <tr>
                 {write && (
                   <th className="tc-tool-select">
-                    <input type="checkbox" aria-label="Select every file" disabled={!selectable.length}
-                      checked={selectable.length > 0 && selected.length === selectable.length}
-                      onChange={(e) => setPicked(e.target.checked ? selectable : [])} />
+                    <input type="checkbox" aria-label="Select every file shown" disabled={!shownPicks.length}
+                      ref={(el) => { if (el) el.indeterminate = checked > 0 && checked < shownPicks.length; }}
+                      checked={checked > 0 && checked === shownPicks.length}
+                      onChange={(e) => {
+                        const on = e.target.checked;
+                        setPicked((old) => on ? [...new Set([...old, ...shownPicks])] : old.filter((n) => !shownPicks.includes(n)));
+                      }} />
                   </th>
                 )}
                 <th>File and function</th><th className="tc-tool-status">Status</th>
@@ -396,7 +451,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
                   <tr className="tc-phase" key={'phase:' + (g.phase ?? '')}>
                     <td colSpan={columns}>
                       <b>{g.phase ?? 'No phase'}</b> · {fileCount(g.files.length)}
-                      {g.phase == null && ' · link a Phase to include results in Summary'}
+                      {g.phase == null && g.files.some((f) => !f.counted_file || f.name === f.counted_file) && ' · link a Phase to include results in Summary'}
                     </td>
                   </tr>,
                   ...g.files.map((f) => (
@@ -418,7 +473,8 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
           </table>
           {!visible.length && !(tab === 'folder' && pending.length) && (
             <div className="empty-row">
-              {tab !== 'folder' || attention ? 'No file here.'
+              {query ? 'No files match. Clear the search or change the filters.'
+                : tab !== 'folder' || attention ? 'No file here.'
                 : !view.path ? 'Pick the folder of this anken’s test case files, then Load.'
                   : !loaded ? 'Load the folder to read its test case files.'
                     : 'No .xlsx file in the folder yet. Load it again after adding test case files.'}
@@ -427,7 +483,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
         </div>
       </section>
       {removing && (
-        <RemoveDialog f={removing} busy={removing.state === 'missing' ? remove.isPending : busy} close={() => setRemoving(null)}
+        <RemoveDialog f={removing} busy={busy} close={() => setRemoving(null)}
           confirm={() => void confirmRemoval(removing).catch(fail)} />
       )}
     </>
@@ -500,6 +556,8 @@ function fileStatus(f: FileRow, run: Run | null, result: Result | undefined, can
     return chip('Cannot read file', 'failed', 'triangle-alert', checkable(f) ? 'Run Check TOOL_DATA' : 'Fix the workbook and Load again');
   }
   if (needsTool(f)) return chip('Needs TOOL_DATA', 'attention', 'triangle-alert', f.id == null ? 'New · Not uploaded' : 'No TOOL_DATA');
+  if (f.state === 'duplicate') return chip('Not counted', 'muted', 'eye-off', '');
+  if (f.state === 'changed' && !f.changed) return chip('TOOL_DATA changed', 'ready', 'upload', '');
   if (f.state === 'new') return chip('Ready to upload', 'ready', 'upload', 'New');
   if (f.state === 'changed') return chip(`Changed ${f.changed}`, 'ready', 'upload',
     `${f.changed} ${f.changed === 1 ? 'result differs' : 'results differ'} from the upload`);
@@ -518,6 +576,7 @@ function Workbook({ epic, file: f, phases, onPhase, tasks, write, canConfigure, 
   const [picker, setPicker] = useState<'idle' | 'editing' | 'closed'>('idle');
   const editing = picker === 'editing';
   const status = fileStatus(f, run, result, canUpdate);
+  const otherPaths = f.same_name?.filter((path) => path !== f.counted_file) ?? [];
   const readable = f.state !== 'missing' && f.state !== 'untracked' && f.state !== 'error' && !f.error;
   const linked = f.task && f.function ? functionLabel(f.task, f.function) : f.task ? `${f.task} · Function not linked` : null;
   const canDetect = !!f.phase && !!f.task_key && !f.function;
@@ -529,6 +588,7 @@ function Workbook({ epic, file: f, phases, onPhase, tasks, write, canConfigure, 
   const edit = () => setPicker('editing');
   const next = () => {
     if (f.state === 'untracked') return action('Track again', track);
+    if (f.state === 'duplicate' && usable(f)) return action('Upload this copy', upload);
     if (canUpdate) return action('Update', () => process('update'));
     if (needsTool(f)) return action(retry ? 'Retry' : 'Create', tool);
     if (checkable(f) && (result?.state === 'failed' || f.state === 'error')) return action('Check', tool);
@@ -552,6 +612,14 @@ function Workbook({ epic, file: f, phases, onPhase, tasks, write, canConfigure, 
           {f.id == null ? f.name : <Link className="tc-count" to="/testing/file" state={{ testingOrigin: 'tool' }}
             search={{ anken: epic, file: f.id, phase: f.phase ?? undefined }}>{f.name}</Link>}
         </div>
+        {f.counted_file && (
+          <div className="tc-tool-line" title={['Counted: ' + f.counted_file, ...otherPaths].join('\n')}>
+            <span className="tc-chip" data-tone="attention"><Icon name="triangle-alert" size={14} />Same file name</span>
+            <span>{f.counted_file === f.name ? 'Counted' : 'Using ' + f.counted_file}</span>
+            {otherPaths.length > 0 && <span className="eyebrow">Also in {otherPaths.slice(0, 3).join(', ')}
+              {otherPaths.length > 3 && ` and ${otherPaths.length - 3} more`}</span>}
+          </div>
+        )}
         {f.id != null && (
           editing && write && f.state !== 'untracked' ? <LinkPicker file={f} phases={phases} onPhase={onPhase} tasks={tasks} busy={linking} onTask={onTask} onFunction={onFunction} close={() => setPicker('closed')} />
             : <div className="tc-tool-line">
@@ -600,7 +668,7 @@ function RowMenu({ f, busy, tool, clear, remove, track }: {
   if (missing && f.id == null) return null;
   const label = `Actions for ${f.name}`;
   return (
-    <Menu label={label} disabled={busy && !missing}
+    <Menu label={label} disabled={busy}
       button={(props) => <IconButton {...props} label={label} icon="ellipsis" size="sm" />}>
       {(close) => (
         <>

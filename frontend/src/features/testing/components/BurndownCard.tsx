@@ -1,3 +1,4 @@
+import { fileName } from '../model/file';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useMeta } from '../../../shared/api/queries';
@@ -12,6 +13,7 @@ import { functionLabel } from '../model/tone';
 export function BurndownCard({ target, file, phase, files }: { target: ReportTarget; file?: number; phase?: string; files: Schemas['FileInfo'][] }) {
   const today = useMeta().data?.today;
   const q = useQuery(burndownQuery(target, file, phase));
+  const point = q.data?.chart.days.find((d) => d.date === today);
   const [how, setHow] = useState(false);
   const byId = new Map(files.map((f) => [f.id, f]));
   // Linked files with no Create plan stay out of Plan and Actual (2026-12-20): they are listed so the link gets fixed.
@@ -29,6 +31,7 @@ export function BurndownCard({ target, file, phase, files }: { target: ReportTar
         </span>
       </div>
       <div style={{ padding: '14px 16px 12px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {point && point.actual_remaining != null && <span className="heading">{variance(point.plan_remaining, point.actual_remaining)}</span>}
         {how && (
           <p className="eyebrow" style={{ margin: 0, maxWidth: '80ch' }}>
             Cases left to test from the day before the start. Plan: the cases of a function ÷ its Create Plan Estimation × the Create
@@ -39,8 +42,11 @@ export function BurndownCard({ target, file, phase, files }: { target: ReportTar
           <div className="tc-warn" role="status">
             <Icon name="triangle-alert" size={14} />
             <span>
-              Missing a Create plan link, so left out of Plan and Actual: {unplanned.map((f) => (target.group ? f.epic + ' · ' : '') + (f.task && f.function
-                ? `${f.name} (${functionLabel(f.task, f.function)})` : f.name)).join(', ')}. Plan the function's Create step on the Detail
+              Missing a Create plan link, so left out of Plan and Actual: {unplanned.map((f, index) => (
+                <span key={f.id}>{index > 0 && ', '}
+                  <span title={f.name}>{target.group && f.epic + ' · '}{fileName(f.name)}</span>{f.task && f.function && ' (' + functionLabel(f.task, f.function) + ')'}
+                </span>
+              ))}. Plan the function's Create step on the Detail
               plan or give its Create sub-task an estimate.
             </span>
           </div>
@@ -67,4 +73,12 @@ function chartOf(b: Schemas['Burndown'], today: string): Schemas['BurndownChart'
       logged_h: k && d.actual_remaining != null && days[k - 1].actual_remaining != null ? (days[k - 1].actual_remaining ?? 0) - d.actual_remaining : 0,
     })),
   };
+}
+
+function variance(plan: number, actual: number) {
+  const planned = Math.round(plan);
+  const remaining = Math.round(actual);
+  const gap = remaining - planned;
+  const difference = gap === 0 ? 'on plan' : `${Math.abs(gap)} ${Math.abs(gap) === 1 ? 'case' : 'cases'} ${gap > 0 ? 'behind' : 'ahead of'} plan`;
+  return `Plan ${planned} left · Actual ${remaining} left · ${difference}`;
 }

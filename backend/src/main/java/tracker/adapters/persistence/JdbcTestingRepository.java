@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import tracker.application.ports.TestingRepository;
 import tracker.domain.testing.TestCase;
+import tracker.domain.testing.TestFileNames;
 
 @Repository
 class JdbcTestingRepository implements TestingRepository {
@@ -91,13 +92,14 @@ class JdbcTestingRepository implements TestingRepository {
     @Override
     @Transactional
     public long upload(String epic, String name, int blocks, List<TestCase> cases, String by, String at) {
-        jdbc.sql("""
-                INSERT INTO test_file (epic_key, name, blocks, uploaded_at, uploaded_by) VALUES (:epic, :name, :blocks, :at, :by)
-                ON CONFLICT (epic_key, name) DO UPDATE SET blocks = excluded.blocks, uploaded_at = excluded.uploaded_at,
-                    uploaded_by = excluded.uploaded_by
-                """).param("epic", epic).param("name", name).param("blocks", blocks).param("at", at).param("by", by).update();
-        long id = jdbc.sql("SELECT id FROM test_file WHERE epic_key = :epic AND name = :name").param("epic", epic).param("name", name)
-                .query(Long.class).single();
+        long id = jdbc.sql("""
+                INSERT INTO test_file (epic_key, name, name_key, blocks, uploaded_at, uploaded_by)
+                VALUES (:epic, :name, :key, :blocks, :at, :by)
+                ON CONFLICT (epic_key, name_key) DO UPDATE SET name = excluded.name, blocks = excluded.blocks,
+                    uploaded_at = excluded.uploaded_at, uploaded_by = excluded.uploaded_by
+                RETURNING id
+                """).param("epic", epic).param("name", name).param("key", TestFileNames.key(name))
+                .param("blocks", blocks).param("at", at).param("by", by).query(Long.class).single();
         jdbc.sql("DELETE FROM test_case WHERE file_id = :id").param("id", id).update();
         if (!cases.isEmpty()) {
             template.batchUpdate("""

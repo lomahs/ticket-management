@@ -35,6 +35,7 @@ export const testDailySearch = z.object({
  */
 export const testDetailSearch = z.object({
   ...report,
+  missing: z.enum(['reason', 'data']).optional().catch(undefined),
   phased: z.boolean().optional().catch(undefined),
   sheet: z.union([z.string().min(1), z.array(z.string()).min(1)]).optional().catch(undefined),
   phase, status: words, scope: words, file: fileId, device: z.string().optional().catch(undefined), family: z.string().optional().catch(undefined),
@@ -57,5 +58,6 @@ export const testConfigSearch = z.object({
 
 export const testToolSearch = z.object({
   view: z.enum(['folder', 'missing', 'untracked']).optional().catch(undefined),
+  q: z.string().optional().catch(undefined),
   attention: z.boolean().optional().catch(undefined),
 });

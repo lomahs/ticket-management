@@ -13,6 +13,7 @@ import static tracker.TestWorkbookFiles.workbook;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -146,6 +147,151 @@ class TestingServiceTest {
         assertThatThrownBy(() -> testing.remove(both, other, id)).isInstanceOf(tracker.application.AppError.NotFound.class);
         assertThatThrownBy(() -> testing.link(both, other, id, null)).isInstanceOf(tracker.application.AppError.NotFound.class);
         assertThat(rowOf("TC_A.xlsx").state()).isEqualTo("same");
+    }
+
+    @Test
+    void movingTheFolderRootKeepsOneUploadAndItsLink() throws IOException {
+        jiraPhases();
+        Path child = Files.createDirectory(dir.resolve("ITA"));
+        Files.move(file("Login.xlsx", 3, 1), child.resolve("Login.xlsx"));
+        testing.setFolder(SCOPE, EPIC, child.toString());
+        testing.load(SCOPE, EPIC);
+        long id = testing.upload(SCOPE, EPIC, List.of(), PIM).files().getFirst().id();
+        testing.setPhase(SCOPE, EPIC, List.of(id), "ITA");
+        testing.setTask(SCOPE, EPIC, List.of(id), ITA);
+        testing.link(SCOPE, EPIC, id, "Login");
+        var daily = testing.daily(SCOPE, EPIC);
+        var chart = testing.burndown(SCOPE, EPIC, null, null).chart();
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        assertThat(testing.load(SCOPE, EPIC).files()).singleElement()
+                .extracting(FileRow::id, FileRow::name, FileRow::state, FileRow::phase, FileRow::taskKey, FileRow::function)
+                .containsExactly(id, "ITA/Login.xlsx", "same", "ITA", ITA, "Login");
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
+        assertThat(repo.files(EPIC)).singleElement().extracting(TestingRepository.TestFile::name).isEqualTo("ITA/Login.xlsx");
+        assertThat(testing.functions(SCOPE, EPIC)).singleElement().satisfies(f -> {
+            assertThat(f.fileId()).isEqualTo(id);
+            assertThat(f.counts().total()).isEqualTo(3);
+        });
+        assertThat(testing.cases(SCOPE, EPIC, List.of())).hasSize(4);
+        assertThat(testing.daily(SCOPE, EPIC)).isEqualTo(daily);
+        assertThat(testing.burndown(SCOPE, EPIC, null, null).chart()).isEqualTo(chart);
+    }
+
+    @Test
+    void duplicatesUseTheLoadedTimeThenPathAndAnExplicitPromotionKeepsTheLink() throws IOException {
+        jiraPhases();
+        for (String folder : List.of("A", "B", "C")) Files.createDirectory(dir.resolve(folder));
+        String a = "A/Login.xlsx", b = "B/login.XLSX", c = "C/Login.xlsx";
+        Files.setLastModifiedTime(file(a, 1, 1), FileTime.fromMillis(10000));
+        Files.setLastModifiedTime(file(b, 2, 1), FileTime.fromMillis(20000));
+        Files.setLastModifiedTime(file(c, 3, 1), FileTime.fromMillis(20000));
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        assertThat(testing.load(SCOPE, EPIC).files()).extracting(FileRow::state, FileRow::countedFile)
+                .containsExactly(tuple("duplicate", b), tuple("new", b), tuple("duplicate", b));
+        assertThat(rowOf(a).sameName()).containsExactlyInAnyOrder(b, c);
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
+        long id = rowOf(b).id();
+        assertThat(repo.cases(EPIC, id)).hasSize(3);
+        testing.setPhase(SCOPE, EPIC, List.of(id), "ITA");
+        testing.setTask(SCOPE, EPIC, List.of(id), ITA);
+        testing.link(SCOPE, EPIC, id, "Login");
+        testing.upload(SCOPE, EPIC, List.of(c, a), PIM);
+        assertThat(rowOf(c).id()).isEqualTo(id);
+        assertThat(repo.cases(EPIC, id)).hasSize(4);
+        testing.upload(SCOPE, EPIC, List.of(a), PIM);
+        testing.load(SCOPE, EPIC);
+        testing.upload(SCOPE, EPIC, List.of(b, a, c), PIM);
+        assertThat(rowOf(a)).extracting(FileRow::id, FileRow::function, FileRow::state).containsExactly(id, "Login", "same");
+        assertThat(rowOf(b)).extracting(FileRow::id, FileRow::state).containsExactly(null, "duplicate");
+        assertThat(repo.files(EPIC)).hasSize(1);
+        assertThat(repo.cases(EPIC, id)).hasSize(2);
+        Files.writeString(dir.resolve(a), "broken");
+        testing.load(SCOPE, EPIC);
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
+        assertThat(rowOf(a)).extracting(FileRow::id, FileRow::state).containsExactly(id, "error");
+        assertThat(repo.cases(EPIC, id)).hasSize(2);
+    }
+
+    @Test
+    void createAndUpdateOnOtherCopiesKeepTheChoiceFromLoad() throws IOException {
+        Files.createDirectory(dir.resolve("old"));
+        Files.createDirectory(dir.resolve("older"));
+        Path a = file("A.xlsx", 1, 0);
+        Path b = file("old/A.xlsx", 2, 0);
+        Path c = workbook().sheet("Login", twoDeviceSheet(List.of(row(1, "FPT")))).write(dir, "older/A.xlsx");
+        Files.setLastModifiedTime(a, FileTime.fromMillis(20000));
+        for (Path path : List.of(b, c)) Files.setLastModifiedTime(path, FileTime.fromMillis(10000));
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        testing.load(SCOPE, EPIC);
+        assertThat(testing.toolData(SCOPE, EPIC, List.of("older/A.xlsx"), Operation.CREATE).getFirst().state()).isEqualTo(State.DONE);
+        assertThat(testing.toolData(SCOPE, EPIC, List.of("old/A.xlsx"), Operation.UPDATE).getFirst().state()).isEqualTo(State.DONE);
+        assertThat(rowOf("old/A.xlsx").blocks()).isEqualTo(2);
+        assertThat(rowOf("older/A.xlsx").blocks()).isEqualTo(2);
+        assertThat(testing.source(SCOPE, EPIC).files()).allMatch(f -> f.countedFile().equals("A.xlsx"));
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
+        assertThat(rowOf("A.xlsx").id()).isNotNull();
+    }
+
+    @Test
+    void untrackingIsPerPathAndRemoveRefusesEvenAnUntrackedCopy() throws IOException {
+        long id = uploaded("A.xlsx", 1, 0);
+        Files.createDirectory(dir.resolve("other"));
+        file("other/a.xlsx", 2, 1);
+        testing.load(SCOPE, EPIC);
+        assertThatThrownBy(() -> testing.remove(SCOPE, EPIC, id)).isInstanceOf(Invalid.class);
+        testing.untrack(SCOPE, EPIC, "A.xlsx", PIM);
+        assertThat(rowOf("A.xlsx").id()).isNull();
+        assertThat(rowOf("other/a.xlsx").id()).isEqualTo(id);
+        testing.untrack(SCOPE, EPIC, "other/a.xlsx", PIM);
+        Files.delete(dir.resolve("A.xlsx"));
+        testing.load(SCOPE, EPIC);
+        assertThat(rowOf("other/a.xlsx")).extracting(FileRow::state, FileRow::id).containsExactly("untracked", id);
+        assertThatThrownBy(() -> testing.remove(SCOPE, EPIC, id)).isInstanceOf(Invalid.class);
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
+        assertThat(repo.cases(EPIC, id)).hasSize(2);
+        testing.track(SCOPE, EPIC, "other/a.xlsx");
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
+        assertThat(repo.cases(EPIC, id)).hasSize(3);
+    }
+
+    @Test
+    void noBlocksAndNoRowsCannotReplaceResultsButNysAndJpAreValid() {
+        long id = uploaded("A.xlsx", 2, 1);
+        var saved = repo.cases(EPIC, id);
+        var block = row("Login", "Phone", 3, 3, "A", "B", "C", "D", "E", "F", "G");
+        for (boolean noBlocks : List.of(true, false)) {
+            workbook().sheet("Login", twoDeviceSheet(List.of(row(1, null))))
+                    .toolData(noBlocks ? List.of() : List.of(block)).write(dir, "A.xlsx");
+            testing.load(SCOPE, EPIC);
+            assertThat(rowOf("A.xlsx").hasToolData()).isTrue();
+            assertThat(rowOf("A.xlsx").error()).contains("Check TOOL_DATA");
+            assertThatThrownBy(() -> testing.upload(SCOPE, EPIC, List.of("A.xlsx"), PIM)).isInstanceOf(Invalid.class);
+            testing.upload(SCOPE, EPIC, List.of(), PIM);
+            assertThat(repo.cases(EPIC, id)).isEqualTo(saved);
+        }
+        for (String scope : List.of("FPT", "JP")) {
+            workbook().sheet("Login", twoDeviceSheet(List.of(row(1, scope))))
+                    .toolData(List.of(block)).write(dir, "A.xlsx");
+            testing.load(SCOPE, EPIC);
+            testing.upload(SCOPE, EPIC, List.of("A.xlsx"), PIM);
+            assertThat(repo.cases(EPIC, id)).singleElement().satisfies(tc -> {
+                assertThat(tc.scope()).isEqualTo(scope);
+                assertThat(tc.result()).isEmpty();
+            });
+        }
+    }
+
+    @Test
+    void hiddenSubtreesDoNotCompeteWithVisibleFiles() throws IOException {
+        Files.createDirectories(dir.resolve(".backup/archive"));
+        file(".backup/archive/A.xlsx", 2, 1);
+        file("A.xlsx", 1, 1);
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        assertThat(testing.load(SCOPE, EPIC).files()).singleElement().satisfies(row -> {
+            assertThat(row.name()).isEqualTo("A.xlsx");
+            assertThat(row.sameName()).isEmpty();
+            assertThat(row.countedFile()).isNull();
+        });
     }
 
     @Test

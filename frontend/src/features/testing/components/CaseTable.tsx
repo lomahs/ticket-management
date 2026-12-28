@@ -1,3 +1,4 @@
+import { fileName } from '../model/file';
 import type { Schemas } from '../../../shared/api/types';
 import { Icon } from '../../../shared/ds';
 import { ymd } from '../../../shared/format/dates';
@@ -37,7 +38,7 @@ export function CaseTable({ rows, files, owners, statuses, manageScope, sort, on
           {rows.map((c) => (
             <tr key={`${c.file_id}|${c.sheet}|${c.device}|${c.row}`}>
               {owners && <AnkenCell owner={owners.get(c.file_id)} />}
-              {files && <td className="ellipsis" style={{ maxWidth: 200 }} title={files.get(c.file_id)}>{files.get(c.file_id) ?? c.file_id}</td>}
+              {files && <td className="ellipsis" style={{ maxWidth: 200 }} title={files.get(c.file_id)}>{fileName(files.get(c.file_id) ?? String(c.file_id))}</td>}
               <td style={{ whiteSpace: 'nowrap' }}>{c.sheet} <span className="muted mono">· {c.row}</span></td>
               <td>{c.device}</td>
               <td className="mono">{c.case_no}</td>

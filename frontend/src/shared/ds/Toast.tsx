@@ -21,7 +21,7 @@ export function Toast({ icon = 'circle-check', title, children, onClose, style }
     >
       {icon && <Icon name={icon} size={20} style={{ marginTop: 1 }} />}
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
-        {title && <div style={{ font: 'var(--fw-semibold) var(--fs-small)/var(--lh-small) var(--font-text)' }}>{title}</div>}
+        {title && <div style={{ font: 'var(--fw-semibold) var(--fs-small)/var(--lh-small) var(--font-text)', overflowWrap: 'anywhere' }}>{title}</div>}
         {children && <div style={{ font: 'var(--type-small)', opacity: 0.85 }}>{children}</div>}
       </div>
       {onClose && (

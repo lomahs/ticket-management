@@ -133,7 +133,7 @@ class TestingPersistenceTest {
         long id = repo.upload(EPIC, name, 1, List.of(tc(3, "OK")), "Minh", AT);
         repo.setTask(id, "PAY-9101", "ITA Execute");
         repo.link(id, "Login");
-        repo.upload(EPIC, "ITB/A.xlsx", 1, List.of(), "Minh", AT);
+        assertThat(repo.upload(EPIC, "ITB/A.xlsx", 1, List.of(tc(4, "NG")), "Minh", AT)).isEqualTo(id);
         repo.upload("PAY-2000", name, 1, List.of(), "Minh", AT);
         assertThatThrownBy(() -> repo.untrack(EPIC, name, null, AT)).isInstanceOf(DataAccessException.class);
         assertThat(repo.cases(EPIC)).containsKey(id);
@@ -142,10 +142,19 @@ class TestingPersistenceTest {
         repo.untrack(EPIC, name, "Lan", AT);
         assertThat(repo.untracked(EPIC)).containsExactly(name);
         assertThat(repo.files(EPIC)).extracting(TestFile::name, TestFile::functionName)
-                .containsExactlyInAnyOrder(tuple(name, "Login"), tuple("ITB/A.xlsx", null));
+                .containsExactly(tuple("ITB/A.xlsx", "Login"));
         assertThat(repo.cases(EPIC, id)).hasSize(1);
         assertThat(repo.files("PAY-2000")).extracting(TestFile::name).containsExactly(name);
         assertThat(repo.untracked("PAY-2000")).isEmpty();
+    }
+
+    @Test
+    void canonicalNameIsStoredAndSuffixesStayDistinct() {
+        long id = repo.upload(EPIC, "old/カ\u3099.XLSX", 1, List.of(tc(3, "OK")), "Lan", AT);
+        assertThat(repo.upload(EPIC, "ガ.xlsx", 1, List.of(tc(3, "NG")), "An", AT)).isEqualTo(id);
+        assertThat(repo.upload(EPIC, "ガ (1).xlsx", 1, List.of(tc(3, "NG")), "An", AT)).isNotEqualTo(id);
+        assertThat(jdbc.sql("SELECT name_key FROM test_file WHERE epic_key=? ORDER BY id").param(EPIC)
+                .query(String.class).list()).containsExactly("ガ.xlsx", "ガ (1).xlsx");
     }
 
     @Test

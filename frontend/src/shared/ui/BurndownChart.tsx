@@ -77,7 +77,7 @@ export function BurndownChart({ b, today, todayLabel = 'Today', height = 320, em
         {[0, 1, 2, 3].map((i) => <div key={i} style={{ position: 'absolute', left: 0, right: 0, top: i * 25 + '%', borderTop: '1px solid var(--border-subtle)', pointerEvents: 'none' }} />)}
         {showToday && (
           <div style={{ position: 'absolute', top: 0, bottom: 0, left: mid[ti] * 100 + '%', borderLeft: '1.5px solid var(--border-focus)', pointerEvents: 'none' }}>
-            <span style={{ position: 'absolute', top: -2, left: 4, font: '600 10px/1 var(--font-text)', color: 'var(--text-link)', whiteSpace: 'nowrap' }}>{todayLabel}</span>
+            <span style={{ position: 'absolute', top: -2, ...(mid[ti] > 0.5 ? { right: 4 } : { left: 4 }), font: '600 10px/1 var(--font-text)', color: 'var(--text-link)', whiteSpace: 'nowrap' }}>{todayLabel}</span>
           </div>
         )}
         <svg viewBox="0 0 1000 300" preserveAspectRatio="none" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', pointerEvents: 'none' }}>

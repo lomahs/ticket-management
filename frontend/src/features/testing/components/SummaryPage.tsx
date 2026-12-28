@@ -1,9 +1,11 @@
+import { Freshness, UnavailableFile } from './UploadInfo';
+import { fileName } from '../model/file';
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, Link } from '@tanstack/react-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useMe } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
-import { Button, Icon, IconButton } from '../../../shared/ds';
+import { Icon, IconButton } from '../../../shared/ds';
 import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { summaryQuery, type ReportTarget } from '../api';
@@ -90,11 +92,7 @@ function Summary({ members, target, file, phase, views, setView, clearFile, setP
     </>
   );
   if (file != null && !v.files.some((f) => f.id === file)) {
-    return (
-      <section className="card" aria-label="Summary" style={{ padding: 20 }}>
-        This file is unavailable for the selected phases. <Button appearance="subtle" size="sm" onClick={clearFile}>Show every file</Button>
-      </section>
-    );
+    return <UnavailableFile clear={clearFile} />;
   }
   if (!v.rows.length) {
     return (<>
@@ -113,13 +111,14 @@ function Summary({ members, target, file, phase, views, setView, clearFile, setP
     <>
       {one && (
         <div className="eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Icon name="file-spreadsheet" size={14} />Only {one.name}
+          <Icon name="file-spreadsheet" size={14} />Only <span title={one.name}>{fileName(one.name)}</span>
           <button type="button" className="hv-underline" onClick={clearFile} style={{ border: 0, background: 'none', color: 'var(--text-link)', cursor: 'pointer', font: 'inherit' }}>
             Show every file
           </button>
         </div>
       )}
-      <SummaryCard v={v} file={file} phase={phase} target={target} controls={picker} />
+      <SummaryCard v={v} file={file} phase={phase} target={target} controls={<>{picker}
+        <Freshness files={v.files} ids={new Set(shown.map((r) => r.file_id))} group={target.group} /></>} />
       {comparison}
       <BurndownCard target={target} file={file} phase={phase} files={v.files} />
       {(['in', 'out'] as const).map((side) => {
@@ -219,7 +218,7 @@ function ScopeTable({ owners, target, phase, v, side, groups, rows: every, view,
   const fileW = Number(fileWidth) || undefined;
   const setSort = (next: SortBy<SummaryKey> | null) => { setSortBy(next); setAt(0); };
   const files = new Map(v.files.map((f) => [f.id, f]));
-  const nameOf = (id: number) => files.get(id)?.name ?? `File ${id}`;
+  const nameOf = (id: number) => fileName(files.get(id)?.name ?? `File ${id}`);
   // Combined: one row a file, with how many devices the file has in the ticked groups.
   const deviceSets = new Map<number, Set<string>>();
   for (const r of rows) deviceSets.set(r.file_id, (deviceSets.get(r.file_id) ?? new Set<string>()).add(r.device));
@@ -250,7 +249,7 @@ function ScopeTable({ owners, target, phase, v, side, groups, rows: every, view,
     return (
       <tr key={`${r.file_id}|${r.device}`}>
         {owners && <AnkenCell owner={owners.get(r.file_id)} />}
-        <td><Link to="/testing/file" search={{ anken: files.get(r.file_id)?.epic ?? target.anken, phase, file: r.file_id }} state={{ testingOrigin: 'summary' }}
+        <td><Link title={files.get(r.file_id)?.name} to="/testing/file" search={{ anken: files.get(r.file_id)?.epic ?? target.anken, phase, file: r.file_id }} state={{ testingOrigin: 'summary' }}
           className="tc-count" style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{name}</Link></td>
         {mode === 'combined' ? <td className="num mono">{devicesIn(r.file_id)}</td> : <td>{r.device}</td>}
         {items && <td className="num mono">{r.items.length}</td>}

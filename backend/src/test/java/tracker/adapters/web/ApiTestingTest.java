@@ -236,6 +236,9 @@ class ApiTestingTest extends ApiTestSupport {
         assertThat(view.get("needs_reason")).isNotEmpty();
         JsonNode metadata = call(get(BASE + "/PAY-1100/summary?metadata=true").with(as(AN))).json();
         assertThat(metadata.get("files")).hasSize(3);
+        assertThat(metadata.get("needs_reason")).isEqualTo(view.get("needs_reason"));
+        assertThat(metadata.at("/files/0/uploaded_at").asText()).isEqualTo(at);
+        assertThat(view.at("/file/uploaded_by").asText()).isEqualTo("Pia");
         assertThat(metadata.get("rows")).isEmpty();
         JsonNode filtered = call(get(BASE + "/PAY-1100/cases?file=" + id + "&status=NG").with(as(AN))).json();
         assertThat(filtered).hasSize(1);
@@ -277,6 +280,9 @@ class ApiTestingTest extends ApiTestSupport {
             // the samples have TOOL_DATA and cases; the others have none until Create TOOL_DATA
             String name = f.get("name").asText();
             boolean sample = name.startsWith("ITA/");
+            assertThat(f.get("same_name").isArray()).isTrue();
+            assertThat(f.get("same_name")).isEmpty();
+            assertThat(f.get("counted_file").isNull()).isTrue();
             assertThat(f.get("has_tool_data").asBoolean()).as(f.toString()).isEqualTo(sample);
             assertThat(f.get("cases").asInt() > 0).as(f.toString()).isEqualTo(sample);
         });

@@ -37,6 +37,7 @@ import tracker.application.service.TestingWorkspace;
 import tracker.application.service.TestingWorkspace.Preview;
 import tracker.application.service.TestingWorkspace.Loaded;
 import tracker.domain.testing.SheetConfig;
+import tracker.domain.testing.TestCase;
 
 class TestingRunsTest {
     private static final String EPIC = "PAY-1100";
@@ -242,7 +243,7 @@ class TestingRunsTest {
     @Test
     void createRereadsOnlySuccessfulWritesAndDistinguishesRereadFailure() {
         var blocks = List.of(new SheetConfig("Cases", "Phone", 2, 4, "A", "B", "C", "D", "E", "F", "G"));
-        Read read = new Read(true, blocks, List.of());
+        Read read = new Read(true, blocks, List.of(new TestCase("Cases", "Phone", 2, "1", "FPT", "", null, "", "", "")));
         Loaded missing = new Loaded(empty, null);
         when(repo.folder(EPIC)).thenReturn(dir.toString());
         workspace.publish(EPIC, null, new Preview(dir.toString(), "before", Map.of(
