@@ -16,7 +16,7 @@ import { Loading, QueryError } from '../../../shared/ui/states';
 import { useEscape } from '../../../shared/ui/useEscape';
 import { testingAccess } from '../access';
 import {
-  sourceQuery, tasksQuery, testingConfigQuery, useAutoLink, useBrowse, useClear, useLinkFunction, useRemoveFile,
+  sourceQuery, tasksQuery, testingConfigQuery, useAutoLink, useBrowse, useClear, useLinkFunction, useRemoveFile, useRemoveFiles,
   useSetFolder, useSetManageScope, useSetPhase, useSetTask, useTestingRun, useTrackFile, useUntrackFile, useUpload,
 } from '../api';
 import { cancelKeys, functionLabel, statusesOf, type StatusDef } from '../model/tone';
@@ -159,6 +159,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
   /** Only the uploads from the most recent operation. */
   const [asking, setAsking] = useState<number[] | null>(null);
   const remove = useRemoveFile(epic);
+  const removeAll = useRemoveFiles(epic);
   const untrack = useUntrackFile(epic);
   const track = useTrackFile(epic);
   const [picked, setPicked] = useState<string[]>([]);
@@ -171,6 +172,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
   };
   const [clearing, setClearing] = useState<{ file?: string } | null>(null);
   const [removing, setRemoving] = useState<FileRow | null>(null);
+  const [removingAll, setRemovingAll] = useState<(FileRow & { id: number })[] | null>(null);
   const [dismissedLoad, setDismissedLoad] = useState<string>();
   const files = view.files;
   const search = route.useSearch();
@@ -232,7 +234,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
   const refreshAfterWrite = useCallback(() => qc.invalidateQueries({ queryKey: sourceQuery(epic).queryKey }), [epic, qc]);
   const linking = link.isPending || setPhase.isPending || setTask.isPending || autoLink.isPending;
   const busy = linking || !!run?.running || start.isPending || setFolder.isPending || upload.isPending || (write && current.isPending)
-    || untrack.isPending || track.isPending || setManageScope.isPending || remove.isPending;
+    || untrack.isPending || track.isPending || setManageScope.isPending || remove.isPending || removeAll.isPending;
   const toggleScope = async () => {
     const next = await setManageScope.mutateAsync(!view.manage_scope);
     setPicked([]);
@@ -259,6 +261,12 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
       toast(`Stopped tracking ${f.name}`, 'success');
     }
     setRemoving(null);
+  };
+  const confirmRemoveAll = async (gone: (FileRow & { id: number })[]) => {
+    await removeAll.mutateAsync(gone.map((f) => f.id)).finally(() => setRemovingAll(null));
+    const names = new Set(gone.map((f) => f.name));
+    setPicked((old) => old.filter((name) => !names.has(name)));
+    toast(`${fileCount(gone.length)} removed`, 'success');
   };
   const load = async (path: string) => {
     if (path !== (view.path ?? '')) await setFolder.mutateAsync(path);
@@ -426,6 +434,10 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
                 </Button>
                 {bulk && more}
               </>}
+              {bulk && tab === 'missing' && (
+                <Button appearance="secondary" size="sm" iconBefore="trash-2" disabled={busy}
+                  onClick={() => setRemovingAll(uploads)}>Remove · {uploads.length}</Button>
+              )}
               {bulk && <IconButton label="Clear selection" size="sm" icon="x"
                 onClick={() => { setPicked([]); searchBox.current?.querySelector('input')?.focus(); }} />}
             </div>
@@ -512,6 +524,10 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
       {removing && (
         <RemoveDialog f={removing} busy={busy} close={() => setRemoving(null)}
           confirm={() => void confirmRemoval(removing).catch(fail)} />
+      )}
+      {removingAll && (
+        <RemoveFilesDialog files={removingAll} busy={busy} close={() => setRemovingAll(null)}
+          confirm={() => void confirmRemoveAll(removingAll).catch(fail)} />
       )}
     </>
   );
@@ -824,6 +840,29 @@ function RemoveDialog({ f, busy, close, confirm }: { f: FileRow; busy: boolean; 
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <Button appearance="subtle" onClick={close}>Cancel</Button>
           <Button disabled={busy} onClick={confirm}>{action}</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Lists every checked file, as a search may hide some of them. */
+function RemoveFilesDialog({ files, busy, close, confirm }: {
+  files: FileRow[]; busy: boolean; close: () => void; confirm: () => void;
+}) {
+  useEscape(close, !busy);
+  const title = `Remove ${fileCount(files.length)}`;
+  const one = files.length === 1;
+  const lost = `${one ? 'its' : 'their'} uploaded results${files.some((f) => f.function) ? ` and function ${one ? 'link' : 'links'}` : ''}`;
+  return (
+    <div className="scrim" onClick={busy ? undefined : close}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()} style={{ width: 'min(460px,100%)' }}>
+        <div className="dialog-title">{title}</div>
+        <p style={{ margin: 0 }}>This deletes {lost} from Team Tracker. The {one ? 'workbook itself is' : 'workbooks themselves are'} not touched.</p>
+        <ul className="tc-remove-list" tabIndex={0} aria-label="Files to remove">{files.map((f) => <li key={f.id}>{f.name}</li>)}</ul>
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <Button autoFocus appearance="subtle" disabled={busy} onClick={close}>Cancel</Button>
+          <Button disabled={busy} onClick={confirm}>Remove</Button>
         </div>
       </div>
     </div>

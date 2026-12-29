@@ -5022,6 +5022,42 @@
         "tags" : [ "testing-api" ]
       }
     },
+    "/api/v1/testing/{epic}/files/remove" : {
+      "post" : {
+        "operationId" : "removeFiles",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/RemoveIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SourceView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
     "/api/v1/testing/{epic}/files/task" : {
       "put" : {
         "operationId" : "setTask",
@@ -11213,6 +11249,20 @@
           }
         },
         "required" : [ "q" ]
+      },
+      "RemoveIn" : {
+        "type" : "object",
+        "properties" : {
+          "files" : {
+            "type" : "array",
+            "items" : {
+              "type" : "integer",
+              "format" : "int64"
+            },
+            "minItems" : 1
+          }
+        },
+        "required" : [ "files" ]
       },
       "RenameBody" : {
         "type" : "object",

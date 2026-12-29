@@ -49,7 +49,8 @@ public interface TestingRepository {
     /** Adds or updates the file (its link kept) and replaces its cases, in one transaction; returns its id. */
     long upload(String epic, String name, int blocks, List<TestCase> cases, String by, String at);
 
-    void remove(long fileId);
+    /** Deletes the files, their cases and their links, all or none. */
+    void remove(List<Long> fileIds);
 
     /** Stores a phase without a Task or function. */
     void setPhase(long fileId, @Nullable String phase);

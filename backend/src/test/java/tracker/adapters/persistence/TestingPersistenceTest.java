@@ -109,7 +109,7 @@ class TestingPersistenceTest {
     void removeDeletesTheFileAndItsCases() {
         long a = repo.upload(EPIC, "TC_A.xlsx", 1, List.of(tc(3, "OK")), "Minh", AT);
         long b = repo.upload(EPIC, "TC_B.xlsx", 1, List.of(tc(3, "NG")), "Minh", AT);
-        repo.remove(a);
+        repo.remove(List.of(a));
         assertThat(repo.files(EPIC)).extracting(TestFile::id).containsExactly(b);
         assertThat(repo.cases(EPIC)).containsOnlyKeys(b);
         assertThat(repo.files("PAY-2000")).isEmpty();

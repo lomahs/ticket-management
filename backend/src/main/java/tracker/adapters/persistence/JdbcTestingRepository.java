@@ -112,8 +112,8 @@ class JdbcTestingRepository implements TestingRepository {
     }
 
     @Override
-    public void remove(long fileId) {
-        jdbc.sql("DELETE FROM test_file WHERE id = :id").param("id", fileId).update();
+    public void remove(List<Long> fileIds) {
+        jdbc.sql("DELETE FROM test_file WHERE id IN (:ids)").param("ids", fileIds).update();
     }
 
     @Override

@@ -824,6 +824,8 @@ button.pm-hi.bad:hover { background: var(--hl-red); border-color: var(--hl-red-f
 .tc-search { display: flex; align-items: center; gap: 4px; flex: 1 1 176px; max-width: 300px; min-width: 0; }
 .tc-tool-actions { margin-left: auto; justify-content: flex-end; }
 .tc-tool-actions .tt-menu-item:disabled { color: var(--text-disabled); background: transparent; cursor: not-allowed; }
+.tc-remove-list { margin: 0; padding: 8px 12px; max-height: 240px; overflow-y: auto; list-style: none; display: flex; flex-direction: column; gap: 4px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-md); color: var(--text-heading); overflow-wrap: anywhere; }
 .tc-link-pair { display: flex; align-items: center; gap: 4px; max-width: 100%; }
 .tc-link-pair > div { min-width: 0; }
 .tc-tool-upload, .tc-config-info { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 6px;

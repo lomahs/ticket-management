@@ -269,6 +269,21 @@ class ApiTestingTest extends ApiTestSupport {
     }
 
     @Test
+    void removingFilesRequiresWriteAccessAndAtLeastOneFile(@Autowired TestingRepository repo) throws Exception {
+        long a = repo.upload("PAY-1100", "Gone_A.xlsx", 1, List.of(), "Lan", "then");
+        long b = repo.upload("PAY-1100", "Gone_B.xlsx", 1, List.of(), "Lan", "then");
+        long kept = repo.upload("PAY-1100", "Gone_C.xlsx", 1, List.of(), "Lan", "then");
+        String path = BASE + "/PAY-1100/files/remove";
+        var body = Map.of("files", List.of(a, b));
+        problem(call(json(post(path), body).with(as(AN))), 403, "forbidden");
+        problem(call(json(post(BASE + "/PAY-1300/files/remove"), body).with(as(PIM))), 404, "not_found");
+        problem(call(json(post(path), Map.of("files", List.of())).with(as(PIM))), 400, "invalid");
+        assertThat(repo.files("PAY-1100")).hasSize(3);
+        assertThat(call(json(post(path), body).with(as(PIM))).status()).isEqualTo(200);
+        assertThat(repo.files("PAY-1100")).extracting(TestingRepository.TestFile::id).containsExactly(kept);
+    }
+
+    @Test
     void demoFolderLoadsAndUploads() throws Exception {
         assertThat(call(get(BASE + "/PAY-1100/source").with(as(PIM))).json().get("path").asText()).contains("PAY-1100");
         Res loaded = call(post(BASE + "/PAY-1100/load").with(as(PIM)));

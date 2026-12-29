@@ -173,6 +173,10 @@ export const useTrackFile = (epic: string) =>
 export const useRemoveFile = (epic: string) =>
   useTestingWrite(epic, (id: number) => unwrap(http.DELETE('/api/v1/testing/{epic}/files/{id}', { params: { path: { epic, id } } })));
 
+/** Removes them all, or none when one of them cannot be removed. */
+export const useRemoveFiles = (epic: string) =>
+  useTestingWrite(epic, (files: number[]) => unwrap(http.POST('/api/v1/testing/{epic}/files/remove', { ...path(epic), body: { files } })));
+
 export const useSetPhase = (epic: string) =>
   useTestingWrite(epic, (body: Schemas['PhaseIn']) => unwrap(http.PUT('/api/v1/testing/{epic}/files/phase', { ...path(epic), body })));
 

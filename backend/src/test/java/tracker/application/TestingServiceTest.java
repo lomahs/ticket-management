@@ -445,6 +445,33 @@ class TestingServiceTest {
     }
 
     @Test
+    void removingSeveralFilesIsAllOrNothing() throws IOException {
+        Path a = file("TC_A.xlsx", 3, 1);
+        Path b = file("TC_B.xlsx", 2, 0);
+        file("TC_C.xlsx", 1, 0);
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        testing.load(SCOPE, EPIC);
+        testing.upload(SCOPE, EPIC, List.of(), PIM);
+        long idA = rowOf("TC_A.xlsx").id();
+        long idB = rowOf("TC_B.xlsx").id();
+        long idC = rowOf("TC_C.xlsx").id();
+        Files.delete(a);
+        Files.delete(b);
+        testing.load(SCOPE, EPIC);
+
+        // one file still in the folder, or unknown, refuses the whole list
+        assertThatThrownBy(() -> testing.remove(SCOPE, EPIC, List.of(idA, idC)))
+                .isInstanceOf(Invalid.class).hasMessageContaining("TC_C.xlsx is still in the loaded folder");
+        assertThatThrownBy(() -> testing.remove(SCOPE, EPIC, List.of(idA, 999_999L)))
+                .isInstanceOf(tracker.application.AppError.NotFound.class);
+        assertThatThrownBy(() -> testing.remove(SCOPE, EPIC, List.<Long>of())).isInstanceOf(Invalid.class);
+        assertThat(repo.files(EPIC)).hasSize(3);
+
+        assertThat(testing.remove(SCOPE, EPIC, List.of(idA, idB, idA)).files()).extracting(FileRow::name).containsExactly("TC_C.xlsx");
+        assertThat(repo.cases(EPIC)).containsOnlyKeys(idC);
+    }
+
+    @Test
     void createRejectsEntireWorkbookWhenSecondSheetIsIncomplete() throws IOException {
         var search = twoDeviceSheet(List.of(row(1, "FPT")));
         search.get(1).set(11, null);

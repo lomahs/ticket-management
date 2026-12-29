@@ -93,6 +93,7 @@ beforeEach(() => {
     http.put(`${API}/PAY-1100/source`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
     http.post(`${API}/PAY-1100/load`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
     http.post(`${API}/PAY-1100/upload`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
+    http.post(`${API}/PAY-1100/files/remove`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
     http.delete(`${API}/PAY-1100/files/:id`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
     http.put(`${API}/PAY-1100/files/:id/function`, async ({ request }) => { await log(request); return HttpResponse.json(source); }),
   );
@@ -1506,6 +1507,71 @@ describe('Testing › Tool', () => {
     fireEvent.click(button('In folder 4'));
     fireEvent.click(within(await row('TC_Sample_04.xlsx')).getByRole('button', { name: 'Actions for TC_Sample_04.xlsx' }));
     expect(screen.queryByRole('menuitem', { name: 'Remove' })).toBeNull();
+  });
+
+  describe('removing several files', () => {
+    const old = source.files.find((f) => f.name === 'Old.xlsx')!;
+    const gone = [{ ...old, function: 'Login' }, { ...old, id: 31, name: 'Older.xlsx', function: null }, { ...old, id: 32, name: 'Third.xlsx', function: null }];
+    let view: { files: { id: number | null }[] };
+    beforeEach(() => {
+      view = { ...source, files: [...source.files.filter((f) => f.name !== 'Old.xlsx'), ...gone] };
+      server.use(
+        http.get(`${API}/PAY-1100/source`, () => HttpResponse.json(view)),
+        http.post(`${API}/PAY-1100/files/remove`, async ({ request }) => {
+          const body = await request.clone().json() as { files: number[] };
+          await log(request);
+          view = { ...view, files: view.files.filter((f) => f.id == null || !body.files.includes(f.id)) };
+          return HttpResponse.json(view);
+        }),
+      );
+    });
+
+    it('names the checked files, hidden ones too, and removes them after one confirmation', async () => {
+      renderApp('/testing/tool?anken=PAY-1100&view=missing');
+      await ready();
+      expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+      fireEvent.click(screen.getByLabelText('Select Old.xlsx'));
+      fireEvent.click(screen.getByLabelText('Select Older.xlsx'));
+      fireEvent.change(screen.getByLabelText('Search files'), { target: { value: 'Older' } });
+      await screen.findByText('2 selected · 1 hidden');
+      fireEvent.click(button('Remove · 2'));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Remove 2 files' }));
+      expect(dialog.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Old.xlsx', 'Older.xlsx']);
+      expect(dialog.getByText(/deletes their uploaded results and function links/)).toBeTruthy();
+      expect(document.activeElement).toBe(dialog.getByRole('button', { name: 'Cancel' }));
+      expect(sent).toHaveLength(0);
+      fireEvent.click(dialog.getByRole('button', { name: 'Remove' }));
+      await screen.findByText('2 files removed');
+      expect(sent).toEqual([{ call: 'POST /PAY-1100/files/remove', body: { files: [9, 31] } }]);
+      expect(await screen.findByRole('button', { name: 'Not in folder 1' })).toBeTruthy();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.queryByText(/selected/)).toBeNull();
+    });
+
+    it('removes nothing on Cancel, and keeps the selection when the server refuses', async () => {
+      server.use(http.post(`${API}/PAY-1100/files/remove`, () =>
+        HttpResponse.json({ code: 'invalid', detail: 'Older.xlsx is still in the loaded folder' }, { status: 422 })));
+      renderApp('/testing/tool?anken=PAY-1100&view=missing');
+      await ready();
+      fireEvent.click(screen.getByLabelText('Select every file shown'));
+      fireEvent.click(button('Remove · 3'));
+      fireEvent.click(button('Cancel'));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByText('3 selected')).toBeTruthy();
+      fireEvent.click(button('Remove · 3'));
+      fireEvent.click(button('Remove'));
+      await screen.findByText(/Older.xlsx is still in the loaded folder/);
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByText('3 selected')).toBeTruthy();
+    });
+
+    it('offers no Remove for files in the folder', async () => {
+      renderApp('/testing/tool?anken=PAY-1100');
+      await ready();
+      fireEvent.click(screen.getByLabelText('Select every file shown'));
+      expect(await screen.findByText(/selected/)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+    });
   });
 
   it.each([reader, { ...reader, role: 'PIM' }])('replaces Tool with Summary for a $role with Testing read', async (me) => {

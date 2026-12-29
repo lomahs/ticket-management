@@ -87,6 +87,9 @@ public class TestingApi {
     public record LinkIn(@Nullable String function) {
     }
 
+    public record RemoveIn(@NotEmpty List<@NotNull Long> files) {
+    }
+
     public record PhaseIn(@NotEmpty List<@NotNull Long> files,
                           @com.fasterxml.jackson.annotation.JsonProperty(required = true) @Nullable String phase) {
     }
@@ -214,6 +217,12 @@ public class TestingApi {
     @DeleteMapping("/{epic}/files/{id}")
     public SourceView remove(@PathVariable String epic, @PathVariable long id, Viewer viewer) {
         return testing.remove(scope(viewer, epic), epic, id);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.WRITE)
+    @PostMapping("/{epic}/files/remove")
+    public SourceView removeFiles(@PathVariable String epic, @Valid @RequestBody RemoveIn body, Viewer viewer) {
+        return testing.remove(scope(viewer, epic), epic, body.files());
     }
 
     @Requires(feature = Feature.TESTING, level = Level.WRITE)

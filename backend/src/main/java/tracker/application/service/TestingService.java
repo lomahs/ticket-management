@@ -22,6 +22,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 import tracker.application.service.TestingRuns.Batch;
 import tracker.application.service.TestingRuns.FileProgress;
@@ -433,14 +434,22 @@ public class TestingService {
 
     /** Removes an uploaded file, its cases and its link (R5). */
     public SourceView remove(AnkenScope scope, String epic, long fileId) {
+        return remove(scope, epic, List.of(fileId));
+    }
+
+    /** Removes the uploaded files, their cases and their links; one file that cannot be removed refuses them all. */
+    public SourceView remove(AnkenScope scope, String epic, List<Long> fileIds) {
         return runs.exclusive(epic, () -> {
-            TestFile file = fileOf(epic, fileId);
+            List<TestFile> targets = selectedFiles(repo.files(epic), fileIds);
             Preview current = preview(epic, repo.folder(epic));
-            String key = TestFileNames.key(file.name());
-            if (current != null && current.files().keySet().stream().anyMatch(n -> TestFileNames.key(n).equals(key))) {
-                throw new Invalid(file.name() + " is still in the loaded folder", "id");
+            Set<String> present = current == null ? Set.of()
+                    : current.files().keySet().stream().map(TestFileNames::key).collect(Collectors.toSet());
+            for (TestFile file : targets) {
+                if (present.contains(TestFileNames.key(file.name()))) {
+                    throw new Invalid(file.name() + " is still in the loaded folder", "files");
+                }
             }
-            repo.remove(fileId);
+            repo.remove(targets.stream().map(TestFile::id).toList());
             return source(scope, epic);
         });
     }
