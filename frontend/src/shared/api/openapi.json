@@ -8226,6 +8226,12 @@
               "type" : "string"
             }
           },
+          "window_ahead" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
           "window_done" : {
             "type" : "array",
             "items" : {
@@ -8233,7 +8239,7 @@
             }
           }
         },
-        "required" : [ "by_hand", "days", "issues", "last_version_at", "lines", "over_day", "problems", "push_blockers", "rows", "tasks", "window", "window_done" ]
+        "required" : [ "by_hand", "days", "issues", "last_version_at", "lines", "over_day", "problems", "push_blockers", "rows", "tasks", "window", "window_ahead", "window_done" ]
       },
       "Device" : {
         "type" : "object",

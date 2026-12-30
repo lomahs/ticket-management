@@ -47,6 +47,8 @@ export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, f
   if (v.days.length === 0) return null;
   const members = [...new Set(v.days.map((d) => d.member_id))];
   const at = new Map(v.days.map((d) => [`${d.member_id}|${d.date}`, d]));
+  // after the plan's days, a day with nothing to show is not sent
+  const planEnd = v.window.at(-1) ?? '';
   const total = new Map<string, number>();
   v.days.forEach((d) => total.set(d.member_id, (total.get(d.member_id) ?? 0) + d.planned_h));
   const tone = (planned: number, working: number, off: boolean): CSSProperties => {
@@ -108,7 +110,7 @@ export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, f
                   {days.map((d) => {
                     const x = at.get(`${m}|${d}`);
                     const now = d === today ? ' pm-today' : '';
-                    if (!x) return <td key={d} className={`pm-cell${now}`} />;
+                    if (!x) return <td key={d} className={`pm-cell${now}`}>{d > planEnd ? '–' : ''}</td>;
                     const off = !!x.off;
                     const id = `${m}|${d}`;
                     const empty = x.items.length === 0;

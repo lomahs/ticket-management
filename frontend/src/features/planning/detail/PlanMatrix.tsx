@@ -230,8 +230,14 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
   };
   // the days of the Done lines too while those show
   const span = showDone ? plan.window_done : plan.window;
+  const spanEnd = span.at(-1) ?? '';
+  const ahead = plan.window_ahead;
   // kept as it is while the window and the days asked do not change: every line gets it
-  const days = useMemo(() => span.filter((d) => (!from || d >= from) && (!to || d <= to)), [span, from, to]);
+  // a To after the plan's days opens the days up to it, to plan on
+  const days = useMemo(() => [...span, ...(to ? ahead.filter((d) => d > spanEnd) : [])].filter((d) => (!from || d >= from) && (!to || d <= to)),
+    [span, spanEnd, ahead, from, to]);
+  // without a To the plan's days show: a From after them would leave none
+  const changeTo = (d: string) => { setTo(d); if (!d && from > spanEnd) setFrom(''); };
   const linesShown = (g: Group, sub: Sub) => g.lines.filter((l) => (showDone || !l.closed) && (!filtering || passes(l, g, sub)));
   // each function's lines that show, once per render: the counts, the rows and the total per day all read them
   const shown = new Map(tree.flatMap((t) => t.subs.flatMap((s) => s.groups.map((g) => [g, linesShown(g, s)] as const))));
@@ -405,13 +411,15 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
     const to = Math.max(0, scrolled.current + by * w);
     for (const el of [sc, effort.current]) if (el) el.scrollLeft = to; // both, so neither pulls the other back
   }, [days]);
-  // a new From / To opens the days at their first one: kept where they were (on today), the range would start off screen
+  // a new From / To opens the days at their first one: kept where they were (on today), the range would start off screen. A To
+  // after the plan's days, with no From, opens them at the last one instead: the days asked for
   const range = useRef(`${from}|${to}`);
   useLayoutEffect(() => {
     if (range.current === `${from}|${to}`) return;
     range.current = `${from}|${to}`;
-    for (const el of [scroller.current, effort.current]) if (el) el.scrollLeft = 0;
-  }, [from, to]);
+    const atEnd = !from && to > spanEnd;
+    for (const el of [scroller.current, effort.current]) if (el) el.scrollLeft = atEnd ? el.scrollWidth : 0;
+  }, [from, to, spanEnd]);
   // the days open on today: once, when the matrix is first measured and today is known, unless it shows already
   const opened = useRef(false);
   useLayoutEffect(() => {
@@ -575,8 +583,9 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
           <FilterMenu label="Function" picked={stories.size} options={storyOptions} toggle={toggleIn(setStories)} clear={() => setStories(new Set())} />
           <FilterMenu label="More filters" icon="sliders-horizontal" picked={(from ? 1 : 0) + (to ? 1 : 0) + (showDone ? 1 : 0)} wide>
             <span className="pm-mh"><Icon name="calendar" size={13} />Days shown</span>
-            <DateField size="sm" label="From" value={from} onChange={setFrom} min={span[0]} max={to || span.at(-1)} />
-            <DateField size="sm" label="To" value={to} onChange={setTo} min={from || span[0]} max={span.at(-1)} />
+            <DateField size="sm" label="From" value={from} onChange={setFrom} min={span[0]} max={to || spanEnd} />
+            <DateField size="sm" label="To" value={to} onChange={changeTo} min={from || span[0]} max={ahead.at(-1) ?? spanEnd}
+              title="A day after the plan's last one opens the days up to it, at most 366 days after today" />
             {doneCount > 0 && (
               <label className="pm-opt" title="Done: Resolved or Closed in Jira. Only their planned hours per day can change here">
                 <input type="checkbox" checked={showDone} onChange={() => setShowDone(!showDone)} />{`Show done (${doneCount})`}

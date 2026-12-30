@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.jspecify.annotations.Nullable;
@@ -214,20 +215,23 @@ public class DetailPlanService {
      *                     {@value #DAYS_AHEAD}th working day after today and the last cell
      * @param lines        a line per step of the unpushed rows (removed ones included) in row order, then a line per sub-task of
      *                     the anken in Jira, by phase and function
-     * @param days         the members with hours in the plan, day by day over {@code window}
+     * @param days         the members with hours in the plan, day by day over {@code window}; over {@code windowAhead}, only their
+     *                     days off and the days with hours
      * @param problems     what keeps the plan from being computed by Auto allocate, and from being pushed
      * @param pushBlockers why Push is refused, besides {@code problems}: a line whose days do not add up to its Plan Estimation
      *                     (Not yet plan), or out of step order
      * @param byHand       the slots of the unpushed rows picked by hand (not by Auto allocate), for the rows with any
      * @param lastVersionAt when the last version of the plan was saved; null when none was
      * @param windowDone   {@code window} over the cells of the Done lines too: the day columns while those lines show
+     * @param windowAhead  the days after {@code window} a cell can be typed on, to {@value #MAX_DAYS_AHEAD} days after today: the
+     *                     day columns that show when asked for
      * @param issues       {@code problems}, and the Not yet plan and step order of every line, each on the row or line it is about
      *                     (those of a line the push does not send, a sub-task in Jira not changed here, do not refuse it)
      */
     public record DetailPlanView(List<EstimationRow> rows, List<EstimationService.TaskOption> tasks, List<String> window,
                                  List<MatrixLine> lines, List<DayOverrun> overDay, List<DayLoad> days,
                                  List<String> problems, List<String> pushBlockers, List<HandPicks> byHand, @Nullable String lastVersionAt,
-                                 List<PlanIssue> issues, List<String> windowDone) {
+                                 List<PlanIssue> issues, List<String> windowDone, List<String> windowAhead) {
     }
 
     /**
@@ -704,7 +708,9 @@ public class DetailPlanService {
         Map<String, Map<String, Double>> ledger = ledger(parts);
         List<DayOverrun> overDay = overDay(ledger, parts, workingHours(ctx), ctx.today);
         List<String> window = dr.window();
-        List<DayLoad> days = days(ctx, epic, a, ledger, parts, lines, window);
+        List<String> ahead = DetailMatrix.window(Dates.addDays(window.isEmpty() ? ctx.today : window.getLast(), 1),
+                Dates.addDays(ctx.today, MAX_DAYS_AHEAD), ctx.cal::visible);
+        List<DayLoad> days = days(ctx, epic, a, ledger, parts, lines, window, ahead);
         Map<Long, AutoPicks> auto = autoPicks(epic);
         List<HandPicks> byHand = new ArrayList<>();
         for (EstimationRow r : rows) {
@@ -722,7 +728,7 @@ public class DetailPlanService {
         issues.addAll(all);
         DetailPlanView view = new DetailPlanView(b.all(), b.tasks(), window, lines, overDay, days,
                 messages(b.problems()), messages(all.stream().filter(i -> i.ref() == null || sent.contains(i.ref())).toList()), byHand,
-                planVersions.lastSavedAt(epic), issues, dr.windowDone());
+                planVersions.lastSavedAt(epic), issues, dr.windowDone(), ahead);
         return new Computed(ctx, rows, stepsOf, names, placed, parts, w, view);
     }
 
@@ -841,9 +847,11 @@ public class DetailPlanService {
     /**
      * The members of the anken with hours in the plan's window, each day of it, with what makes up their hours: the matrix lines'
      * cells (the unpushed rows' and the anken's sub-tasks in Jira) and their open sub-tasks on the other tracked anken (by anken).
+     * Of the days {@code ahead} of the window, only those with something to show: a day off, or hours.
      */
     private List<DayLoad> days(TrackerContext ctx, String epic, Allocations a, Map<String, Map<String, Double>> ledger,
-                               List<DetailScheduler.Part> parts, List<MatrixLine> lines, List<String> window) {
+                               List<DetailScheduler.Part> parts, List<MatrixLine> lines, List<String> window,
+                               List<String> ahead) {
         if (window.isEmpty()) {
             return List.of();
         }
@@ -876,7 +884,7 @@ public class DetailPlanService {
             if (!ctx.isMember(epic, m) || window.stream().noneMatch(d -> day.getOrDefault(d, 0.0) > 1e-9)) {
                 continue;
             }
-            for (String d : window) {
+            for (String d : Stream.concat(window.stream(), ahead.stream()).toList()) {
                 List<DayItem> items = new ArrayList<>(mine.getOrDefault(m, Map.of()).getOrDefault(d, List.of()));
                 Map<String, Double> byEpic = new TreeMap<>();
                 Capacity.DayPlan op = other.day(m, d);
@@ -888,6 +896,9 @@ public class DetailPlanService {
                         null, null, null, Numbers.round(h, 2), true)));
                 String off = ctx.cal.off(d, m);
                 double planned = Numbers.round(day.getOrDefault(d, 0.0), 2);
+                if (d.compareTo(window.getLast()) > 0 && !Text.hasText(off) && planned <= 0 && items.isEmpty()) {
+                    continue;
+                }
                 out.add(new DayLoad(m, d, planned, Numbers.round(works.on(m, d), 2),
                         Text.hasText(off) ? off : null, Numbers.round(byEpic.values().stream().mapToDouble(Double::doubleValue).sum(), 2), items,
                         underEffort(items, limits, planned, may.on(m, d), auto.underEffortH())));

@@ -22,7 +22,7 @@ const EXECUTE = { key: 'PAY-1103', summary: '[PAY][LocalTask] ITA Execute', name
 const LOGIN = { id: 1, epic_key: 'PAY-1100', position: 0, phase: 'ITA', subphase: 'Create test case', function_name: 'Login', steps: 5, effort_h: 8,
   ba_id: null, bal_id: null, jm_id: null, task_key: 'PAY-1102', pushed_at: null };
 
-const EMPTY_PLAN = { rows: [], tasks: [], window: [], window_done: [], lines: [], over_day: [], problems: [], push_blockers: [], days: [], by_hand: [],
+const EMPTY_PLAN = { rows: [], tasks: [], window: [], window_done: [], window_ahead: [], lines: [], over_day: [], problems: [], push_blockers: [], days: [], by_hand: [],
   last_version_at: null, issues: [] };
 
 /** The onboarding record and its members, plus whatever the test adds; progress saves are recorded. */

@@ -652,6 +652,32 @@ class DetailPlanMatrixTest {
     }
 
     @Test
+    void theDaysAheadRunFromTheWindowToTheLastDayACellCanBeTypedOn() {
+        List<EstimationRow> rows = scheduled();
+        long run = rows.get(1).id();
+        assign(rows, new RowAssign(run, "an", null, null));
+        String ref = String.valueOf(run);
+        detail.saveCells(ALL, EPIC, List.of(new CellIn(ref, "2026-10-12", 8)));
+        DetailPlanView v = detail.view(ALL, EPIC);
+        TrackerContext ctx = loader.load(ALL);
+        String last = LocalDate.parse(Dataset.DEMO_TODAY).plusDays(366).toString();
+        List<String> after = LocalDate.parse(v.window().getLast()).plusDays(1).datesUntil(LocalDate.parse(last).plusDays(1))
+                .map(LocalDate::toString).filter(ctx.cal::visible).toList();
+        assertThat(v.windowAhead()).isNotEmpty().isEqualTo(after);
+        // ahead of the window a member's day is sent only when it shows something
+        assertThat(v.days()).filteredOn(d -> d.date().compareTo(v.window().getLast()) > 0)
+                .allMatch(d -> d.off() != null || d.plannedH() > 0 || !d.items().isEmpty());
+
+        // hours on one of them: the window runs to it, the days ahead go on from there
+        String far = after.get(40);
+        DetailPlanView typed = detail.saveCells(ALL, EPIC, List.of(new CellIn(ref, far, 4)));
+        assertThat(typed.window().getLast()).isEqualTo(far);
+        assertThat(typed.windowAhead()).isEqualTo(after.subList(41, after.size()));
+        assertThat(typed.days()).filteredOn(d -> d.memberId().equals("an") && d.date().equals(far)).singleElement()
+                .satisfies(d -> assertThat(d.plannedH()).isGreaterThanOrEqualTo(4));
+    }
+
+    @Test
     void typedCellsAreSavedAndZeroClears() {
         List<EstimationRow> rows = scheduled();
         long run = rows.get(1).id();

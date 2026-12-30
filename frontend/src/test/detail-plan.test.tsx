@@ -81,11 +81,13 @@ describe('detail plan', () => {
     mline('2', 2, null, '[PAY] Run', 16)];
   // today is 2026-10-07 (meta): the 6th is past
   const WINDOW = ['2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09', '2026-10-12', '2026-10-13', '2026-10-14'];
+  // the days after them that a To can open
+  const AHEAD = ['2026-10-15', '2026-10-16', '2026-10-19'];
   const REFUND = mline('PAY-1201', null, 'create', '[PAY] Refund – Create', 3, { issue_key: 'PAY-1201', function: 'Refund', pic_id: 'an', subphase: 'Create test case',
     spent_h: 1, planned_h: 3, not_yet_h: 0, start: '2026-10-06', end: '2026-10-08',
     cells: [{ day: '2026-10-06', hours: 1, auto: false }, { day: '2026-10-08', hours: 2, auto: false }], logged: [{ day: '2026-10-06', hours: 1.5, auto: false }] });
   const detailView = (over: Record<string, unknown> = {}) => ({
-    rows: [LOGIN, RUN], tasks: [TASK], window: WINDOW, window_done: WINDOW, lines: LINES, over_day: [], days: [],
+    rows: [LOGIN, RUN], tasks: [TASK], window: WINDOW, window_done: WINDOW, window_ahead: AHEAD, lines: LINES, over_day: [], days: [],
     problems: [], push_blockers: [], by_hand: [], last_version_at: null, issues: [], ...over,
   });
   const run = (over: Record<string, unknown>) => mline('2', 2, null, '[PAY] Run', 16, over);
@@ -930,6 +932,38 @@ describe('detail plan', () => {
     await waitFor(() => expect([...sc.querySelectorAll('thead th')].some((th) => th.textContent?.includes('10/07'))).toBe(false));
     expect([...sc.querySelectorAll('thead th')].some((th) => th.textContent?.includes('10/08'))).toBe(true);
     expect(sc.scrollLeft).toBe(0);
+  });
+
+  it('opens the days after the plan up to a later To, to plan on', async () => {
+    const sent: unknown[] = [];
+    onboarding({ step: 5 });
+    members();
+    const view = detailView(planned);
+    server.use(
+      http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(view)),
+      http.put('*/api/v1/planning/PAY-1100/detail/cells', async ({ request }) => { sent.push(await request.json()); return HttpResponse.json(view); }),
+    );
+    renderApp('/planning/detail?anken=PAY-1100');
+    await screen.findByRole('row', { name: '[PAY] Login – Create' });
+    const heads = () => within(screen.getByRole('region', { name: 'Detail plan matrix' })).getAllByRole('columnheader').map((h) => h.getAttribute('aria-label')).filter((l) => l?.startsWith('2026-'));
+    expect(heads()).toEqual(WINDOW);
+    fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026/10/16' } });
+    expect(heads()).toEqual([...WINDOW, '2026-10-15', '2026-10-16']);
+    const box = cellInput('[PAY] Login – Create 2026-10-16');
+    fireEvent.change(box, { target: { value: '3' } });
+    fireEvent.blur(box);
+    await waitFor(() => expect(sent).toEqual([{ cells: [{ ref: '1:create', day: '2026-10-16', hours: 3 }] }]));
+    // a From after the plan's days goes with the To that opened them: some days always show
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026/10/15' } });
+    expect(heads()).toEqual(['2026-10-15', '2026-10-16']);
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '' } });
+    expect(heads()).toEqual(WINDOW);
+    // no later than the last day that can be typed on
+    const to = screen.getByLabelText('To');
+    fireEvent.change(to, { target: { value: '2026/10/20' } });
+    fireEvent.blur(to);
+    expect(heads()).toEqual(WINDOW);
   });
 
   it('keeps More filters open while a day is picked on the calendar', async () => {
