@@ -143,8 +143,9 @@ public class TrackerContextLoader {
                     d.ankenPrefix(), d.startedAt().substring(0, 10)));
         }
         loaded = tracked(s, loaded);
+        List<String> keys = loaded.stream().map(Issue::key).toList();
         TrackerContext ctx = new TrackerContext(today(), s, team, tracking, loaded, leaves,
-                calendar(s, team, leaves), people(membersOf), membersOf, planDays.find(loaded.stream().map(Issue::key).toList()));
+                calendar(s, team, leaves), people(membersOf), membersOf, planDays.find(keys), planDays.own(keys));
         ctx.deriveFlags();
         return ctx;
     }

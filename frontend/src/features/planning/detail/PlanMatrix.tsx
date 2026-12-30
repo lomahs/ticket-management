@@ -99,8 +99,8 @@ function FilterMenu({ label, icon, picked, options, toggle, clear, wide, right, 
  * PIC, Plan Estimation, Planned, Not yet plan and dates, then the hours planned on each day. A level folds; folded, it shows the
  * hours of its steps per day. A row not in Jira yet picks its people on its steps' PIC cells (the step's PIC by Settings › Step
  * weights, the JM on JM Review), which set the function's BA, BAL or JM; a sub-task in Jira changes its PIC and is kept until the
- * push. Every day can be planned, past ones too (a sub-task in Jira keeps the past day typed here until the push); the hours
- * logged show under the plan.
+ * push. Every day can be planned, past ones too (a sub-task in Jira keeps the past day typed here until the push; a Done one takes
+ * it at once, Jira is not changed); the hours logged show under the plan.
  *
  * The figures are the planning ones, no actuals: Plan Estimation (the Original Estimate), Planned (every day's hours) and Not
  * yet plan; what is left to plan blocks the push and is counted in the problems above.
@@ -136,10 +136,11 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
   const [stories, setStories] = useState<Set<string>>(new Set());
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  // Done lines (Resolved or Closed in Jira) cannot change here: hidden until asked for, in the URL
+  // Done lines (Resolved or Closed in Jira), of which only the days can change: hidden until asked for, in the URL
   const showDone = route.useSearch({ select: (s) => !!s.done });
   const navigate = route.useNavigate();
-  const setShowDone = (on: boolean) => navigate({ search: (s) => ({ ...s, done: on || undefined }), replace: true });
+  // the days in view are kept here, not by the router, which would put back where they were scrolled before
+  const setShowDone = (on: boolean) => navigate({ search: (s) => ({ ...s, done: on || undefined }), replace: true, resetScroll: false });
   // every column, or only the ones planning needs (Planned, Start, End and Actual remaining left out): more days fit; in the URL
   const full = route.useSearch({ select: (s) => !!s.cols });
   const setFull = (on: boolean) => navigate({ search: (s) => ({ ...s, cols: on || undefined }), replace: true });
@@ -227,8 +228,10 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
     }
     return !stories.size || stories.has(g.key);
   };
+  // the days of the Done lines too while those show
+  const span = showDone ? plan.window_done : plan.window;
   // kept as it is while the window and the days asked do not change: every line gets it
-  const days = useMemo(() => plan.window.filter((d) => (!from || d >= from) && (!to || d <= to)), [plan.window, from, to]);
+  const days = useMemo(() => span.filter((d) => (!from || d >= from) && (!to || d <= to)), [span, from, to]);
   const linesShown = (g: Group, sub: Sub) => g.lines.filter((l) => (showDone || !l.closed) && (!filtering || passes(l, g, sub)));
   // each function's lines that show, once per render: the counts, the rows and the total per day all read them
   const shown = new Map(tree.flatMap((t) => t.subs.flatMap((s) => s.groups.map((g) => [g, linesShown(g, s)] as const))));
@@ -386,6 +389,22 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
     synced.current = { el: to, left: to.scrollLeft };
   };
   useLayoutEffect(() => follow(scroller.current, effort.current), [cols, effortOpen]);
+  // days added or taken away before the first one (Show done): the ones in view stay in view
+  const shownDays = useRef(days);
+  const scrolled = useRef(0); // read on scroll: with fewer columns the browser has cut scrollLeft short before this runs
+  useLayoutEffect(() => {
+    const was = shownDays.current;
+    shownDays.current = days;
+    const sc = scroller.current;
+    const w = sc?.querySelector('thead .pm-day')?.getBoundingClientRect().width ?? 0;
+    if (!sc || !w || !was.length || !days.length) return;
+    const added = days.indexOf(was[0]);
+    const gone = was.indexOf(days[0]);
+    const by = added > 0 ? added : gone > 0 ? -gone : 0;
+    if (!by) return;
+    const to = Math.max(0, scrolled.current + by * w);
+    for (const el of [sc, effort.current]) if (el) el.scrollLeft = to; // both, so neither pulls the other back
+  }, [days]);
   // a new From / To opens the days at their first one: kept where they were (on today), the range would start off screen
   const range = useRef(`${from}|${to}`);
   useLayoutEffect(() => {
@@ -556,10 +575,10 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
           <FilterMenu label="Function" picked={stories.size} options={storyOptions} toggle={toggleIn(setStories)} clear={() => setStories(new Set())} />
           <FilterMenu label="More filters" icon="sliders-horizontal" picked={(from ? 1 : 0) + (to ? 1 : 0) + (showDone ? 1 : 0)} wide>
             <span className="pm-mh"><Icon name="calendar" size={13} />Days shown</span>
-            <DateField size="sm" label="From" value={from} onChange={setFrom} min={v.window[0]} max={to || v.window.at(-1)} />
-            <DateField size="sm" label="To" value={to} onChange={setTo} min={from || v.window[0]} max={v.window.at(-1)} />
+            <DateField size="sm" label="From" value={from} onChange={setFrom} min={span[0]} max={to || span.at(-1)} />
+            <DateField size="sm" label="To" value={to} onChange={setTo} min={from || span[0]} max={span.at(-1)} />
             {doneCount > 0 && (
-              <label className="pm-opt" title="Done: Resolved or Closed in Jira, they cannot change here">
+              <label className="pm-opt" title="Done: Resolved or Closed in Jira. Only their planned hours per day can change here">
                 <input type="checkbox" checked={showDone} onChange={() => setShowDone(!showDone)} />{`Show done (${doneCount})`}
               </label>
             )}
@@ -604,7 +623,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
             <Button size="sm" appearance="subtle" onClick={() => setPicked(new Set())}>Cancel</Button>
           </div>
         )}
-        <div className="pm-scroll" ref={scroller} onScroll={() => follow(scroller.current, effort.current)}>
+        <div className="pm-scroll" ref={scroller} onScroll={(e) => { scrolled.current = e.currentTarget.scrollLeft; follow(scroller.current, effort.current); }}>
           <table className="pm-table">
             <thead>
               <tr className="pm-head">

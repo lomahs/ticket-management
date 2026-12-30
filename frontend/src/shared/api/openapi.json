@@ -8173,9 +8173,15 @@
             "items" : {
               "type" : "string"
             }
+          },
+          "window_done" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
           }
         },
-        "required" : [ "by_hand", "days", "issues", "last_version_at", "lines", "over_day", "problems", "push_blockers", "rows", "tasks", "window" ]
+        "required" : [ "by_hand", "days", "issues", "last_version_at", "lines", "over_day", "problems", "push_blockers", "rows", "tasks", "window", "window_done" ]
       },
       "Device" : {
         "type" : "object",

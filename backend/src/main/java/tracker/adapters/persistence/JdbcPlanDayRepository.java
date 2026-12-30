@@ -43,12 +43,37 @@ class JdbcPlanDayRepository implements PlanDayRepository {
 
     @Override
     public Set<String> linked(Collection<String> issueKeys) {
-        return new HashSet<>(find(issueKeys).keySet());
+        Set<String> out = new HashSet<>(find(issueKeys).keySet());
+        out.addAll(own(issueKeys));
+        return out;
+    }
+
+    @Override
+    public Set<String> own(Collection<String> issueKeys) {
+        Set<String> out = new HashSet<>();
+        List<String> keys = new ArrayList<>(issueKeys);
+        for (int i = 0; i < keys.size(); i += CHUNK) {
+            out.addAll(jdbc.sql("SELECT issue_key FROM issue_plan_days_own WHERE issue_key IN (:keys)")
+                    .param("keys", keys.subList(i, Math.min(keys.size(), i + CHUNK))).query(String.class).list());
+        }
+        return out;
     }
 
     @Override
     @Transactional
     public void save(String issueKey, Map<String, Double> hoursByDay) {
+        jdbc.sql("DELETE FROM issue_plan_days_own WHERE issue_key = :key").param("key", issueKey).update();
+        replace(issueKey, hoursByDay);
+    }
+
+    @Override
+    @Transactional
+    public void saveOwn(String issueKey, Map<String, Double> hoursByDay) {
+        jdbc.sql("INSERT INTO issue_plan_days_own (issue_key) VALUES (:key) ON CONFLICT (issue_key) DO NOTHING").param("key", issueKey).update();
+        replace(issueKey, hoursByDay);
+    }
+
+    private void replace(String issueKey, Map<String, Double> hoursByDay) {
         jdbc.sql("DELETE FROM issue_plan_days WHERE issue_key = :key").param("key", issueKey).update();
         hoursByDay.forEach((day, h) -> jdbc.sql("INSERT INTO issue_plan_days (issue_key, day, hours) VALUES (:key, :day, :hours)")
                 .param("key", issueKey).param("day", day).param("hours", Numbers.hours(h)).update());

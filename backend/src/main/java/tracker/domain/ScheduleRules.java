@@ -18,6 +18,12 @@ public final class ScheduleRules {
      * @param saved    Detail Planning's hours per day of {@code i} ({@link PlanDays#of}); null when it has none
      */
     public static IssueSchedule of(Issue i, @Nullable String workerId, String today, WorkCalendar cal, @Nullable Map<String, Double> saved) {
+        return of(i, workerId, today, cal, saved, false);
+    }
+
+    /** @param own {@code saved} was typed once {@code i} was Done ({@link PlanDays#of(Issue, String, Map, boolean, WorkCalendar)}) */
+    public static IssueSchedule of(Issue i, @Nullable String workerId, String today, WorkCalendar cal, @Nullable Map<String, Double> saved,
+                                   boolean own) {
         String worker = Text.hasText(workerId) ? workerId : Text.orElse(i.assigneeId(), "");
         String[] span = Flags.actualSpan(i);
         String actualStart = span != null ? span[0] : null;
@@ -70,7 +76,7 @@ public final class ScheduleRules {
         if (i.estimateH() == 0) {
             return new IssueSchedule(start, startDays, finish, finishDays, EffortState.NO_ESTIMATE, 0, 0, 0);
         }
-        double plan = PlanDays.remainAt(i.estimateH(), PlanDays.of(i, worker, saved, cal), today);
+        double plan = PlanDays.remainAt(i.estimateH(), PlanDays.of(i, worker, saved, own, cal), today);
         double actual = i.status() == Status.CLOSED ? 0 : Numbers.round(i.remainingH(), 2);
         double diff = Numbers.round(actual - plan, 2);
         return new IssueSchedule(start, startDays, finish, finishDays, effortOf(diff), plan, actual, diff);

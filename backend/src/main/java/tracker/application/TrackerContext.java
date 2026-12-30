@@ -58,10 +58,12 @@ public final class TrackerContext {
     private final Map<String, Function> functionOf = new LinkedHashMap<>();
     /** Detail Planning's hours per day of the pushed sub-tasks, by key. */
     private final Map<String, Map<String, Double>> savedPlanDays;
+    /** The sub-tasks whose {@link #savedPlanDays} were typed on the Detail plan once Done. */
+    private final Set<String> ownPlanDays;
 
     TrackerContext(String today, TrackerSettings settings, Map<String, Member> members, List<Anken> anken, List<Issue> issues,
                    List<Leave> leaves, WorkCalendar cal, List<String> people, Map<String, Set<String>> ankenMembers,
-                   Map<String, Map<String, Double>> savedPlanDays) {
+                   Map<String, Map<String, Double>> savedPlanDays, Set<String> ownPlanDays) {
         this.today = today;
         this.settings = settings;
         this.members = members;
@@ -72,6 +74,7 @@ public final class TrackerContext {
         this.people = people;
         this.ankenMembers = ankenMembers;
         this.savedPlanDays = savedPlanDays;
+        this.ownPlanDays = ownPlanDays;
     }
 
     /** Whether the member is in the anken of {@code epic}; false for an epic outside the scope. */
@@ -137,7 +140,12 @@ public final class TrackerContext {
 
     /** The hours planned on each day of {@code i}, which its plan remain counts down by ({@link PlanDays#of}). */
     public Map<String, Double> planDays(Issue i) {
-        return PlanDays.of(i, worker(i, planOwner(i)), savedPlanDays.get(i.key()), cal);
+        return PlanDays.of(i, worker(i, planOwner(i)), savedPlanDays.get(i.key()), ownPlan(i), cal);
+    }
+
+    /** Whether the days of {@code i} were typed on the Detail plan while Done, and it still is: they stand whatever its dates in Jira. */
+    private boolean ownPlan(Issue i) {
+        return (i.status() == Status.RESOLVED || i.status() == Status.CLOSED) && ownPlanDays.contains(i.key());
     }
 
     /** Detail Planning's raw hours per day of {@code i}, whether or not they add up to its estimate; null when none. */
@@ -148,9 +156,12 @@ public final class TrackerContext {
 
     /**
      * The hours per day Detail Planning shows for {@code i}, all its people together: its saved days when they are all within its
-     * Planned Start and End in Jira, else {@link #planDays}.
+     * Planned Start and End in Jira, else {@link #planDays}. A Done sub-task's days typed there show as they are, none left too.
      */
     public Map<String, Double> detailPlanDays(Issue i) {
+        if (ownPlan(i)) {
+            return savedPlanDays.getOrDefault(i.key(), Map.of());
+        }
         Map<String, Double> saved = savedPlanDays(i);
         String from = i.plannedStart();
         String to = i.plannedEnd();
@@ -243,7 +254,7 @@ public final class TrackerContext {
 
     /** Computes and keeps the schedule labels of {@code i}; its plan owner must be known already. */
     private IssueSchedule schedule(Issue i) {
-        IssueSchedule s = ScheduleRules.of(i, planOwner(i), today, cal, savedPlanDays.get(i.key()));
+        IssueSchedule s = ScheduleRules.of(i, planOwner(i), today, cal, savedPlanDays.get(i.key()), ownPlan(i));
         schedule.put(i.key(), s);
         return s;
     }

@@ -85,7 +85,7 @@ describe('detail plan', () => {
     spent_h: 1, planned_h: 3, not_yet_h: 0, start: '2026-10-06', end: '2026-10-08',
     cells: [{ day: '2026-10-06', hours: 1, auto: false }, { day: '2026-10-08', hours: 2, auto: false }], logged: [{ day: '2026-10-06', hours: 1.5, auto: false }] });
   const detailView = (over: Record<string, unknown> = {}) => ({
-    rows: [LOGIN, RUN], tasks: [TASK], window: WINDOW, lines: LINES, over_day: [], days: [],
+    rows: [LOGIN, RUN], tasks: [TASK], window: WINDOW, window_done: WINDOW, lines: LINES, over_day: [], days: [],
     problems: [], push_blockers: [], by_hand: [], last_version_at: null, issues: [], ...over,
   });
   const run = (over: Record<string, unknown>) => mline('2', 2, null, '[PAY] Run', 16, over);
@@ -477,21 +477,36 @@ describe('detail plan', () => {
     expect(screen.queryByRole('button', { name: /^Open New/ })).toBeNull(); // not in Jira yet: nothing to open
   });
 
-  it('shows a done sub-task as Done and locks it', async () => {
+  it('shows a done sub-task as Done: only its days can change, those before the open lines too', async () => {
+    const sent: unknown[] = [];
     onboarding({ step: 5 });
     members();
-    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ lines: [...LINES, { ...REFUND, closed: true }] }))));
+    const done = { ...REFUND, closed: true, cells: [{ day: '2026-09-28', hours: 3, auto: false }] };
+    const view = detailView({ lines: [...LINES, done], window_done: ['2026-09-28', '2026-09-29', ...WINDOW] });
+    server.use(
+      http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(view)),
+      http.put('*/api/v1/planning/PAY-1100/detail/cells', async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json({ ...view, lines: [...LINES, { ...done, cells: [...done.cells, { day: '2026-09-29', hours: 2, auto: false }] }] });
+      }),
+    );
     const { router } = renderApp('/planning/detail?anken=PAY-1100');
     await screen.findByRole('row', { name: '[PAY] Login – Create' });
     expect(screen.queryByRole('row', { name: '[PAY] Refund – Create' })).toBeNull(); // Done: hidden until asked for
+    expect(screen.queryByRole('columnheader', { name: '2026-09-28' })).toBeNull(); // its days too
     fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show done (1)' }));
     const row = await screen.findByRole('row', { name: '[PAY] Refund – Create' });
     expect((router.state.location.search as { done?: boolean }).done).toBe(true); // kept in the URL
     expect(within(row).getByText('Done')).toBeTruthy();
-    expect(within(row).queryByRole('textbox')).toBeNull(); // no day can be typed
-    expect(within(row).queryByRole('combobox')).toBeNull(); // nor its PIC picked
-    expect(within(row).queryByRole('checkbox')).toBeNull(); // nor picked to shift or push
+    expect(within(row).queryByRole('combobox')).toBeNull(); // its PIC cannot be picked
+    expect(within(row).queryByRole('checkbox')).toBeNull(); // nor the line picked to shift or push
+    expect(shown(screen.getByLabelText('[PAY] Refund – Create 2026-09-28'))).toBe('3');
+    const box = cellInput('[PAY] Refund – Create 2026-09-29');
+    fireEvent.change(box, { target: { value: '2' } });
+    fireEvent.blur(box);
+    await waitFor(() => expect(sent).toEqual([{ cells: [{ ref: 'PAY-1201', day: '2026-09-29', hours: 2 }] }]));
+    expect(within(row).queryByText('Not pushed')).toBeNull(); // saved at once: nothing waits for the push
   });
 
   it('deletes a removed step for good next to its Restore', async () => {

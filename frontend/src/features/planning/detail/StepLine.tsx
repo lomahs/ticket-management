@@ -162,7 +162,7 @@ export const StepLine = memo(function StepLine({ l, row: r, hand, marks = NO_MAR
   const st = step(l.step);
   const inJira = l.issue_key != null;
   const key = l.issue_key ?? '';
-  const live = admin && !l.removed && !l.closed; // its Plan Estimation, PIC and days can change
+  const live = admin && !l.removed && !l.closed; // its Plan Estimation and PIC can change
   const slot = slotOf(l);
   const plan = hoursByDay(l.cells);
   const logs = hoursByDay(l.logged);
@@ -215,7 +215,7 @@ export const StepLine = memo(function StepLine({ l, row: r, hand, marks = NO_MAR
           {!inJira && <span className="status-pill" title="Not in Jira yet: the push creates it">New</span>}
           {l.pending && <span className="status-pill" style={{ background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)' }}
             title="Changed here: sent to Jira with the push">Not pushed</span>}
-          {l.closed && <span className="status-pill" title="Resolved or Closed in Jira: it cannot change here">Done</span>}
+          {l.closed && <span className="status-pill" title="Resolved or Closed in Jira: only its planned hours per day can change here, its dates in Jira stay">Done</span>}
           {!full && <Mark level="error" msgs={marks.order} />}
           {!full && <Mark level="warning" msgs={marks.orderJira} />}
           <span className="spacer" />
@@ -247,8 +247,8 @@ export const StepLine = memo(function StepLine({ l, row: r, hand, marks = NO_MAR
       {days.map((d) => {
         const planned = plan.get(d) ?? 0;
         const logged = logs.get(d) ?? 0;
-        // every day of an open line can be planned, past ones too; the hours logged show under the plan
-        const locked = !live;
+        // every day of a line can be planned, past ones and those of a Done one too; the hours logged show under the plan
+        const locked = !admin || l.removed;
         const warn = planned > 0 ? marks.overDay.filter((o) => o.date === d).map((o) => overDayText(o, name)) : [];
         // out of order: red when it stops the push, amber on Jira's plan of a sub-task the push does not send
         const order = l.out_of_order && !l.removed ? (marks.orderJira.length ? ' amber' : ' red') : '';

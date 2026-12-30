@@ -279,18 +279,79 @@ class DetailPlanMatrixTest {
     }
 
     @Test
-    void aResolvedJiraLineIsDoneAndCannotChange() {
+    void onlyTheDaysOfAResolvedJiraLineCanChange() {
         scheduled();
         issues.save(new Issue("PAY-9003", "PAY", EPIC, task("ITA Execute"), IssueKind.SUBTASK, "[PAY] PAY-9003", "", Status.RESOLVED, "an",
                 "2026-10-12", "2026-10-16", 40, 4, "2026-10-07", Status.RESOLVED.value(), null, null, null, List.of(), List.of(), "an", List.of()));
         DetailPlanView v = detail.view(ALL, EPIC);
         assertThat(line(v, "PAY-9003").closed()).isTrue();
         assertThat(v.pushBlockers()).noneMatch(b -> b.startsWith("[PAY] PAY-9003"));
-        assertThatThrownBy(() -> detail.saveCells(ALL, EPIC, List.of(new CellIn("PAY-9003", "2026-10-12", 2))))
-                .isInstanceOf(AppError.Invalid.class).hasFieldOrPropertyWithValue("field", "ref");
         assertThatThrownBy(() -> detail.editJiraLine(ALL, EPIC, "PAY-9003", new JiraLineIn(null, "binh")))
                 .isInstanceOf(AppError.Invalid.class);
         assertThatThrownBy(() -> detail.shift(ALL, EPIC, new ShiftIn(List.of("PAY-9003"), 1))).isInstanceOf(AppError.Invalid.class);
+    }
+
+    /** What the plan leaves of {@code key} to burn, day by day, for Effort › Burndown. */
+    Map<String, Double> burnt(String key) {
+        TrackerContext ctx = loader.load(ALL);
+        return ctx.burndownItem(ctx.issue(key).orElseThrow()).planDays();
+    }
+
+    @Test
+    void theDaysOfADoneLineAreItsPlanAtOnceAndJiraStays() {
+        scheduled();
+        issues.save(probe("PAY-9601", StepKind.CREATE, Status.CLOSED, "2026-09-28", "2026-09-29", 8)); // before the open lines' days
+        DetailPlanView v = detail.view(ALL, EPIC);
+        assertThat(line(v, "PAY-9601").cells()).containsExactly(new DayHours("2026-09-28", 4, false), new DayHours("2026-09-29", 4, false));
+        assertThat(v.windowDone()).contains("2026-09-28", "2026-09-29").containsAll(v.window()).isSorted();
+        // moved to a day after its Planned End in Jira: emptied first, its plan does not come back in between
+        v = detail.saveCells(ALL, EPIC, List.of(new CellIn("PAY-9601", "2026-09-28", 0), new CellIn("PAY-9601", "2026-09-29", 0)));
+        assertThat(line(v, "PAY-9601").cells()).isEmpty();
+        v = detail.saveCells(ALL, EPIC, List.of(new CellIn("PAY-9601", "2026-09-29", 3), new CellIn("PAY-9601", "2026-10-01", 5)));
+        MatrixLine l = line(v, "PAY-9601");
+        assertThat(l.cells()).containsExactly(new DayHours("2026-09-29", 3, false), new DayHours("2026-10-01", 5, false));
+        assertThat(l).extracting(MatrixLine::start, MatrixLine::end, MatrixLine::planH, MatrixLine::planNotYetH, MatrixLine::notYetH)
+                .containsExactly("2026-09-29", "2026-10-01", 8.0, 0.0, 0.0);
+        // nothing waits for a push, and Jira's dates are not changed
+        assertThat(l.pending()).isFalse();
+        assertThat(cells.jiraCells(EPIC)).doesNotContainKey("PAY-9601");
+        assertThatThrownBy(() -> detail.push(ADMIN, ALL, EPIC, new PushIn(List.of("PAY-9601"), true))).isInstanceOf(AppError.Invalid.class);
+        assertThat(issues.findByKey("PAY-9601").orElseThrow()).extracting(Issue::plannedStart, Issue::plannedEnd).containsExactly("2026-09-28", "2026-09-29");
+        // the burndown counts down by the same days once they add up to the Original Estimate
+        assertThat(burnt("PAY-9601")).isEqualTo(Map.of("2026-09-29", 3.0, "2026-10-01", 5.0));
+        detail.saveCells(ALL, EPIC, List.of(new CellIn("PAY-9601", "2026-10-01", 1)));
+        assertThat(burnt("PAY-9601")).isEqualTo(Map.of("2026-09-28", 4.0, "2026-09-29", 4.0));
+        // it still counts for nobody's day and Clear all leaves it
+        v = detail.clear(ALL, EPIC, false);
+        assertThat(line(v, "PAY-9601").cells()).containsExactly(new DayHours("2026-09-29", 3, false), new DayHours("2026-10-01", 1, false));
+        assertThat(hoursOf(v, "[PAY] PAY-9601")).isEmpty();
+    }
+
+    @Test
+    void theDaysOfADoneLineFollowJirasDatesAgainOnceReopened() {
+        scheduled();
+        issues.save(probe("PAY-9602", StepKind.CREATE, Status.RESOLVED, "2026-09-28", "2026-09-29", 8));
+        detail.saveCells(ALL, EPIC, List.of(new CellIn("PAY-9602", "2026-09-28", 0), new CellIn("PAY-9602", "2026-10-01", 4)));
+        issues.save(probe("PAY-9602", StepKind.CREATE, Status.WIP, "2026-09-28", "2026-09-29", 8));
+        assertThat(line(detail.view(ALL, EPIC), "PAY-9602").cells())
+                .containsExactly(new DayHours("2026-09-28", 4, false), new DayHours("2026-09-29", 4, false));
+    }
+
+    @Test
+    void cellsTypedBeforeALineWasDoneJoinItsPlan() {
+        scheduled();
+        String key = jiraSubtask();
+        planDays.save(key, Map.of("2026-10-06", 8.0, "2026-10-07", 8.0));
+        detail.saveCells(ALL, EPIC, List.of(new CellIn(key, "2026-10-08", 2)));
+        detail.editJiraLine(ALL, EPIC, key, new JiraLineIn(null, "binh"));
+        Issue i = issues.findByKey(key).orElseThrow();
+        issues.save(new Issue(i.key(), i.project(), i.epicKey(), i.parentKey(), i.kind(), i.summary(), i.phase(), Status.CLOSED, i.assigneeId(),
+                i.plannedStart(), i.plannedEnd(), i.estimateH(), 0, i.created(), Status.CLOSED.value(), i.functionId(), i.functionName(), i.step(),
+                i.worklogs(), i.events(), i.reporterId(), i.labels()));
+        MatrixLine l = line(detail.saveCells(ALL, EPIC, List.of(new CellIn(key, "2026-10-07", 6))), key);
+        assertThat(l.cells()).containsExactly(new DayHours("2026-10-06", 8, false), new DayHours("2026-10-07", 6, false), new DayHours("2026-10-08", 2, false));
+        assertThat(cells.jiraCells(EPIC)).doesNotContainKey(key);
+        assertThat(l.picId()).isEqualTo("binh"); // its other changes stay as they were
     }
 
     @Test

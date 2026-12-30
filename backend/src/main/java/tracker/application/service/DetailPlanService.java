@@ -150,7 +150,8 @@ public class DetailPlanService {
      * @param cells     the hours planned per day, by day
      * @param logged    logged hours by day (Jira only)
      * @param pending   a Jira row with changes not pushed yet
-     * @param closed    a sub-task in Jira that is done (Resolved or Closed): shown as Done, it cannot change and counts for nothing
+     * @param closed    a sub-task in Jira that is done (Resolved or Closed): shown as Done, it counts for nothing and only its hours
+     *                  per day can change, saved here at once and never sent to Jira
      * @param outOfOrder starts before the previous step of its function ends
      * @param edited    its effort was set by hand instead of Create × its weight
      * @param planEstimateH Plan Estimation: a row's step effort; a sub-task's Original Estimate (planning only, no actuals)
@@ -219,13 +220,14 @@ public class DetailPlanService {
      *                     (Not yet plan), or out of step order
      * @param byHand       the slots of the unpushed rows picked by hand (not by Auto allocate), for the rows with any
      * @param lastVersionAt when the last version of the plan was saved; null when none was
+     * @param windowDone   {@code window} over the cells of the Done lines too: the day columns while those lines show
      * @param issues       {@code problems}, and the Not yet plan and step order of every line, each on the row or line it is about
      *                     (those of a line the push does not send, a sub-task in Jira not changed here, do not refuse it)
      */
     public record DetailPlanView(List<EstimationRow> rows, List<EstimationService.TaskOption> tasks, List<String> window,
                                  List<MatrixLine> lines, List<DayOverrun> overDay, List<DayLoad> days,
                                  List<String> problems, List<String> pushBlockers, List<HandPicks> byHand, @Nullable String lastVersionAt,
-                                 List<PlanIssue> issues) {
+                                 List<PlanIssue> issues, List<String> windowDone) {
     }
 
     /**
@@ -665,7 +667,7 @@ public class DetailPlanService {
     }
 
     /** The matrix lines with their cells and the day columns, without what follows from them (allocations, overruns, checks). */
-    private record Drawn(Basis basis, Map<String, String> names, PlanLines.Built built, List<String> window) {
+    private record Drawn(Basis basis, Map<String, String> names, PlanLines.Built built, List<String> window, List<String> windowDone) {
     }
 
     /** The lines on a basis loaded once per request: the cells are read again, the rest is {@code b}'s. */
@@ -674,7 +676,7 @@ public class DetailPlanService {
         Map<String, String> names = summaries(ctx, epic, JiraSettingsService.ankenPrefixOf(ctx.settings, onboarding, epic), b.rows(), b.stepsOf());
         PlanLines.Built built = PlanLines.build(ctx, epic, b.rows(), b.stepsOf(), names, b.w(), cells.rowCells(epic), cells.jiraCells(epic),
                 cells.jiraEdits(epic), b.links(), b.order());
-        return new Drawn(b, names, built, window(ctx, built.lines()));
+        return new Drawn(b, names, built, window(ctx, built.lines(), false), window(ctx, built.lines(), true));
     }
 
     /**
@@ -720,7 +722,7 @@ public class DetailPlanService {
         issues.addAll(all);
         DetailPlanView view = new DetailPlanView(b.all(), b.tasks(), window, lines, overDay, days,
                 messages(b.problems()), messages(all.stream().filter(i -> i.ref() == null || sent.contains(i.ref())).toList()), byHand,
-                planVersions.lastSavedAt(epic), issues);
+                planVersions.lastSavedAt(epic), issues, dr.windowDone());
         return new Computed(ctx, rows, stepsOf, names, placed, parts, w, view);
     }
 
@@ -729,9 +731,9 @@ public class DetailPlanService {
 
     /**
      * Working days from the earliest of today and the first cell of a line to the latest of the {@value #DAYS_AHEAD}th working
-     * day after today and the last cell (removed and Closed lines aside).
+     * day after today and the last cell (removed lines aside, and the Done ones unless {@code done}).
      */
-    private static List<String> window(TrackerContext ctx, List<MatrixLine> lines) {
+    private static List<String> window(TrackerContext ctx, List<MatrixLine> lines, boolean done) {
         String from = ctx.today;
         String to = ctx.today;
         java.time.LocalDate d = java.time.LocalDate.parse(ctx.today);
@@ -742,7 +744,7 @@ public class DetailPlanService {
                 to = d.toString();
             }
         }
-        for (MatrixLine l : lines.stream().filter(l -> !l.removed() && !l.closed()).toList()) {
+        for (MatrixLine l : lines.stream().filter(l -> !l.removed() && (done || !l.closed())).toList()) {
             for (DayHours c : l.cells()) {
                 from = min(from, c.day());
                 to = max(to, c.day());
@@ -1243,9 +1245,10 @@ public class DetailPlanService {
     static final int MAX_DAYS_AHEAD = 366;
 
     /**
-     * Types hours into cells (a day's hours replace the cell's; 0 clears it, at most 24): a day of the window, or from today to
+     * Types hours into cells (a day's hours replace the cell's; 0 clears it, at most 24): a day of the windows, or from today to
      * {@value #MAX_DAYS_AHEAD} days on. A cell of a sub-task in Jira, a past day's too, is kept until the push; the first one of a
-     * sub-task keeps Jira's plan from today on besides (its past days stay Jira's until one is typed).
+     * sub-task keeps Jira's plan from today on besides (its past days stay Jira's until one is typed). Those of a Done sub-task are
+     * its plan at once: no push sends them, and its Planned Start and End in Jira stay as they are.
      */
     @Transactional
     public DetailPlanView saveCells(AnkenScope scope, String epic, List<CellIn> in) {
@@ -1254,14 +1257,15 @@ public class DetailPlanService {
         Drawn dr = drawn(b, epic);
         String today = dr.basis().ctx().today;
         String lastDay = Dates.addDays(today, MAX_DAYS_AHEAD);
-        Set<String> window = new HashSet<>(dr.window());
+        Set<String> window = new HashSet<>(dr.windowDone()); // holds the window without the Done lines
         Map<String, MatrixLine> lineOf = new HashMap<>();
         dr.built().lines().forEach(l -> lineOf.put(l.ref(), l));
         List<Cell> rowCells = new ArrayList<>();
         Map<String, List<Cell>> jira = new LinkedHashMap<>();
+        Map<String, Map<String, Double>> done = new LinkedHashMap<>();
         for (CellIn c : in) {
             MatrixLine l = lineOf.get(c.ref());
-            if (l == null || l.removed() || l.closed()) {
+            if (l == null || l.removed()) {
                 throw new Invalid(c.ref() + " is not in the plan", "ref");
             }
             if (!window.contains(c.day()) && !(isDay(c.day()) && c.day().compareTo(today) >= 0 && c.day().compareTo(lastDay) <= 0)) {
@@ -1276,6 +1280,8 @@ public class DetailPlanService {
             Cell cell = new Cell(c.ref(), c.day(), c.hours(), false);
             if (l.issueKey() == null) {
                 rowCells.add(cell);
+            } else if (l.closed()) {
+                done.computeIfAbsent(c.ref(), k -> daysOf(l)).put(c.day(), c.hours());
             } else {
                 jira.computeIfAbsent(c.ref(), k -> new ArrayList<>()).add(cell);
             }
@@ -1286,7 +1292,25 @@ public class DetailPlanService {
             cells.saveJiraCells(epic, typed);
         });
         cells.saveRowCells(rowCells);
-        return compute(scope, epic, b).view();
+        if (done.isEmpty()) {
+            return compute(scope, epic, b).view();
+        }
+        done.forEach((key, days) -> saveDone(epic, key, days));
+        return view(scope, epic); // the basis holds the days as they were
+    }
+
+    /**
+     * The hours per day of a Done sub-task become its plan. The cells typed before it was Done are part of them and go; its other
+     * changes not pushed (PIC, name) stay as they were.
+     */
+    private void saveDone(String epic, String key, Map<String, Double> days) {
+        days.values().removeIf(h -> h <= 0);
+        planDays.saveOwn(key, days);
+        JiraEdit edit = cells.jiraEdits(epic).stream().filter(e -> e.issueKey().equals(key)).findFirst().orElse(null);
+        cells.deleteJira(key);
+        if (edit != null) {
+            cells.saveJiraEdit(epic, edit);
+        }
     }
 
     /**

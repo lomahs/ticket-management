@@ -3214,6 +3214,7 @@ export interface components {
             rows: components["schemas"]["EstimationRow"][];
             tasks: components["schemas"]["TaskOption"][];
             window: string[];
+            window_done: string[];
         };
         Device: {
             asset_code: string;

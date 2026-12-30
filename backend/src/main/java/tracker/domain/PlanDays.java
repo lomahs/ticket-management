@@ -23,11 +23,16 @@ public final class PlanDays {
      * @return date → hours, by date; empty without planned dates or an estimate
      */
     public static Map<String, Double> of(Issue i, String worker, @Nullable Map<String, Double> saved, WorkCalendar cal) {
+        return of(i, worker, saved, false, cal);
+    }
+
+    /** @param own {@code saved} was typed on the Detail plan once {@code i} was Done: its days can be outside the planned dates */
+    public static Map<String, Double> of(Issue i, String worker, @Nullable Map<String, Double> saved, boolean own, WorkCalendar cal) {
         Map<String, Double> out = new TreeMap<>();
         if (!Text.hasText(i.plannedStart()) || !Text.hasText(i.plannedEnd()) || i.estimateH() <= 0) {
             return out;
         }
-        if (saved != null && fits(i, saved)) {
+        if (saved != null && fits(i, saved, own)) {
             out.putAll(saved);
             return out;
         }
@@ -37,13 +42,13 @@ public final class PlanDays {
         return out;
     }
 
-    private static boolean fits(Issue i, Map<String, Double> saved) {
+    private static boolean fits(Issue i, Map<String, Double> saved, boolean own) {
         if (saved.isEmpty()) {
             return false;
         }
         double sum = 0;
         for (Map.Entry<String, Double> e : saved.entrySet()) {
-            if (e.getKey().compareTo(i.plannedStart()) < 0 || e.getKey().compareTo(i.plannedEnd()) > 0) {
+            if (!own && (e.getKey().compareTo(i.plannedStart()) < 0 || e.getKey().compareTo(i.plannedEnd()) > 0)) {
                 return false;
             }
             sum += e.getValue();
