@@ -184,8 +184,10 @@ function Board({ b }: { b: Schemas['TicketBoard'] }) {
   };
 
   const counts = [news.length && `${news.length} new`, edited && `${edited} updated`].filter(Boolean).join(' · ');
+  // the page takes the shell's bottom padding too (--page-end), so its commit bar sits on the bottom edge of the window
   return (
-    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 12, width: '100%', height: 'calc(100% + 40px)', minHeight: 520, marginBottom: -40 }}>
+    <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 12, width: '100%', height: 'calc(100% + var(--page-end, 0px))', minHeight: 420,
+      marginBottom: 'calc(-1 * var(--page-end, 0px))' }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
         <h1 className="sr-only">Tickets</h1>
         <span className="spacer" />
@@ -252,7 +254,7 @@ function Board({ b }: { b: Schemas['TicketBoard'] }) {
         </div>
       )}
 
-      <section className="card card-clip" aria-label="Tickets" style={{ flex: 1, minHeight: 240, overflow: 'auto' }}>
+      <section className="card card-clip" aria-label="Tickets" style={{ flex: 1, minHeight: 160, overflow: 'auto' }}>
         <div role="table" style={{ minWidth: 1100 }}>
           <div role="row" style={{ position: 'sticky', top: 0, zIndex: 3, display: 'grid', gridTemplateColumns: GRID, gap: 6, alignItems: 'center', padding: '0 12px', height: 36,
             background: 'var(--surface-hover)', borderBottom: '1px solid var(--border-subtle)', fontSize: 12, fontWeight: 600, color: 'var(--text-muted)' }}>
