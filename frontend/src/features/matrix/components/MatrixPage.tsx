@@ -20,13 +20,15 @@ import { TestChip } from '../../testing';
 import { MatrixHeader } from './MatrixHeader';
 
 const route = getRouteApi('/app/anken/$epic/matrix');
-const SUM_GRID = '150px repeat(3,minmax(0,1fr)) 12px minmax(0,1fr) 80px';
+const SUM_GRID = '150px repeat(3,minmax(0,1fr)) 12px minmax(0,1fr) 80px minmax(80px,.6fr)';
 const MX_GRID = '250px repeat(5,minmax(150px,1fr))';
-const SCOLS: { k: string; kind: 'status' | 'prog'; label: string; dot: string; col: string; count: 'N' | 'W' | 'D' | 'late' }[] = [
+const SCOLS: { k: string; kind: 'status' | 'prog'; label: string; dot: string; col: string; count: 'N' | 'W' | 'D' | 'C' | 'late'; title?: string }[] = [
   { k: 'N', kind: 'status', label: 'NYS', dot: 'var(--tn-nys)', col: '2', count: 'N' },
   { k: 'W', kind: 'status', label: 'WIP', dot: 'var(--tn-ontime)', col: '3', count: 'W' },
   { k: 'D', kind: 'status', label: 'Done', dot: 'var(--tn-clo)', col: '4', count: 'D' },
   { k: 'late', kind: 'prog', label: 'Late', dot: 'var(--tn-delay)', col: '6', count: 'late' },
+  // after the Total, which leaves them out
+  { k: 'C', kind: 'status', label: 'Cancel', dot: '', col: '8', count: 'C', title: 'Every step closed with no hours logged: left out of the Total, the progress and the effort' },
 ];
 
 const splitTasks = (s?: string) => (s ? s.split(',').filter(Boolean) : undefined);
@@ -65,7 +67,7 @@ function Matrix({ m, layout }: { m: Schemas['MatrixView']; layout: MatrixLayout 
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   const s = m.stats;
   const stats = [
-    { label: 'Progress', value: s.progress_pct + '%', sub: `${s.functions_done}/${s.functions_total} functions done` },
+    { label: 'Progress', value: s.progress_pct + '%', sub: `${s.functions_done}/${s.functions_total} functions done${s.functions_cancelled ? ` · ${s.functions_cancelled} cancelled` : ''}` },
     { label: 'Late functions', value: s.late_functions, sub: `${s.late_subtasks} sub-task`, color: 'var(--hl-red-fg)' },
     { label: 'Over estimate', value: s.over_subtasks, sub: 'sub-task' },
     { label: 'Effort', value: hrs(s.logged_h), sub: `/ ${hrs(s.estimate_h)} estimate` },
@@ -139,14 +141,14 @@ function Matrix({ m, layout }: { m: Schemas['MatrixView']; layout: MatrixLayout 
                   const list = c.kind === 'status' ? f.status : f.prog;
                   const on = list.includes(c.k);
                   return (
-                    <button key={c.k} className="hv-bg" aria-pressed={on} onClick={() => setF(c.kind === 'status' ? { status: toggle(f.status, c.k) } : { prog: toggle(f.prog, c.k) })} style={{
+                    <button key={c.k} className="hv-bg" title={c.title} aria-pressed={on} onClick={() => setF(c.kind === 'status' ? { status: toggle(f.status, c.k) } : { prog: toggle(f.prog, c.k) })} style={{
                       display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, height: 30, padding: '0 6px', border: 0, borderRadius: 999,
                       background: on ? 'var(--surface-tint)' : 'transparent', boxShadow: on ? 'inset 0 0 0 1px var(--border-focus)' : 'none',
                       color: 'var(--text-heading)', font: '600 11px/1 var(--font-text)', cursor: 'pointer', gridColumn: c.col,
-                    }}><Dot c={c.dot} />{c.label}</button>
+                    }}>{c.dot ? <Dot c={c.dot} /> : <Icon name="ban" size={11} color="var(--text-muted)" />}{c.label}</button>
                   );
                 })}
-                <span style={{ gridColumn: 7, padding: '6px 10px', fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textAlign: 'center' }}>Total</span>
+                <span style={{ gridColumn: 7, gridRow: 1, padding: '6px 10px', fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', textAlign: 'center' }}>Total</span>
               </div>
               {summary.map((r, idx) => {
                 const mem = r.memberId ? members[r.memberId] : null;
@@ -182,7 +184,7 @@ function Matrix({ m, layout }: { m: Schemas['MatrixView']; layout: MatrixLayout 
                         }}>{n || '–'}</button>
                       );
                     })}
-                    <span style={{ gridColumn: 7, display: 'flex', alignItems: 'center', justifyContent: 'center', font: '700 13px/1 var(--font-mono)', color: 'var(--text-heading)' }}>{r.total}</span>
+                    <span style={{ gridColumn: 7, gridRow: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', font: '700 13px/1 var(--font-mono)', color: 'var(--text-heading)' }}>{r.total}</span>
                   </div>
                 );
               })}
@@ -387,7 +389,8 @@ function OverBadge() {
   );
 }
 
-const FS: Record<string, [string, string]> = { done: ['Done', 'clo'], nys: ['NYS', 'nys'], delay: ['Delay', 'delay'], ontime: ['On schedule', 'ontime'] };
+const FS: Record<string, [string, string]> = { done: ['Done', 'clo'], nys: ['NYS', 'nys'], delay: ['Delay', 'delay'], ontime: ['On schedule', 'ontime'],
+  cancel: ['Cancel', 'nys'] };
 
 function FnRow({ r, task }: { r: Schemas['FunctionRow']; task: { key: string; name?: string | null; summary: string } }) {
   const members = useMemberMap();
@@ -406,7 +409,7 @@ function FnRow({ r, task }: { r: Schemas['FunctionRow']; task: { key: string; na
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, height: 20, padding: '0 8px', borderRadius: 999, background: `var(--tn-${ft}-bg)`, font: '600 11px/1 var(--font-text)', color: 'var(--text-heading)', whiteSpace: 'nowrap' }}>
-            <Dot c={`var(--tn-${ft})`} size={7} />{fl}
+            {r.state === 'cancel' ? <Icon name="ban" size={11} /> : <Dot c={`var(--tn-${ft})`} size={7} />}{fl}
           </span>
           <TestChip task={task} fn={r.name} />
         </div>

@@ -213,6 +213,10 @@ a:hover { color: var(--text-heading); text-decoration: underline; }
 .do-row.late { box-shadow: inset 3px 0 0 var(--do-red); }
 .do-row:hover { z-index: 1; background: var(--surface-card); transform: translateY(-1px); box-shadow: 0 6px 18px rgba(16, 18, 20, .09); }
 .do-row.late:hover { box-shadow: inset 3px 0 0 var(--do-red), 0 6px 18px rgba(16, 18, 20, .09); }
+/* a cancelled function: a grey row, its name, dates and holder greyed too */
+.do-row.cancel, .do-row.cancel:hover { background: var(--do-nys-bg); --text-heading: var(--text-muted); --text-body: var(--text-muted); }
+.do-row.cancel > * { --do-nys-bg: var(--surface-card); } /* its pill stands out on the grey */
+.do-row.cancel > :first-child > :first-child { filter: grayscale(1); }
 .do-track { position: relative; display: grid; align-items: start; height: 52px; }
 .do-seg { position: absolute; top: 12px; height: 2px; border-radius: 1px; }
 /* JM Review and Fix comment JM: two parallel lines between the stops, the JM round on them */

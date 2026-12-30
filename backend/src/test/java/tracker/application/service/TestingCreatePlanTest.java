@@ -13,7 +13,7 @@ import tracker.application.service.DetailPlanService.MatrixLine;
 class TestingCreatePlanTest {
     static MatrixLine line(String step, double h) {
         return new MatrixLine("1:" + step, 1L, null, "ITA", "Login", step, "s", "an", null, h, 0, h, 0, null, null, List.of(), List.of(),
-                false, false, false, false, false, h, h, 0, "", "ba", null, null, null);
+                false, false, false, false, false, h, h, 0, "", "ba", null, null, null, false);
     }
 
     static final TestFile FILE = new TestFile(1, "PAY-1100", "Login.xlsx", "ITA", "PAY-9101", "ITA Execute", "Login", 1, "", "");

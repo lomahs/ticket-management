@@ -61,7 +61,7 @@ export function FunctionOverview({ groups, phase, none, today }: { groups: Group
                 {shown.length > 1 && (
                   <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: '10px 2px 0' }}>
                     <b style={{ font: '800 14px/1 var(--font-text)', color: 'var(--text-heading)' }}>{g.name}</b>
-                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{g.state === 'not_started' ? 'not started' : `${g.pct}% · ${g.closed}/${g.total} sub-tasks done`}</span>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{g.state === 'not_started' ? 'not started' : `${g.pct}% · ${doneText(g)}`}</span>
                   </div>
                 )}
                 <PhaseBody g={g} today={today} open={open} toggle={(k, v) => setOpen((o) => ({ ...o, [k]: v }))} sort={sort} onSort={setSort} />
@@ -130,16 +130,20 @@ function schedOf(items: (Step | Ticket)[]): [Sched, number] {
 }
 
 const fnSteps = (f: Fn) => f.steps.filter((s): s is Step => s != null);
+/** Where a function stands; a cancelled one is neither done nor late. */
+const fnSched = (f: Fn): [Sched, number] => (f.cancelled ? ['cancel', 0] : schedOf(fnSteps(f)));
+/** "2/5 sub-tasks done"; nothing when every sub-task there is belongs to a cancelled function. */
+const doneText = (x: { closed: number; total: number }) => (x.total > 0 ? `${x.closed}/${x.total} sub-tasks done` : 'every function cancelled');
 
 /** A Task's card: a header that keeps its summary when collapsed, and its rows when open. */
 function TaskCard({ t, today, open, toggle, sort, onSort }: {
   t: Task; today: string; open: boolean | undefined; toggle: (v: boolean) => void; sort: StepSort; onSort: (s: StepSort) => void;
 }) {
-  const rows = t.functions.length ? t.functions.map((f) => schedOf(fnSteps(f))[0]) : t.tickets.map((x) => schedOf([x])[0]);
+  const rows = t.functions.length ? t.functions.map((f) => fnSched(f)[0]) : t.tickets.map((x) => schedOf([x])[0]);
   const late = rows.filter((s) => s === 'late').length || (rows.length ? 0 : t.late);
   const running = rows.filter((s) => s === 'ok').length || (!rows.length && t.pct > 0 && t.pct < 100 ? 1 : 0);
   const unit = t.functions.length ? 'function' : 'sub-task';
-  const done = t.total > 0 && t.closed >= t.total;
+  const done = t.total > 0 ? t.closed >= t.total : t.state === 'done';
   const expanded = open ?? ((late > 0 || running > 0) && !done);
   // a chip filters the rows to its own (late / on track and started); a second click shows them all again
   const [only, setOnly] = useState<RowFilter>(null);
@@ -148,7 +152,7 @@ function TaskCard({ t, today, open, toggle, sort, onSort }: {
     if (only !== f) toggle(true);
   };
   const filterable = rows.length > 0;
-  const fns = only ? t.functions.filter((f) => schedOf(fnSteps(f))[0] === only) : t.functions;
+  const fns = only ? t.functions.filter((f) => fnSched(f)[0] === only) : t.functions;
   const tickets = only ? t.tickets.filter((x) => schedOf([x])[0] === only) : t.tickets;
   return (
     <div className="do-acc">
@@ -161,7 +165,7 @@ function TaskCard({ t, today, open, toggle, sort, onSort }: {
             <span style={{ display: 'block', height: 6, width: `${t.pct}%`, background: 'var(--text-heading)', borderRadius: 99 }} />
           </span>
           <span style={{ font: '700 13px/1 var(--font-text)', color: 'var(--text-heading)' }}>{t.pct}%</span>
-          <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{t.closed}/{t.total} sub-tasks done</span>
+          <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{doneText(t)}</span>
         </button>
         {late > 0 && (
           <CountChip tone="late" pressed={only === 'late'} onClick={filterable ? () => pick('late') : undefined}>{late} {unit}{late === 1 ? '' : 's'} late</CountChip>
@@ -204,9 +208,10 @@ const stepOf = (f: Fn, k: string) => f.steps.find((s) => s?.step === k);
 const byDate = (a: string | null | undefined, b: string | null | undefined, dir: 'asc' | 'desc') =>
   (a && b ? (dir === 'asc' ? a.localeCompare(b) : b.localeCompare(a)) : a ? -1 : b ? 1 : 0);
 
-/** By the step's Planned Start, then its Planned End; with no step sort, by Create start. Ties: by name. */
+/** By the step's Planned Start, then its Planned End; with no step sort, by Create start. Ties: by name. The cancelled ones come last in any order. */
 function sortFunctions(fns: Fn[], sort: StepSort) {
   return [...fns].sort((a, b) => {
+    if (a.cancelled !== b.cancelled) return a.cancelled ? 1 : -1;
     if (sort) {
       const x = stepOf(a, sort.step);
       const y = stepOf(b, sort.step);
@@ -241,7 +246,7 @@ function StepSummary({ fns, step, today }: { fns: Fn[]; step: string; today: str
   );
 }
 
-/** `all`: every function of the Task (the step summary counts them); `fns`: the rows shown, `only` the chip filter on. */
+/** `all`: every function of the Task (the step summary counts those not cancelled); `fns`: the rows shown, `only` the chip filter on. */
 function Functions({ all, fns, only, today, sort, onSort }: {
   all: Fn[]; fns: Fn[]; only: RowFilter; today: string; sort: StepSort; onSort: (s: StepSort) => void;
 }) {
@@ -276,7 +281,7 @@ function Functions({ all, fns, only, today, sort, onSort }: {
                   {s.short}
                   {dir && <Icon name={dir === 'asc' ? 'arrow-up' : 'arrow-down'} size={12} strokeWidth={2.4} />}
                 </button>
-                <StepSummary fns={all} step={s.k} today={today} />
+                <StepSummary fns={all.filter((f) => !f.cancelled)} step={s.k} today={today} />
               </span>
             );
           })}
@@ -321,12 +326,12 @@ function FunctionLine({ f, today }: { f: Fn; today: string }) {
   const have = f.steps.length;
   const cur = f.steps.findIndex((s) => s != null && s.status !== 'C');
   const round = jmRoundAt(f.steps);
-  const [sched, late] = schedOf(fnSteps(f));
+  const [sched, late] = fnSched(f);
   const at = round >= 0 ? round : cur; // in a JM round, the side holding it is the step on now
   const now = at >= 0 ? f.steps[at] : null;
   const jmr = f.steps.find((s) => s?.step === 'jmr');
   const fixj = f.steps.find((s) => s?.step === 'fixj');
-  const pair = jmr && fixj ? f.steps.indexOf(jmr) : -1;
+  const pair = jmr && fixj && !f.cancelled ? f.steps.indexOf(jmr) : -1;
   const segs: ReactNode[] = [];
   for (let i = 0; i < have - 1; i++) {
     if (i === pair && jmr && fixj) {
@@ -335,7 +340,7 @@ function FunctionLine({ f, today }: { f: Fn; today: string }) {
     }
     const s = f.steps[i];
     const next = f.steps[i + 1];
-    const bg = s?.status === 'C' && next?.status === 'C' ? C.done
+    const bg = f.cancelled ? C.line : s?.status === 'C' && next?.status === 'C' ? C.done
       : s?.status === 'C' && i + 1 === cur ? (next?.late ? C.late : C.done) : C.line;
     segs.push(<span key={`s${i}`} className="do-seg" style={{ left: `${((i + 0.5) / n) * 100}%`, width: `${100 / n}%`, background: bg }} />);
   }
@@ -344,9 +349,9 @@ function FunctionLine({ f, today }: { f: Fn; today: string }) {
     segs.push(<span key="flag" className="do-flag" title="Last step of this flow" style={{ left: `calc(${((have - 0.5) / n) * 100}% + 16px)` }}><Icon name="flag" size={14} /></span>);
   }
   return (
-    <div className={'do-row' + (sched === 'late' ? ' late' : '')} style={{ gridTemplateColumns: COLS }}>
+    <div className={'do-row' + (sched === 'late' ? ' late' : f.cancelled ? ' cancel' : '')} style={{ gridTemplateColumns: COLS }}>
       <NameCell who={f.ba_id} m={members[f.ba_id ?? '']} title={f.name}
-        sub={!now ? 'All steps done' : round >= 0 && jmr ? (
+        sub={f.cancelled ? <span style={{ color: 'var(--text-muted)' }}>Closed with no hours logged</span> : !now ? 'All steps done' : round >= 0 && jmr ? (
           <><span style={{ color: 'var(--text-muted)' }}>Now</span> <b style={{ fontWeight: 600, color: C.jm }}>{jmr.with_jm ? 'With JM' : 'With FPT'}</b> · {jmr.with_jm ? 'reviewing' : 'fixing JM comments'} · {members[now.assignee_id ?? '']?.name ?? 'unassigned'}</>
         ) : <><span style={{ color: 'var(--text-muted)' }}>Now</span> <b style={{ fontWeight: 600 }}>{stepLabel(now.step)}</b> · {members[now.assignee_id ?? '']?.name ?? 'unassigned'}</>} />
       <div className="do-track" style={{ gridTemplateColumns: `repeat(${n},1fr)` }}>
@@ -354,13 +359,13 @@ function FunctionLine({ f, today }: { f: Fn; today: string }) {
         {Array.from({ length: n }, (_, i) => {
           const s = f.steps[i];
           if (!s) return <span key={i} />;
-          return <StepStop key={i} s={s} today={today} now={i === at} round={i === round} m={members[s.assignee_id ?? '']} open={() => open(s.key)}
+          return <StepStop key={i} s={s} cancelled={f.cancelled} today={today} now={i === at} round={i === round} m={members[s.assignee_id ?? '']} open={() => open(s.key)}
             waits={s.step === 'fixj' && jmr != null && jmr.status !== 'C' && jmr.status !== 'N' ? s.status : null} />;
         })}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 5, alignItems: 'flex-start' }}>
         <SchedPill s={sched} late={late} />
-        <span style={{ font: '500 12px/1.3 var(--font-mono)', color: 'var(--text-body)' }}>finish {dm(fnSteps(f).at(-1)?.planned_end) || '–'}</span>
+        {!f.cancelled && <span style={{ font: '500 12px/1.3 var(--font-mono)', color: 'var(--text-body)' }}>finish {dm(fnSteps(f).at(-1)?.planned_end) || '–'}</span>}
       </div>
     </div>
   );
@@ -370,8 +375,8 @@ function FunctionLine({ f, today }: { f: Fn; today: string }) {
  * A step's stop; it opens the sub-task. Only a started step shows its holder and the highlight (NYS stays a ring, red when
  * late); a step due today that is not that is a small yellow dot. Its tooltip says the step, status, holder, plan, rounds and where the JM round is.
  */
-function StepStop({ s, today, now, round, m, open, waits }: {
-  s: Step; today: string; now: boolean; round: boolean; m: Member | undefined; open: () => void;
+function StepStop({ s, cancelled, today, now, round, m, open, waits }: {
+  s: Step; cancelled: boolean; today: string; now: boolean; round: boolean; m: Member | undefined; open: () => void;
   /** Fix comment JM while its JM Review is under way: its status, which says what it waits for */
   waits?: string | null;
 }) {
@@ -380,7 +385,8 @@ function StepStop({ s, today, now, round, m, open, waits }: {
   const due = s.status !== 'C' && s.planned_end === today;
   const started = s.status !== 'N';
   const col = late ? C.late : due ? C.due : jm ? C.jm : C.wip;
-  const kind: StopKind = s.status === 'C' ? 'done' : now && started ? 'now' : due ? 'due' : started ? 'open' : 'todo';
+  // a cancelled function's steps are closed but nothing was done: an empty grey stop
+  const kind: StopKind = cancelled ? 'todo' : s.status === 'C' ? 'done' : now && started ? 'now' : due ? 'due' : started ? 'open' : 'todo';
   const st = statusOf(s.status);
   const where = s.with_jm ? 'JM' : 'FPT';
   const tip = `${s.key} · ${STEPS.find((x) => x.k === s.step)?.label ?? s.step} · ${st.label}${late ? ` · ${late} working days late` : ''}${due ? ' · due today' : ''} · ${m?.name ?? 'unassigned'}`
@@ -388,8 +394,8 @@ function StepStop({ s, today, now, round, m, open, waits }: {
     + (round ? ` · now: ${s.step === 'jmr' ? 'waiting for the JM review' : 'fixing JM comments'}` : '')
     + (waits === 'N' ? ' · starts when JM comments' : waits === 'R' || waits === 'W' ? ' · closes when the JM Review is OK' : '');
   return (
-    <button type="button" className="do-st" title={tip} aria-label={`${stepLabel(s.step)} · ${s.status === 'C' ? 'Done' : st.label}${late ? ` · ${late}d late` : ''}${due ? ' · due today' : ''}`} onClick={open}>
-      <span className="do-node"><StopDot kind={kind} col={kind === 'todo' ? (late ? C.late : jm ? C.jm : C.lineStrong) : col} initial={(m?.name ?? '?').slice(0, 1)} /></span>
+    <button type="button" className="do-st" title={tip} aria-label={`${stepLabel(s.step)} · ${cancelled ? 'Cancel' : s.status === 'C' ? 'Done' : st.label}${late ? ` · ${late}d late` : ''}${due ? ' · due today' : ''}`} onClick={open}>
+      <span className="do-node"><StopDot kind={kind} col={kind === 'todo' ? (cancelled ? C.lineStrong : late ? C.late : jm ? C.jm : C.lineStrong) : col} initial={(m?.name ?? '?').slice(0, 1)} /></span>
       <span className="do-dl">{plan(s)}</span>
       {late > 0 && <span style={{ font: '800 10.5px/1 var(--font-text)', color: C.late }}>+{late}d</span>}
       {!late && s.step !== 'jmr' && s.rounds > 1 && <span style={{ font: '700 10.5px/1 var(--font-text)', color: 'var(--text-muted)' }}>↻{s.rounds}</span>}

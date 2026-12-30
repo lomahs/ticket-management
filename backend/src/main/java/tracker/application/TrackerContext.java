@@ -1,7 +1,9 @@
 package tracker.application;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,16 +28,22 @@ import tracker.domain.IssueSchedule;
 import tracker.domain.Leave;
 import tracker.domain.Member;
 import tracker.domain.Numbers;
+import tracker.domain.PhaseGroups;
 import tracker.domain.PlanDays;
 import tracker.domain.ScheduleRules;
 import tracker.domain.Status;
+import tracker.domain.Steps;
 import tracker.domain.StepKind;
 import tracker.domain.StepWeights;
+import tracker.domain.TaskTemplate;
 import tracker.domain.Text;
 import tracker.domain.WorkCalendar;
 
 /** The loaded team context: members, calendar, the issues of the anken in scope and the flags derived from them. */
 public final class TrackerContext {
+    /** The types of a Task whose functions have no Cancel status. */
+    private static final Set<String> NEVER_CANCELLED = Set.of(TaskTemplate.QNA, TaskTemplate.BUG);
+
     public final String today;
     public final TrackerSettings settings;
     public final Map<String, Member> members;
@@ -56,6 +64,8 @@ public final class TrackerContext {
     private final Map<String, String> planOwner = new LinkedHashMap<>();
     private final Map<String, List<Effort.PlanShare>> planShares = new LinkedHashMap<>();
     private final Map<String, Function> functionOf = new LinkedHashMap<>();
+    /** The sub-tasks of the cancelled functions, by key. */
+    private final Set<String> cancelled = new HashSet<>();
     /** Detail Planning's hours per day of the pushed sub-tasks, by key. */
     private final Map<String, Map<String, Double>> savedPlanDays;
     /** The sub-tasks whose {@link #savedPlanDays} were typed on the Detail plan once Done. */
@@ -122,6 +132,48 @@ public final class TrackerContext {
     /** The function {@code i} is a step of; null for any other issue. */
     public @Nullable Function function(Issue i) {
         return functionOf.get(i.key());
+    }
+
+    /**
+     * Whether {@code fn} is cancelled: closed without being carried out ({@link Function#closedUnworked}), under a Task that is
+     * neither QnA nor Bug. It counts in no total, progress, effort or burndown (docs/rules.md).
+     */
+    public boolean cancelled(Function fn) {
+        return fn.issues().stream().anyMatch(this::cancelled);
+    }
+
+    /** Whether {@code i} is a step of a cancelled function. */
+    public boolean cancelled(Issue i) {
+        return cancelled.contains(i.key());
+    }
+
+    /** {@code subtasks} without those of the cancelled functions: the ones totals, progress and effort are made of. */
+    public List<Issue> counted(List<Issue> subtasks) {
+        return cancelled.isEmpty() ? subtasks : subtasks.stream().filter(i -> !cancelled(i)).toList();
+    }
+
+    /** Whether a burndown is drawn from {@code i}: planned dates and an estimate, JM Review aside. */
+    public static boolean inBurndown(Issue i) {
+        return Text.hasText(i.plannedStart()) && Text.hasText(i.plannedEnd()) && i.estimateH() > 0 && !Steps.isJmReview(i);
+    }
+
+    /** The cancelled functions among {@code subtasks} (all of them {@link #inBurndown}), by the day they were cancelled. */
+    public Burndown.CancelledWork cancelledWork(List<Issue> subtasks) {
+        List<Issue> gone = subtasks.stream().filter(this::cancelled).toList();
+        if (gone.isEmpty()) {
+            return Burndown.CancelledWork.NONE;
+        }
+        Map<String, List<Issue>> byFunction = new LinkedHashMap<>();
+        gone.forEach(i -> byFunction.computeIfAbsent(functionOf.get(i.key()).issues().getFirst().key(), k -> new ArrayList<>()).add(i));
+        List<Burndown.CancelledFunction> fns = new ArrayList<>();
+        byFunction.forEach((create, issues) -> {
+            Function fn = functionOf.get(create);
+            String task = issue(fn.parentKey()).map(t -> PhaseGroups.taskName(t.summary())).orElse(fn.parentKey());
+            fns.add(new Burndown.CancelledFunction(create, task, fn.name(), Flags.closedOn(fn),
+                    Numbers.round(issues.stream().mapToDouble(Issue::estimateH).sum(), 2)));
+        });
+        fns.sort(Comparator.comparing((Burndown.CancelledFunction f) -> Text.orElse(f.date(), "")).thenComparing(Burndown.CancelledFunction::function));
+        return new Burndown.CancelledWork(List.copyOf(fns), gone.stream().map(this::burndownItem).toList());
     }
 
     /** The planned load of {@code i}, one item per share; after a BA handover the BA's part is the remaining estimate. */
@@ -229,6 +281,10 @@ public final class TrackerContext {
     /** Derives functions (the sub-tasks of one feature, by step), then the schedule labels and flags of every issue. */
     void deriveFlags() {
         functions.addAll(Flags.buildFunctions(subtasks()));
+        Map<String, String> typeOf = new HashMap<>();
+        parents().forEach(p -> typeOf.put(p.key(), settings.structureOf(p.epicKey()).typeOfTask(p.summary())));
+        functions.stream().filter(Function::closedUnworked).filter(f -> !NEVER_CANCELLED.contains(typeOf.getOrDefault(f.parentKey(), "")))
+                .forEach(f -> f.issues().forEach(i -> cancelled.add(i.key())));
         for (Function fn : functions) {
             for (int idx = 0; idx < fn.cells().size(); idx++) {
                 Issue c = fn.cells().get(idx);

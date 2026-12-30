@@ -360,4 +360,28 @@ class FlagsTest {
                 .events(new IssueEvent("2026-10-05", EventField.STATUS, "N", "W")).build();
         assertThat(flags(i).tone()).isEqualTo("ontime");
     }
+
+    private static Fixtures.I step(StepKind kind, Status status) {
+        return issue().key("PAY-" + kind).fid("F1").step(kind).status(status);
+    }
+
+    @Test
+    void aFunctionClosedWithNothingLoggedWasNotCarriedOut() {
+        Issue create = step(StepKind.CREATE, Status.CLOSED).events(statusTo("2026-10-05", "C")).build();
+        Issue review = step(StepKind.BAL_REVIEW, Status.CLOSED).events(statusTo("2026-10-06", "C")).build();
+        assertThat(fn(create).closedUnworked()).isTrue(); // the other steps are not in Jira
+        assertThat(fn(create, review).closedUnworked()).isTrue();
+        assertThat(Flags.closedOn(fn(create, review))).isEqualTo("2026-10-06"); // when the last one was closed
+        assertThat(Flags.closedOn(fn(step(StepKind.CREATE, Status.CLOSED).build()))).isNull();
+    }
+
+    @Test
+    void aFunctionWithAnOpenStepHoursOrNoCreateIsNotCancelled() {
+        Issue create = step(StepKind.CREATE, Status.CLOSED).build();
+        assertThat(fn(create, step(StepKind.BAL_REVIEW, Status.NYS).build()).closedUnworked()).isFalse();
+        assertThat(fn(create, step(StepKind.BAL_REVIEW, Status.CLOSED).logged(1).build()).closedUnworked()).isFalse();
+        assertThat(fn(step(StepKind.CREATE, Status.CLOSED).logged(0.5).build()).closedUnworked()).isFalse();
+        assertThat(fn(step(StepKind.CREATE, Status.RESOLVED).build()).closedUnworked()).isFalse();
+        assertThat(fn(step(StepKind.BAL_REVIEW, Status.CLOSED).build()).closedUnworked()).isFalse(); // no Create step
+    }
 }

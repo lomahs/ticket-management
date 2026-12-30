@@ -258,4 +258,23 @@ class BurndownTest {
         assertThat(r.days()).extracting(Burndown.BurndownDay::baselineRemainingH).containsExactly(6.0, 6.0, 6.0, 4.0, 0.0);
         assertThat(Burndown.compute(List.of(), CAL, "2026-10-07", null, List.of()).days()).isEmpty();
     }
+
+    @Test
+    void aCancelledFunctionLeavesTheLinesFromTheFirstDayAndTheChartSaysHowMuch() {
+        List<Burndown.Item> kept = List.of(item("PAY-1", "2026-10-05", "2026-10-06", 8, Map.of("2026-10-05", 4.0, "2026-10-06", 4.0), List.of(), 8));
+        Burndown.CancelledFunction fn = new Burndown.CancelledFunction("PAY-2", "ITA Prepare", "Login", "2026-10-06", 6);
+        Burndown.CancelledWork gone = new Burndown.CancelledWork(List.of(fn),
+                List.of(item("PAY-2", "2026-10-06", "2026-10-07", 6, Map.of("2026-10-06", 2.0, "2026-10-07", 4.0), List.of(), 0)));
+        Burndown.BurndownChart r = Burndown.compute(kept, CAL, "2026-10-06", null, null, gone);
+        assertThat(List.of(r.estimateH(), r.planRemainingH(), r.actualRemainingH())).containsExactly(8.0, 0.0, 8.0);
+        assertThat(r.cancelled()).isEqualTo(new Burndown.Cancelled(6, List.of(fn)));
+        assertThat(r.end()).isEqualTo("2026-10-07"); // its last planned day still shows
+        assertThat(r.days()).filteredOn(d -> d.date().compareTo("2026-10-04") > 0 || d.date().equals("2026-10-02"))
+                .extracting(Burndown.BurndownDay::planRemainingH).containsExactly(8.0, 4.0, 0.0, 0.0);
+        assertThat(r.days()).filteredOn(d -> d.date().compareTo("2026-10-04") > 0 || d.date().equals("2026-10-02"))
+                .extracting(Burndown.BurndownDay::beforeCancelH).containsExactly(14.0, 10.0, 4.0, 0.0);
+        Burndown.BurndownChart none = Burndown.compute(kept, CAL, "2026-10-06", null);
+        assertThat(none.cancelled()).isNull();
+        assertThat(none.days()).allMatch(d -> d.beforeCancelH() == null);
+    }
 }

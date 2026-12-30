@@ -134,6 +134,8 @@
   --do-red: #dc2626; --do-red-bg: #fee2e2; --do-red-strong: #b91c1c; --do-wip-strong: #1d4ed8;
   --do-line: #e5e7eb; --do-line-strong: #c9ced6; --do-card: #f9fafb; --do-zone: #f3f4f6;
   --do-warn-bg: #fff7e6; --do-warn-bd: #f5d9a0; --do-warn-fg: #8a5a00;
+  /* burndown: the band of the hours cancelled functions took out of the plan */
+  --burn-cancel: rgba(68, 84, 111, .14);
   /* a stop whose Planned End is the day shown */
   --do-due: #eab308; --do-due-fg: #422006;
 }
@@ -173,6 +175,7 @@
   --hl-red: #45211f; --hl-red-fg: #ff9b92; --hl-amber: #3f3214; --hl-amber-fg: #f2c66b; --hl-ok: #1b2d21; --hl-ok-fg: #7fd69a;
   --toast-ok-bg: #2a8a4a; --toast-ok-fg: #ffffff;
   --hl-manual: #2a2347; --hl-manual-fg: #a993f5;
+  --burn-cancel: rgba(159, 173, 188, .2);
   --shadow-overlay: 0 0 0 1px rgba(233, 235, 238, .1), 0 8px 24px rgba(0, 0, 0, .5);
   --pm-today: #7aa2ff; --pm-today-fg: #101214; --pm-today-line: #7aa2ff; --pm-today-bg: rgba(122, 162, 255, .12);
   --pm-line: #2a2e34; --pm-group: #20242a; --pm-story: #20242a; --pm-phase: #1e2530; --pm-phase-line: #39414d;

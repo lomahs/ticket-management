@@ -215,7 +215,8 @@ export const StepLine = memo(function StepLine({ l, row: r, hand, marks = NO_MAR
           {!inJira && <span className="status-pill" title="Not in Jira yet: the push creates it">New</span>}
           {l.pending && <span className="status-pill" style={{ background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)' }}
             title="Changed here: sent to Jira with the push">Not pushed</span>}
-          {l.closed && <span className="status-pill" title="Resolved or Closed in Jira: only its planned hours per day can change here, its dates in Jira stay">Done</span>}
+          {l.cancelled && <span className="status-pill" title="Its function was closed with no hours logged: its hours count in no total"><Icon name="ban" size={11} />Cancel</span>}
+          {l.closed && !l.cancelled && <span className="status-pill" title="Resolved or Closed in Jira: only its planned hours per day can change here, its dates in Jira stay">Done</span>}
           {!full && <Mark level="error" msgs={marks.order} />}
           {!full && <Mark level="warning" msgs={marks.orderJira} />}
           <span className="spacer" />

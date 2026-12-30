@@ -8,7 +8,7 @@ import { D, dm, f2, WDN } from '../../../shared/format/dates';
 import { signedH } from '../../../shared/format/labels';
 import { useAnkenScope } from '../../../shared/state/anken';
 import { useToast } from '../../../shared/state/toast';
-import { BurndownChart } from '../../../shared/ui/BurndownChart';
+import { BeforeCancelMark, BurndownChart, CancelledChip } from '../../../shared/ui/BurndownChart';
 import { PickAnken } from '../../../shared/ui/PickAnken';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { dailyQuery, useCapture } from '../api';
@@ -71,8 +71,10 @@ function DailyOf({ anken }: { anken: string }) {
           <span className="do-pill" style={{ background: 'var(--do-wip-bg)', color: 'var(--do-wip)', fontWeight: 700, fontSize: 12 }}>
             {picked ?? 'All phases'}<span style={{ fontWeight: 500, opacity: 0.8 }}>· chosen in Process</span>
           </span>
+          {chart?.chart.cancelled && <CancelledChip c={chart.chart.cancelled} />}
           <span className="spacer" />
           <div style={{ display: 'flex', gap: 16, fontSize: 13, color: 'var(--text-muted)' }}>
+            {chart?.chart.cancelled && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><BeforeCancelMark />Before cancel</span>}
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 20, height: 0, borderTop: '2px dashed var(--text-muted)' }} />Plan</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 20, height: 3, borderRadius: 2, background: 'var(--st-wip)' }} />Remaining</span>
           </div>

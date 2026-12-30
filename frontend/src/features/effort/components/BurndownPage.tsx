@@ -8,11 +8,12 @@ import { dm, f2 } from '../../../shared/format/dates';
 import { SCHEDULE_LABEL } from '../../../shared/format/labels';
 import { useAnkenScope } from '../../../shared/state/anken';
 import { Seg } from '../../../shared/ui/bits';
-import { BurndownChart, type BurndownLines } from '../../../shared/ui/BurndownChart';
+import { BeforeCancelMark, BurndownChart, type BurndownLines } from '../../../shared/ui/BurndownChart';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { burndownQuery } from '../api';
 import { EffortHeader } from './EffortHeader';
 import { PickAnken } from '../../../shared/ui/PickAnken';
+import { CancelledTable } from './CancelledTable';
 import { DayTable } from './DayTable';
 
 const route = getRouteApi('/app/effort/burndown');
@@ -76,6 +77,7 @@ function BurndownOf({ anken }: { anken: string }) {
         <span className="eyebrow">{v.title} · off days in grey</span>
       </div>
       <Burndown v={v} day={day ?? v.today} pick={(d) => navigate({ search: (s) => ({ ...s, day: d === v.today ? undefined : d }), replace: true })} />
+      {v.burndown.cancelled && <CancelledTable c={v.burndown.cancelled} />}
       <DayTable anken={anken} filters={{ phase, task, member }} day={day ?? v.today} />
     </>
   );
@@ -88,12 +90,14 @@ function BurndownOf({ anken }: { anken: string }) {
 function Burndown({ v, day, pick }: { v: Schemas['BurndownView']; day: string; pick: (date: string) => void }) {
   const b = v.burndown;
   // which lines show: not remembered, every line again on the next visit
-  const [show, setShow] = useState<BurndownLines>({ baseline: true, plan: true, actual: true });
+  const [show, setShow] = useState<BurndownLines>({ baseline: true, plan: true, actual: true, before: true });
   const flip = (k: keyof BurndownLines) => () => setShow((s) => ({ ...s, [k]: !s[k] }));
   const E = b.estimate_h;
+  const gone = b.cancelled;
   const gap = b.actual_remaining_h - b.plan_remaining_h;
   const kpis = [
     { label: 'Total estimate', value: f2(E) + 'h', sub: `${v.subtasks} sub-tasks · ${dm(b.start)} – ${dm(b.end)}`, fg: 'var(--text-heading)' },
+    ...(gone ? [{ label: 'Cancelled', value: signed(-gone.estimate_h), sub: `${gone.functions.length} ${gone.functions.length === 1 ? 'function' : 'functions'}, not in the estimate`, fg: 'var(--text-heading)' }] : []),
     { label: 'Planned remaining', value: f2(b.plan_remaining_h) + 'h', sub: 'by plan, end of ' + dm(v.today), fg: 'var(--text-heading)' },
     { label: 'Actual remaining', value: f2(b.actual_remaining_h) + 'h', sub: 'Jira remaining estimate', fg: 'var(--st-wip)' },
     gap > 0.005 ? { label: SCHEDULE_LABEL.under_burn, value: signed(gap), sub: 'actual vs planned remaining', fg: 'var(--hl-red-fg)' }
@@ -116,9 +120,10 @@ function Burndown({ v, day, pick }: { v: Schemas['BurndownView']; day: string; p
         <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ flex: 1, minWidth: 220 }}>
             <div className="title">Effort burndown</div>
-            <div className="eyebrow">Remaining hours from the day before the start. Plan counts down by the hours planned per day (Detail Planning, else the estimate spread evenly); actual is Jira's remaining estimate: today live, an earlier day as Jira's history had it, with each worklog on the day the work was done, else what remains now plus the hours logged since. An Original Estimate change counts from the first day. Baseline plan: the first version saved on Planning › Detail plan.</div>
+            <div className="eyebrow">Remaining hours from the day before the start. Plan counts down by the hours planned per day (Detail Planning, else the estimate spread evenly); actual is Jira's remaining estimate: today live, an earlier day as Jira's history had it, with each worklog on the day the work was done, else what remains now plus the hours logged since. An Original Estimate change counts from the first day, and so does a cancelled function: its hours are in Before cancel only. Baseline plan: the first version saved on Planning › Detail plan.</div>
           </div>
           <div style={{ display: 'flex', gap: 8, fontSize: 12, color: 'var(--text-muted)', alignItems: 'center' }}>
+            {gone && <LineToggle on={show.before} flip={flip('before')} mark={<BeforeCancelMark />}>Before cancel</LineToggle>}
             {b.baseline_h != null && (
               <LineToggle on={show.baseline} flip={flip('baseline')} mark={<span style={{ width: 20, height: 0, borderTop: '2px dotted var(--text-link)' }} />}>Baseline plan</LineToggle>
             )}

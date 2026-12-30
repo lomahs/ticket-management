@@ -49,17 +49,43 @@ public final class Burndown {
      * @param loggedH          logged on this day
      * @param actualRemainingH null after today
      * @param baselineRemainingH what the Baseline plan leaves at the end of the day; null without a baseline
+     * @param beforeCancelH    what the plan would leave with the cancelled functions still in it; null without any
      */
     public record BurndownDay(String date, boolean off, double plannedH, double loggedH, double planRemainingH, @Nullable Double actualRemainingH,
-                              @Nullable Double baselineRemainingH) {
+                              @Nullable Double baselineRemainingH, @Nullable Double beforeCancelH) {
+    }
+
+    /**
+     * A cancelled function whose hours the burndown leaves out.
+     *
+     * @param key       its Create sub-task
+     * @param task      its Task (sub-phase) by its name without the leading brackets
+     * @param date      the day its last sub-task was closed; null when the changelog does not have it
+     * @param estimateH the Original Estimates left out
+     */
+    public record CancelledFunction(String key, String task, String function, @Nullable String date, double estimateH) {
+    }
+
+    /**
+     * What the cancelled functions take out of a burndown: like an Original Estimate change, from the first day.
+     *
+     * @param functions by the day they were cancelled
+     */
+    public record Cancelled(double estimateH, List<CancelledFunction> functions) {
+    }
+
+    /** The cancelled functions of a scope and their sub-tasks, which count in no figure of the chart. */
+    public record CancelledWork(List<CancelledFunction> functions, List<Item> items) {
+        public static final CancelledWork NONE = new CancelledWork(List.of(), List.of());
     }
 
     /**
      * @param planRemainingH and actualRemainingH: at the end of today (the plan is the estimate when today is before the range)
      * @param baselineH      Σ the Baseline plan's Original Estimates; null without a baseline
+     * @param cancelled      what the cancelled functions took out of every other figure; null without any
      */
     public record BurndownChart(double estimateH, @Nullable String start, @Nullable String end, double planRemainingH, double actualRemainingH,
-                         List<BurndownDay> days, @Nullable Double baselineH) {
+                         List<BurndownDay> days, @Nullable Double baselineH, @Nullable Cancelled cancelled) {
     }
 
     /** The working day before {@code start}, else the day before it. */
@@ -76,12 +102,18 @@ public final class Burndown {
      *             filtered by member; null: the earliest Planned Start of the items
      */
     public static BurndownChart compute(List<Item> items, WorkCalendar cal, String today, @Nullable String from) {
-        return compute(items, cal, today, from, null);
+        return compute(items, cal, today, from, null, CancelledWork.NONE);
     }
 
     /** @param baseline the Baseline plan's sub-tasks in the scope; null: the anken has no baseline */
     public static BurndownChart compute(List<Item> items, WorkCalendar cal, String today, @Nullable String from,
                                         @Nullable List<Baseline.Item> baseline) {
+        return compute(items, cal, today, from, baseline, CancelledWork.NONE);
+    }
+
+    /** @param gone the cancelled functions of the scope, none of whose sub-tasks is in {@code items} */
+    public static BurndownChart compute(List<Item> items, WorkCalendar cal, String today, @Nullable String from,
+                                        @Nullable List<Baseline.Item> baseline, CancelledWork gone) {
         double est = items.stream().mapToDouble(Item::estimateH).sum();
         Map<String, Double> burn = new HashMap<>();
         Map<String, Double> logged = new HashMap<>();
@@ -101,11 +133,15 @@ public final class Burndown {
                 b.days().forEach((d, h) -> base.merge(d, h, Numbers::sum));
             }
         }
-        // the span: the items' dates and hours, and the Baseline plan's days (it is drawn even when no item is left)
+        Map<String, Double> goneBurn = new HashMap<>();
+        gone.items().forEach(i -> i.planDays().forEach((d, h) -> goneBurn.merge(d, h, Numbers::sum)));
+        double goneEst = gone.items().stream().mapToDouble(Item::estimateH).sum();
+        // the span: the items' dates and hours, and the days of the Baseline plan and of the cancelled functions (they are drawn
+        // even when no item is left)
         List<String> dates = Stream.of(items.stream().map(Item::start), items.stream().map(Item::end), burn.keySet().stream(),
-                logged.keySet().stream(), base.keySet().stream()).flatMap(x -> x).toList();
+                logged.keySet().stream(), base.keySet().stream(), goneBurn.keySet().stream()).flatMap(x -> x).toList();
         if (dates.isEmpty()) {
-            return new BurndownChart(0, null, null, 0, 0, List.of(), null);
+            return new BurndownChart(0, null, null, 0, 0, List.of(), null, null);
         }
         String early = Stream.concat(dates.stream(), Stream.ofNullable(from)).min(String::compareTo).orElseThrow();
         String lo = dayBefore(early, cal);
@@ -115,10 +151,12 @@ public final class Burndown {
         List<BurndownDay> out = new ArrayList<>();
         double planned = 0;
         double basePlanned = 0;
+        double gonePlanned = 0;
         double planToday = est;
         for (String d : days) {
             planned += burn.getOrDefault(d, 0.0);
             basePlanned += base.getOrDefault(d, 0.0);
+            gonePlanned += goneBurn.getOrDefault(d, 0.0);
             Double baseRem = baseline == null ? null : Numbers.round(Math.max(0, baseEst - basePlanned), 2);
             double planRem = Math.max(0, est - planned);
             if (d.compareTo(today) <= 0) {
@@ -127,10 +165,11 @@ public final class Burndown {
             Double actual = d.equals(today) ? Double.valueOf(now) : d.compareTo(today) < 0 ? Double.valueOf(actualOn(items, d, today)) : null;
             out.add(new BurndownDay(d, !cal.visible(d), Numbers.round(burn.getOrDefault(d, 0.0), 2),
                     Numbers.round(logged.getOrDefault(d, 0.0), 2), Numbers.round(planRem, 2), actual == null ? null : Numbers.round(actual, 2),
-                    baseRem));
+                    baseRem, gone.items().isEmpty() ? null : Numbers.round(planRem + Math.max(0, goneEst - gonePlanned), 2)));
         }
         return new BurndownChart(Numbers.round(est, 2), days.get(0), days.get(days.size() - 1), Numbers.round(planToday, 2),
-                Numbers.round(now, 2), out, baseline == null ? null : Numbers.round(baseEst, 2));
+                Numbers.round(now, 2), out, baseline == null ? null : Numbers.round(baseEst, 2),
+                gone.items().isEmpty() ? null : new Cancelled(Numbers.round(goneEst, 2), gone.functions()));
     }
 
     /**

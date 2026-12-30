@@ -49,9 +49,17 @@ describe('matrix filters', () => {
 
   it('counts the status summary per member', () => {
     const c = summaryCounts(ROWS, ['an', 'binh'], ['minh']);
-    expect(c.find((x) => x.memberId === 'an')!.counts).toEqual({ N: 0, W: 1, D: 1, late: 0 });
-    expect(c.find((x) => x.memberId === 'minh')!.counts).toEqual({ N: 1, W: 1, D: 0, late: 1 });
+    expect(c.find((x) => x.memberId === 'an')!.counts).toEqual({ N: 0, W: 1, D: 1, C: 0, late: 0 });
+    expect(c.find((x) => x.memberId === 'minh')!.counts).toEqual({ N: 1, W: 1, D: 0, C: 0, late: 1 });
     expect(c.find((x) => x.memberId === null)!.total).toBe(3);
+  });
+
+  it('counts a cancelled function on its own: not in the total, waiting at no step', () => {
+    const rows = [...ROWS, row('F04', { group: 'C', state: 'cancel', current: 1 })];
+    const all = summaryCounts(rows, [], [])[0];
+    expect(all).toMatchObject({ counts: { N: 1, W: 1, D: 1, C: 1 }, total: 3 });
+    expect(applyFilter(rows, { ...none, status: ['C'] }).map((r) => r.id)).toEqual(['F04']);
+    expect(pendingAtStep(rows)).toEqual(pendingAtStep(ROWS));
   });
 
   it('computes step ranges and functions pending at each step', () => {

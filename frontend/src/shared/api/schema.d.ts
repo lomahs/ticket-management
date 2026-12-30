@@ -2788,6 +2788,7 @@ export interface components {
             actual_remaining_h: number;
             /** Format: double */
             baseline_h: number | null;
+            cancelled: components["schemas"]["Cancelled"] | null;
             days: components["schemas"]["BurndownDay"][];
             end: string | null;
             /** Format: double */
@@ -2801,6 +2802,8 @@ export interface components {
             actual_remaining_h: number | null;
             /** Format: double */
             baseline_remaining_h: number | null;
+            /** Format: double */
+            before_cancel_h: number | null;
             date: string;
             /** Format: double */
             logged_h: number;
@@ -2870,6 +2873,19 @@ export interface components {
             days: components["schemas"]["DayHead"][];
             month: string;
             rows: components["schemas"]["CalendarRow"][];
+        };
+        Cancelled: {
+            /** Format: double */
+            estimate_h: number;
+            functions: components["schemas"]["CancelledFunction"][];
+        };
+        CancelledFunction: {
+            date: string | null;
+            /** Format: double */
+            estimate_h: number;
+            function: string;
+            key: string;
+            task: string;
         };
         Capabilities: {
             jira_write: boolean;
@@ -3005,6 +3021,7 @@ export interface components {
         };
         DailyFunction: {
             ba_id: string | null;
+            cancelled: boolean;
             id: string;
             name: string;
             steps: (components["schemas"]["DailyStep"] | null)[];
@@ -3799,6 +3816,7 @@ export interface components {
         MatrixLine: {
             /** Format: double */
             actual_remaining_h: number | null;
+            cancelled: boolean;
             cells: components["schemas"]["DayHours"][];
             closed: boolean;
             edited: boolean;
@@ -3842,6 +3860,8 @@ export interface components {
         MatrixStats: {
             /** Format: double */
             estimate_h: number;
+            /** Format: int32 */
+            functions_cancelled: number;
             /** Format: int32 */
             functions_done: number;
             /** Format: int32 */

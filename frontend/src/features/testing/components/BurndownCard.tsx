@@ -68,9 +68,9 @@ function chartOf(b: Schemas['Burndown'], today: string): Schemas['BurndownChart'
     estimate_h: b.total, start: days[1]?.date ?? days[0]?.date ?? null, end: days.at(-1)?.date ?? null,
     plan_remaining_h: ti >= 0 ? days[ti].plan_remaining : b.total,
     actual_remaining_h: [...days].reverse().find((d) => d.actual_remaining != null)?.actual_remaining ?? b.total,
-    baseline_h: null,
+    baseline_h: null, cancelled: null,
     days: days.map((d, k) => ({
-      date: d.date, off: d.off, plan_remaining_h: d.plan_remaining, actual_remaining_h: d.actual_remaining, baseline_remaining_h: null,
+      date: d.date, off: d.off, plan_remaining_h: d.plan_remaining, actual_remaining_h: d.actual_remaining, baseline_remaining_h: null, before_cancel_h: null,
       planned_h: k ? days[k - 1].plan_remaining - d.plan_remaining : 0,
       logged_h: k && d.actual_remaining != null && days[k - 1].actual_remaining != null ? (days[k - 1].actual_remaining ?? 0) - d.actual_remaining : 0,
     })),

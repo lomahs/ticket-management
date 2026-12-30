@@ -3,7 +3,7 @@ import { Icon } from '../../../shared/ds';
 import type { Member } from '../../../shared/api/types';
 
 /** Where a row stands against its plan, as the Schedule column and the Task chips say it. */
-export type Sched = 'done' | 'late' | 'ok' | 'nys';
+export type Sched = 'done' | 'late' | 'ok' | 'nys' | 'cancel';
 
 /** Daily Overview colours that a dark theme swaps through the tokens. */
 export const C = {
@@ -16,13 +16,14 @@ export const glow = (col: string): CSSProperties => ({
   boxShadow: `0 0 0 4px color-mix(in oklch, ${col} 18%, transparent), 0 0 14px 2px color-mix(in oklch, ${col} 42%, transparent)`,
 });
 
-/** Done · On track · Late Nd · Not started, each with its icon. */
+/** Done · On track · Late Nd · Not started · Cancel, each with its icon. */
 export function SchedPill({ s, late = 0 }: { s: Sched; late?: number }) {
   const v = {
     done: { bg: 'var(--do-clo-bg)', fg: 'var(--do-clo)', icon: <Icon name="check" size={11} strokeWidth={3.2} />, label: 'Done' },
     late: { bg: 'var(--do-red-bg)', fg: 'var(--do-red)', icon: <Icon name="clock" size={11} strokeWidth={2.6} />, label: `Late ${late}d` },
     ok: { bg: 'var(--do-wip-bg)', fg: 'var(--do-wip)', icon: <Dot />, label: 'On track' },
     nys: { bg: 'var(--do-nys-bg)', fg: 'var(--do-nys)', icon: <Dot ring />, label: 'Not started' },
+    cancel: { bg: 'var(--do-nys-bg)', fg: 'var(--do-nys)', icon: <Icon name="ban" size={11} strokeWidth={2.6} />, label: 'Cancel' },
   }[s];
   return <span className="do-pill" style={{ background: v.bg, color: v.fg }}>{v.icon}{v.label}</span>;
 }

@@ -122,7 +122,7 @@ public class PlanningService {
      */
     private List<MemberCapacity> capacity(TrackerContext ctx, AnkenScope scope, String start, Map<String, ChangePreview> moved) {
         List<PlanItem> items = new ArrayList<>();
-        for (Issue i : planned(ctx)) {
+        for (Issue i : ctx.counted(planned(ctx))) {
             ChangePreview c = moved.get(i.key());
             if (c == null) {
                 items.addAll(ctx.planItems(i));

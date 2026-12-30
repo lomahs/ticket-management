@@ -6877,6 +6877,13 @@
             "type" : [ "number", "null" ],
             "format" : "double"
           },
+          "cancelled" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/Cancelled"
+            }, {
+              "type" : "null"
+            } ]
+          },
           "days" : {
             "type" : "array",
             "items" : {
@@ -6898,7 +6905,7 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "actual_remaining_h", "baseline_h", "days", "end", "estimate_h", "plan_remaining_h", "start" ]
+        "required" : [ "actual_remaining_h", "baseline_h", "cancelled", "days", "end", "estimate_h", "plan_remaining_h", "start" ]
       },
       "BurndownDay" : {
         "type" : "object",
@@ -6908,6 +6915,10 @@
             "format" : "double"
           },
           "baseline_remaining_h" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "before_cancel_h" : {
             "type" : [ "number", "null" ],
             "format" : "double"
           },
@@ -6930,7 +6941,7 @@
             "format" : "double"
           }
         },
-        "required" : [ "actual_remaining_h", "baseline_remaining_h", "date", "logged_h", "off", "plan_remaining_h", "planned_h" ]
+        "required" : [ "actual_remaining_h", "baseline_remaining_h", "before_cancel_h", "date", "logged_h", "off", "plan_remaining_h", "planned_h" ]
       },
       "BurndownDayView" : {
         "type" : "object",
@@ -7126,6 +7137,44 @@
           }
         },
         "required" : [ "days", "month", "rows" ]
+      },
+      "Cancelled" : {
+        "type" : "object",
+        "properties" : {
+          "estimate_h" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "functions" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/CancelledFunction"
+            }
+          }
+        },
+        "required" : [ "estimate_h", "functions" ]
+      },
+      "CancelledFunction" : {
+        "type" : "object",
+        "properties" : {
+          "date" : {
+            "type" : [ "string", "null" ]
+          },
+          "estimate_h" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "function" : {
+            "type" : "string"
+          },
+          "key" : {
+            "type" : "string"
+          },
+          "task" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "date", "estimate_h", "function", "key", "task" ]
       },
       "Capabilities" : {
         "type" : "object",
@@ -7553,6 +7602,9 @@
           "ba_id" : {
             "type" : [ "string", "null" ]
           },
+          "cancelled" : {
+            "type" : "boolean"
+          },
           "id" : {
             "type" : "string"
           },
@@ -7570,7 +7622,7 @@
             }
           }
         },
-        "required" : [ "ba_id", "id", "name", "steps" ]
+        "required" : [ "ba_id", "cancelled", "id", "name", "steps" ]
       },
       "DailyGroup" : {
         "type" : "object",
@@ -9946,6 +9998,9 @@
             "type" : [ "number", "null" ],
             "format" : "double"
           },
+          "cancelled" : {
+            "type" : "boolean"
+          },
           "cells" : {
             "type" : "array",
             "items" : {
@@ -10050,7 +10105,7 @@
             "format" : "double"
           }
         },
-        "required" : [ "actual_remaining_h", "cells", "closed", "edited", "end", "function", "function_order", "issue_key", "linked_row_id", "logged", "not_yet_h", "out_of_order", "pending", "phase", "pic_id", "pic_slot", "plan_estimate_h", "plan_h", "plan_not_yet_h", "planned_h", "ref", "removed", "reporter_id", "row_id", "spent_h", "start", "step", "subphase", "summary", "total_h" ]
+        "required" : [ "actual_remaining_h", "cancelled", "cells", "closed", "edited", "end", "function", "function_order", "issue_key", "linked_row_id", "logged", "not_yet_h", "out_of_order", "pending", "phase", "pic_id", "pic_slot", "plan_estimate_h", "plan_h", "plan_not_yet_h", "planned_h", "ref", "removed", "reporter_id", "row_id", "spent_h", "start", "step", "subphase", "summary", "total_h" ]
       },
       "MatrixStats" : {
         "type" : "object",
@@ -10058,6 +10113,10 @@
           "estimate_h" : {
             "type" : "number",
             "format" : "double"
+          },
+          "functions_cancelled" : {
+            "type" : "integer",
+            "format" : "int32"
           },
           "functions_done" : {
             "type" : "integer",
@@ -10088,7 +10147,7 @@
             "format" : "int32"
           }
         },
-        "required" : [ "estimate_h", "functions_done", "functions_total", "late_functions", "late_subtasks", "logged_h", "over_subtasks", "progress_pct" ]
+        "required" : [ "estimate_h", "functions_cancelled", "functions_done", "functions_total", "late_functions", "late_subtasks", "logged_h", "over_subtasks", "progress_pct" ]
       },
       "MatrixTicket" : {
         "type" : "object",

@@ -24,9 +24,12 @@ function sameProps<P extends object>(a: P, b: P): boolean {
   });
 }
 
-/** The day cells of a level: folded, its steps' hours per day (removed ones aside); empty while it is open. */
+/** Whether a line's hours count in the sums: not a removed step, nor one of a cancelled function. */
+export const counts = (l: MatrixLine) => !l.removed && !l.cancelled;
+
+/** The day cells of a level: folded, its steps' hours per day (removed and cancelled ones aside); empty while it is open. */
 function SumCells({ lines, closed, days, today }: { lines: MatrixLine[]; closed: boolean; days: string[]; today: string }) {
-  const per = closed ? lines.filter((l) => !l.removed).map((l) => hoursByDay(l.cells)) : [];
+  const per = closed ? lines.filter(counts).map((l) => hoursByDay(l.cells)) : [];
   return days.map((d) => {
     const t = per.reduce((a, m) => a + (m.get(d) ?? 0), 0);
     return <td key={d} className={`pm-cell pm-sum${d === today ? ' pm-today' : ''}${closed && t < 0.005 ? ' zero' : ''}`}>{closed ? sumText(t) : ''}</td>;
@@ -94,7 +97,7 @@ export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed,
 }) {
   const act = use(LineActionsContext);
   const [editing, setEditing] = useState(false);
-  const live = lines.filter((l) => !l.removed);
+  const live = lines.filter(counts);
   const canPick = lines.some((l) => !l.removed && !l.closed);
   return (
     <tr className="pm-fn" aria-label={`Function ${name}`} data-fn={k}>
@@ -108,6 +111,7 @@ export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed,
           {editing
             ? <NameInput name={name} done={(to) => { setEditing(false); if (to) act.rename(k, to); }} />
             : <span className="pm-fn-name ellipsis" title={name}>{name}</span>}
+          {lines.some((l) => l.cancelled) && <span className="status-pill" title="Every step closed with no hours logged: its hours count in no total"><Icon name="ban" size={11} />Cancel</span>}
           {admin && renamable && !editing && (
             <button type="button" className="pm-ren" aria-label={`Rename ${name}`}
               title={r ? 'Rename the function: every step takes the name' : 'Rename the function: its sub-tasks take the name in Jira with the push'}
@@ -132,7 +136,7 @@ export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed,
   );
 }, sameProps);
 
-/** The total per day of the lines shown (removed ones aside), with their Plan Estimation, Planned and Not yet plan. */
+/** The total per day of the lines shown (removed and cancelled ones aside), with their Plan Estimation, Planned and Not yet plan. */
 export const FootRow = memo(function FootRow({ lines, days, today, full = true }: { lines: MatrixLine[]; days: string[]; today: string; full?: boolean }) {
   const per = lines.map((l) => hoursByDay(l.cells));
   return (

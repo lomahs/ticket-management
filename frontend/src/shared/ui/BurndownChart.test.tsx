@@ -1,12 +1,14 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { Schemas } from '../api/types';
 import { BurndownChart } from './BurndownChart';
 
 afterEach(cleanup);
 
-const day = (date: string, plan: number, act: number | null) => ({ date, off: false, planned_h: 4, logged_h: 0, plan_remaining_h: plan, actual_remaining_h: act, baseline_remaining_h: null as number | null });
+const day = (date: string, plan: number, act: number | null) => ({ date, off: false, planned_h: 4, logged_h: 0, plan_remaining_h: plan, actual_remaining_h: act, baseline_remaining_h: null as number | null,
+  before_cancel_h: null as number | null });
 const chart = (acts: (number | null)[]) => ({
-  estimate_h: 12, start: '2026-10-05', end: '2026-10-08', plan_remaining_h: 4, actual_remaining_h: 6, baseline_h: null as number | null,
+  estimate_h: 12, start: '2026-10-05', end: '2026-10-08', plan_remaining_h: 4, actual_remaining_h: 6, baseline_h: null as number | null, cancelled: null as Schemas['Cancelled'] | null,
   days: ['2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08'].map((d, k) => day(d, 12 - 4 * k, acts[k])),
 });
 const dots = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>('[data-actual]')].map((e) => e.dataset.actual);
@@ -48,12 +50,30 @@ describe('BurndownChart', () => {
     expect(line('plan')).toBeTruthy();
     expect(line('actual')).toBeTruthy();
     expect(container.textContent).toContain('20.00h'); // the y axis covers the Baseline plan, above the 12h estimate
-    rerender(<BurndownChart b={b} today="2026-10-07" empty="none" show={{ baseline: false, plan: true, actual: true }} />);
+    rerender(<BurndownChart b={b} today="2026-10-07" empty="none" show={{ baseline: false, plan: true, actual: true, before: true }} />);
     expect(line('baseline')).toBeNull();
-    rerender(<BurndownChart b={b} today="2026-10-07" empty="none" show={{ baseline: true, plan: false, actual: false }} />);
+    rerender(<BurndownChart b={b} today="2026-10-07" empty="none" show={{ baseline: true, plan: false, actual: false, before: true }} />);
     expect(line('plan')).toBeNull();
     expect(line('actual')).toBeNull();
     expect(line('baseline')).toBeTruthy();
+  });
+
+  it('shows the hours cancelled functions took out: a band over the plan, a mark on the day and the tooltip', () => {
+    const base = chart([11, 9, 6, null]);
+    const b = { ...base, cancelled: { estimate_h: 8, functions: [{ key: 'PAY-9', task: 'ITA Prepare', function: 'Login', date: '2026-10-06', estimate_h: 8 }] },
+      days: base.days.map((d) => ({ ...d, before_cancel_h: d.plan_remaining_h + 8 })) };
+    const { container, rerender } = render(<BurndownChart b={b} today="2026-10-07" empty="none" />);
+    expect(container.querySelector('[data-band="cancelled"]')).toBeTruthy();
+    expect(container.querySelector('polyline[data-line="before"]')).toBeTruthy();
+    expect(container.querySelector<HTMLElement>('[data-cancelled="2026-10-06"]')!.textContent).toBe('−8.00h');
+    expect(container.textContent).toContain('20.00h'); // the y axis covers the plan before the cancel
+    fireEvent.mouseEnter(container.querySelector('[data-day="2026-10-06"]')!);
+    expect(container.textContent).toContain('Before cancel16.00h');
+    expect(container.textContent).toContain('Cancelled Login−8.00h');
+    rerender(<BurndownChart b={b} today="2026-10-07" empty="none" show={{ baseline: true, plan: true, actual: true, before: false }} />);
+    expect(container.querySelector('[data-band="cancelled"], polyline[data-line="before"], [data-cancelled]')).toBeNull();
+    rerender(<BurndownChart b={base} today="2026-10-07" empty="none" />);
+    expect(container.querySelector('[data-band="cancelled"], polyline[data-line="before"], [data-cancelled]')).toBeNull();
   });
 
   it('raises the y axis to an actual remaining above the estimate', () => {

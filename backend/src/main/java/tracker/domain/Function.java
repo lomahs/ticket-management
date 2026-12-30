@@ -129,6 +129,14 @@ public record Function(String epicKey, String parentKey, String id, String name,
         return current() >= stepCount();
     }
 
+    /**
+     * Not carried out: its Create step exists, and every sub-task it has is Closed with nothing logged. A step without a
+     * sub-task in Jira does not hold it back. QnA and Bug Tasks have no such status ({@code TrackerContext.cancelled}).
+     */
+    public boolean closedUnworked() {
+        return cells.get(0) != null && issues().stream().allMatch(c -> c.status() == Status.CLOSED && c.loggedH() <= 0);
+    }
+
     public List<Issue> issues() {
         return cells.stream().filter(Objects::nonNull).toList();
     }

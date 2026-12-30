@@ -6,7 +6,10 @@ import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+
+import org.jspecify.annotations.Nullable;
 
 /** Function grouping and per-issue flags: current step, late/soon/over, tone, held days, review rounds. */
 public final class Flags {
@@ -126,6 +129,12 @@ public final class Flags {
         return i.events().stream()
                 .filter(e -> e.field() == field && (to == null || to.equals(e.toValue())))
                 .map(IssueEvent::at).max(String::compareTo).orElse(null);
+    }
+
+    /** The day the last sub-task of a cancelled function was closed, by the changelog; null when it has no such change. */
+    public static @Nullable String closedOn(Function fn) {
+        return fn.issues().stream().map(i -> lastEvent(i, EventField.STATUS, Status.CLOSED.value())).filter(Objects::nonNull)
+                .max(String::compareTo).orElse(null);
     }
 
     /** Working days the issue has been with its current assignee (since it was resolved, when resolved). */

@@ -29,6 +29,20 @@ describe('screens render API data at their URLs', () => {
     expect(row.textContent).toContain('Deadline10/02 · late 3d');
   });
 
+  it('shows a cancelled function as Cancel, after the Total that leaves it out', async () => {
+    const m = structuredClone(fixtures.matrix) as unknown as { functions: Record<string, unknown>[]; stats: Record<string, unknown> };
+    Object.assign(m.functions[8], { state: 'cancel', group: 'C', pct: 100 });
+    Object.assign(m.stats, { functions_total: 11, functions_cancelled: 1 });
+    server.use(http.get('*/api/v1/anken/PAY-1100/matrix', () => HttpResponse.json(m)));
+    renderApp('/anken/PAY-1100/matrix');
+    expect(await screen.findByText('1/11 functions done · 1 cancelled')).toBeTruthy();
+    const summary = screen.getByRole('region', { name: 'Status summary' });
+    expect(within(summary).getByText('12/12 function')).toBeTruthy();
+    fireEvent.click(within(summary).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByText('Payment method selection')).toBeNull());
+    expect(screen.getByText('Payment gateway timeout handling')).toBeTruthy();
+  });
+
   it('applies matrix filters from the URL', async () => {
     renderApp('/anken/PAY-1100/matrix?members=binh');
     expect(await screen.findByText('Domestic card payment')).toBeTruthy();
@@ -347,6 +361,25 @@ describe('screens render API data at their URLs', () => {
     expect(seen?.get('phase')).toBeNull(); // another anken has its own phases
     expect(seen?.get('task')).toBeNull();
     expect(seen?.get('member')).toBeNull(); // and its own people
+  });
+
+  it('says on the effort burndown which functions were cancelled and the hours they took out of it', async () => {
+    const day = (date: string, plan: number, act: number | null) => ({ date, off: false, planned_h: 4, logged_h: 3, plan_remaining_h: plan,
+      actual_remaining_h: act, baseline_remaining_h: null, before_cancel_h: plan + 6 });
+    server.use(http.get('*/api/v1/effort/burndown', () => HttpResponse.json({
+      epic_key: 'PAY-1100', title: 'Payment flow revision', ankens: [{ key: 'PAY-1100', label: 'Payment flow revision' }], phases: [], phase: null,
+      tasks: [], task: null, members: [], member: null, subtasks: 3, today: '2026-10-07',
+      burndown: { estimate_h: 12, start: '2026-10-05', end: '2026-10-07', plan_remaining_h: 4, actual_remaining_h: 6, baseline_h: null,
+        cancelled: { estimate_h: 6, functions: [{ key: 'PAY-1391', task: 'ITA Prepare', function: 'Login', date: '2026-10-06', estimate_h: 6 }] },
+        days: [day('2026-10-05', 12, 12), day('2026-10-06', 8, 9), day('2026-10-07', 4, 6)] },
+    })), http.get('*/api/v1/effort/burndown/day', () => HttpResponse.json({ date: '2026-10-07', today: '2026-10-07', rows: [] })));
+    const { container } = renderApp('/effort/burndown?anken=PAY-1100');
+    const table = await screen.findByRole('table', { name: 'Cancelled functions' });
+    expect(within(table).getAllByRole('row')[1].textContent).toBe('ITA PrepareLogin10/066.00');
+    expect(screen.getByText('1 function, not in the estimate')).toBeTruthy();
+    expect(container.querySelector('polyline[data-line="before"]')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Before cancel' }));
+    expect(container.querySelector('polyline[data-line="before"]')).toBeNull();
   });
 
   it('shows or hides each line of the effort burndown, the Baseline plan only when there is one', async () => {

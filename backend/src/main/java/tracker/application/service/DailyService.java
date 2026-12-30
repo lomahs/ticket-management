@@ -76,8 +76,11 @@ public class DailyService {
                             @Nullable String plannedEnd, boolean late, int lateDays, int rounds, boolean withJm) {
     }
 
-    /** @param steps one slot per step of the function (3 or 5), null when that sub-task does not exist */
-    public record DailyFunction(String id, String name, @Nullable String baId, List<@Nullable DailyStep> steps) {
+    /**
+     * @param steps     one slot per step of the function (3 or 5), null when that sub-task does not exist
+     * @param cancelled whether it was cancelled: it counts in no figure of its Task or phase
+     */
+    public record DailyFunction(String id, String name, @Nullable String baId, List<@Nullable DailyStep> steps, boolean cancelled) {
     }
 
     /** A single ticket: a sub-task outside the 5-step workflow. */
@@ -232,16 +235,15 @@ public class DailyService {
         List<DailyGroup> groups = new ArrayList<>();
         List<DailyBurndown> burndowns = new ArrayList<>();
         for (String g : PhaseGroups.ordered(subsByGroup, st.phases())) {
-            PhaseRollup r = Overview.phaseRollup(g, subsByGroup.get(g), ctx.schedule);
-            Overview.Schedule state = r.schedule().state();
-            if (state == Overview.Schedule.UNKNOWN) {
+            PhaseRollup r = Overview.phaseRollup(g, ctx.counted(subsByGroup.get(g)), ctx.schedule);
+            if (subsByGroup.get(g).isEmpty()) {
                 continue;
             }
             List<DailySubPhase> subPhases = tasksByGroup.get(g).stream()
                     .filter(t -> subsOf.containsKey(t.key()))
                     .sorted(Comparator.comparing((Issue t) -> earliestStart(subsOf.get(t.key()))).thenComparing(Issue::key))
                     .map(t -> subPhase(ctx, t, subsOf.get(t.key()))).toList();
-            groups.add(new DailyGroup(g, stateOf(state), r.pct(), r.closed(), r.total(), r.schedule().overdue(), subPhases));
+            groups.add(new DailyGroup(g, stateOf(r), r.pct(), r.closed(), r.total(), r.schedule().overdue(), subPhases));
             burndowns.add(new DailyBurndown(g, burndown(ctx, subsByGroup.get(g)), DailyProgress.of(r)));
         }
 
@@ -249,17 +251,18 @@ public class DailyService {
         List<DailyTyped> typed = typed(ctx, parents, typeOf, subsOf).stream()
                 .map(t -> new DailyTyped(t.type(), t.key(), t.summary(), t.assigneeId(), t.withJm(), t.status(), t.created(), t.heldDays(),
                         t.closedOn(), noted.getOrDefault(t.key(), ""))).toList();
-        PhaseRollup all = Overview.phaseRollup(epic, subs, ctx.schedule);
+        PhaseRollup all = Overview.phaseRollup(epic, ctx.counted(subs), ctx.schedule);
         burndowns.addFirst(new DailyBurndown(null, burndown(ctx, subs), DailyProgress.of(all)));
         String title = ctx.anken(epic).map(tracker.domain.Anken::title).orElse(epic);
         return new DailyContent(epic, title, ctx.today, all.pct(), all.schedule().planRemainH(), all.schedule().actualRemainH(),
                 all.schedule().diffH(), burndowns, groups, typed);
     }
 
-    private static String stateOf(Overview.Schedule s) {
-        return switch (s) {
-            case DONE -> "done";
-            case NOT_STARTED, UNKNOWN -> "not_started";
+    /** The state of a group or Task that has sub-tasks; with all of them cancelled nothing is left to do: done. */
+    private static String stateOf(PhaseRollup r) {
+        return switch (r.schedule().state()) {
+            case DONE, UNKNOWN -> "done";
+            case NOT_STARTED -> "not_started";
             default -> "current";
         };
     }
@@ -284,8 +287,8 @@ public class DailyService {
                             f.late(), f.lateDays());
                 }).toList();
         int unmatched = (int) subs.stream().filter(i -> i.functionId() == null && !i.single()).count();
-        PhaseRollup r = Overview.phaseRollup(task.key(), subs, ctx.schedule);
-        return new DailySubPhase(task.key(), PhaseGroups.taskName(task.summary()), stateOf(r.schedule().state()), r.pct(), r.closed(),
+        PhaseRollup r = Overview.phaseRollup(task.key(), ctx.counted(subs), ctx.schedule);
+        return new DailySubPhase(task.key(), PhaseGroups.taskName(task.summary()), stateOf(r), r.pct(), r.closed(),
                 r.total(), r.schedule().overdue(), fns, tickets, unmatched);
     }
 
@@ -300,7 +303,7 @@ public class DailyService {
             steps.add(new DailyStep(c.key(), c.step().value(), c.status().value(), c.assigneeId(), c.plannedStart(), c.plannedEnd(),
                     fl.late(), fl.lateDays(), rounds(ctx, c, fl), withJm(ctx, c.assigneeId())));
         }
-        return new DailyFunction(f.id(), f.name(), f.baId(ctx.members), steps);
+        return new DailyFunction(f.id(), f.name(), f.baId(ctx.members), steps, ctx.cancelled(f));
     }
 
     /** Fix comment JM runs beside the JM Review, so its round is the JM Review's: it has none of its own. */
@@ -339,9 +342,8 @@ public class DailyService {
     }
 
     private static BurndownChart burndown(TrackerContext ctx, List<Issue> subs) {
-        List<Burndown.Item> items = subs.stream()
-                .filter(i -> Text.hasText(i.plannedStart()) && Text.hasText(i.plannedEnd()) && i.estimateH() > 0 && !Steps.isJmReview(i))
-                .map(ctx::burndownItem).toList();
-        return Burndown.compute(items, ctx.cal, ctx.today, null);
+        List<Issue> drawn = subs.stream().filter(TrackerContext::inBurndown).toList();
+        List<Burndown.Item> items = ctx.counted(drawn).stream().map(ctx::burndownItem).toList();
+        return Burndown.compute(items, ctx.cal, ctx.today, null, null, ctx.cancelledWork(drawn));
     }
 }

@@ -68,7 +68,6 @@ import tracker.domain.ScheduleVersion;
 import tracker.domain.ScheduleVersion.PhaseRow;
 import tracker.domain.Status;
 import tracker.domain.StepKind;
-import tracker.domain.Steps;
 import tracker.domain.StepWeights;
 import tracker.domain.Text;
 import tracker.domain.Viewer;
@@ -167,6 +166,7 @@ public class DetailPlanService {
      *                      reference; nothing is computed from it. Null for a row's step
      * @param functionOrder its function's place among those of its Task, as dragged here ({@link #reorder}); null when never ordered:
      *                      it comes after those that are
+     * @param cancelled     a step of a cancelled function: Closed, and its hours count in no sum
      */
     // issue_key named outright: the OpenAPI resolver leaves "issueKey" (a name starting "is") unconverted
     public record MatrixLine(String ref, @Nullable Long rowId, @JsonProperty("issue_key") @Nullable String issueKey, String phase, String function,
@@ -175,7 +175,7 @@ public class DetailPlanService {
                              List<DayHours> cells, List<DayHours> logged, boolean closed, boolean pending, boolean outOfOrder,
                              boolean removed, boolean edited, double planEstimateH, double planH, double planNotYetH,
                              String subphase, @Nullable String picSlot, @Nullable Long linkedRowId,
-                             @Nullable Double actualRemainingH, @Nullable Integer functionOrder) {
+                             @Nullable Double actualRemainingH, @Nullable Integer functionOrder, boolean cancelled) {
     }
 
     /**
@@ -368,9 +368,9 @@ public class DetailPlanService {
         Map<String, MatrixLine> byKey = new HashMap<>();
         v.lines().stream().filter(l -> l.issueKey() != null).forEach(l -> byKey.put(l.issueKey(), l));
         List<Baseline.Item> out = new ArrayList<>();
-        for (Issue i : subs) {
-            // the sub-tasks the burndown draws: dated, with an estimate, JM Review aside
-            if (!Text.hasText(i.plannedStart()) || !Text.hasText(i.plannedEnd()) || i.estimateH() <= 0 || Steps.isJmReview(i)) {
+        for (Issue i : ctx.counted(subs)) {
+            // the sub-tasks the burndown draws: dated, with an estimate, JM Review and cancelled functions aside
+            if (!TrackerContext.inBurndown(i)) {
                 continue;
             }
             MatrixLine l = byKey.get(i.key());

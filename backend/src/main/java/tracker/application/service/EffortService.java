@@ -66,10 +66,10 @@ public class EffortService {
     public record DayDetailView(String memberId, String date, double loggedH, double plannedH, List<DayEntryView> entries) {
     }
 
-    /** Each sub-task's hours per day in Detail Planning, shared by its step's shares (JM Review has none). */
+    /** Each sub-task's hours per day in Detail Planning, shared by its step's shares (JM Review and a cancelled function have none). */
     private static Capacity.Plan plan(TrackerContext ctx) {
         List<PlanItem> items = new ArrayList<>();
-        for (Issue i : ctx.subtasks()) {
+        for (Issue i : ctx.counted(ctx.subtasks())) {
             items.addAll(ctx.detailPlanItems(i));
         }
         return Capacity.dailyPlan(items, ctx.cal);
@@ -154,12 +154,12 @@ public class EffortService {
         return ctx.anken.stream().filter(a -> a.key().equals(epic)).map(tracker.domain.Anken::title).findFirst().orElse("");
     }
 
-    /** The epic's sub-tasks but JM Review by phase (their parent Task's stored phase, else their own), in sync order. */
+    /** The epic's sub-tasks but JM Review and those of cancelled functions by phase (their parent Task's stored phase, else their own), in sync order. */
     private static Map<String, List<Issue>> subtasksByPhase(TrackerContext ctx, @Nullable String epic) {
         Map<String, String> phaseOfParent = new HashMap<>();
         ctx.parents().stream().filter(p -> p.epicKey().equals(epic)).forEach(p -> phaseOfParent.put(p.key(), p.phase()));
         Map<String, List<Issue>> byPhase = new LinkedHashMap<>();
-        for (Issue i : ctx.subtasks()) {
+        for (Issue i : ctx.counted(ctx.subtasks())) {
             if (i.epicKey().equals(epic) && !Steps.isJmReview(i)) {
                 byPhase.computeIfAbsent(phaseOfParent.getOrDefault(i.parentKey() == null ? "" : i.parentKey(), i.phase()),
                         k -> new ArrayList<>()).add(i);
@@ -176,7 +176,7 @@ public class EffortService {
         TrackerContext ctx = context.load(scope);
         String epic = epicOf(ctx, requested);
         String title = titleOf(ctx, epic);
-        List<Function> fns = ctx.functions.stream().filter(f -> f.epicKey().equals(epic)).toList();
+        List<Function> fns = ctx.functions.stream().filter(f -> f.epicKey().equals(epic) && !ctx.cancelled(f)).toList();
         // JM Review is client effort: out of estimate vs logged
         List<Issue> cells = fns.stream().flatMap(f -> f.issues().stream()).filter(c -> !Steps.isJmReview(c)).toList();
         Map<String, List<Issue>> byPhase = subtasksByPhase(ctx, epic);
@@ -214,7 +214,8 @@ public class EffortService {
      * @param phases     phase groups of the anken's planned sub-tasks, in Settings → Structure order
      * @param tasks      Tasks (sub-phases) of {@code phase} with planned sub-tasks, by planned start; empty without a phase
      * @param members    plan owners of the planned sub-tasks of the picked anken, phase and sub-phase who are people of the scope
-     * @param subtasks   sub-tasks in the chart: Planned Start, Planned End and an estimate, after every filter
+     * @param subtasks   sub-tasks in the chart: Planned Start, Planned End and an estimate, after every filter; those of
+     *                   cancelled functions are in {@link Burndown.BurndownChart#cancelled} instead
      */
     public record BurndownView(@Nullable String epicKey, String title, List<BurndownOption> ankens, List<String> phases,
                                @Nullable String phase, List<BurndownOption> tasks, @Nullable String task, List<String> members,
@@ -238,10 +239,10 @@ public class EffortService {
     public record BurndownDayView(String date, String today, List<BurndownTicket> rows) {
     }
 
-    /** The sub-tasks a burndown is drawn from, and what its filters offer. */
+    /** The sub-tasks a burndown is drawn from, those of the cancelled functions of the same filters, and what its filters offer. */
     private record Scope(TrackerContext ctx, @Nullable String epic, List<BurndownOption> ankens, Map<String, String> groups, List<String> phases,
                          @Nullable String phase, List<BurndownOption> tasks, @Nullable String task, Map<String, String> taskStart,
-                         List<Issue> chart, List<String> members, @Nullable String who, List<Issue> picked) {
+                         List<Issue> chart, List<String> members, @Nullable String who, List<Issue> picked, List<Issue> cancelled) {
     }
 
     /**
@@ -271,7 +272,7 @@ public class EffortService {
                 .filter(x -> tk == null || tk.equals(x.parentKey()))
                 .filter(x -> who == null || who.equals(x.ownerId())).toList()).orElse(null);
         return new BurndownView(s.epic(), titleOf(ctx, s.epic()), s.ankens(), s.phases(), ph, s.tasks(), tk, s.members(), who, keys.size(),
-                ctx.today, Burndown.compute(items, ctx.cal, ctx.today, from, baseline));
+                ctx.today, Burndown.compute(items, ctx.cal, ctx.today, from, baseline, ctx.cancelledWork(s.cancelled())));
     }
 
     /**
@@ -316,8 +317,7 @@ public class EffortService {
         Map<String, List<Issue>> byPhase = new LinkedHashMap<>();
         Map<String, String> start = new HashMap<>();
         for (Issue i : ctx.subtasks()) {
-            if (i.epicKey().equals(epic) && Text.hasText(i.plannedStart()) && Text.hasText(i.plannedEnd()) && i.estimateH() > 0
-                    && !Steps.isJmReview(i)) {
+            if (i.epicKey().equals(epic) && TrackerContext.inBurndown(i)) {
                 byPhase.computeIfAbsent(groups.get(Text.orElse(i.parentKey(), "")), k -> new ArrayList<>()).add(i);
                 if (i.parentKey() != null) {
                     start.merge(i.parentKey(), i.plannedStart(), (a, b) -> a.compareTo(b) <= 0 ? a : b);
@@ -342,7 +342,8 @@ public class EffortService {
         List<String> members = ctx.people.stream().filter(workers::contains).toList();
         String who = Text.hasText(member) ? member : null;
         List<Issue> picked = chart.stream().filter(i -> who == null || who.equals(Objects.requireNonNullElse(ctx.planOwner(i), ""))).toList();
-        return new Scope(ctx, epic, ankens, groups, phases, ph, tasks, tk, start, chart, members, who, picked);
+        return new Scope(ctx, epic, ankens, groups, phases, ph, tasks, tk, start, ctx.counted(chart), members, who, ctx.counted(picked),
+                picked.stream().filter(ctx::cancelled).toList());
     }
 
     /** Sub-tasks by phase, sub-phase (by its start), function (by its first start), then their own start. */

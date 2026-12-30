@@ -24,7 +24,7 @@ public final class MasterRows {
     }
 
     /**
-     * One row per phase of {@code phaseOrder}, in that order (a phase without lines too). A removed step counts for nothing.
+     * One row per phase of {@code phaseOrder}, in that order (a phase without lines too). A removed step and a cancelled function count for nothing.
      * Start and End are the first and last day with hours of the phase's lines; the effort is each line's Planned effort split
      * between BA and BAL by the step's shares (a ticket is the BA's; JM Review counts for neither).
      *
@@ -38,7 +38,7 @@ public final class MasterRows {
             double ba = 0;
             double bal = 0;
             for (MatrixLine l : lines) {
-                if (l.removed() || !phase.equals(l.phase())) {
+                if (l.removed() || l.cancelled() || !phase.equals(l.phase())) {
                     continue;
                 }
                 for (DayHours c : l.cells()) {

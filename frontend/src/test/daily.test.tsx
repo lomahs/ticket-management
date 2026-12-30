@@ -61,6 +61,33 @@ const live = (daily: string[]) => ({
 });
 
 describe('Daily Overview', () => {
+  it('marks a cancelled function and leaves it out of the counts of its Task; the burndown says what was cancelled', async () => {
+    const v = live([]);
+    const coding = v.content.groups[1].sub_phases[1];
+    // first by its dates, but a cancelled function comes last
+    const gone = done('PAY-139').map((s) => ({ ...s, planned_start: '2026-09-01', planned_end: '2026-09-02' }));
+    coding.functions = [{ id: 'F09', name: 'Voucher screen', ba_id: 'an', cancelled: true, steps: gone }, ...coding.functions.map((f) => Object.assign({}, f, { cancelled: false }))] as typeof coding.functions;
+    const cancelled = { estimate_h: 6, functions: [{ key: 'PAY-1391', task: 'Receipt screens', function: 'Voucher screen', date: '2026-10-06', estimate_h: 6 }] };
+    v.content.burndowns[0] = { ...v.content.burndowns[0], chart: { ...chart, cancelled, days: chart.days.map((d) => ({ ...d, before_cancel_h: d.plan_remaining_h + 6 })) } as typeof chart };
+    server.use(http.get('*/api/v1/daily', () => HttpResponse.json(v)));
+    renderApp('/daily?anken=PAY-1100');
+    expect(await screen.findByText(/1 function cancelled · −6\.00h/)).toBeTruthy();
+    expect(screen.getByText('Before cancel')).toBeTruthy();
+    const card = screen.getByText('Receipt screens').closest<HTMLElement>('.do-acc')!;
+    if (!within(card).queryByText('Voucher screen')) fireEvent.click(within(card).getByRole('button', { name: /Receipt screens/ }));
+    const line = within(card).getByText('Voucher screen').closest<HTMLElement>('.do-row')!;
+    expect(within(line).getByText('Cancel')).toBeTruthy();
+    expect(line.classList.contains('cancel')).toBe(true); // a grey row
+    const last = () => [...card.querySelectorAll('.do-row')].at(-1);
+    expect(last()).toBe(line);
+    fireEvent.click(within(card).getByRole('button', { name: /^Create · sort by start/ }));
+    expect(last()?.textContent).toContain('Voucher screen'); // whatever the sort
+    expect(within(line).getByText('Closed with no hours logged')).toBeTruthy();
+    expect(within(line).queryByText('Done')).toBeNull();
+    expect(within(line).queryByText(/finish/)).toBeNull();
+    expect(within(card).getByRole('group', { name: 'Create: 1 of 1 done' })).toBeTruthy(); // the other function only
+  });
+
   it('shows the live day: Process, burndown, the Tasks as cards, the issues; a phase filters them; a note is saved', async () => {
     const asked: (string | null)[] = [];
     let note: unknown;

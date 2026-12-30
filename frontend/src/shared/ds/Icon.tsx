@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react';
 import {
-  AlarmClock, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, Calendar, CalendarDays, Camera, ChartGantt, Check,
+  AlarmClock, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpDown, Ban, Calendar, CalendarDays, Camera, ChartGantt, Check,
   ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp, ChevronsUpDown, ChevronUp, CircleAlert, Columns3, Clock, CircleCheck, CirclePause, CloudUpload, Download, Ellipsis, Eraser,
   ExternalLink, Eye, EyeOff, FileCheck, FileDown, FileSpreadsheet, FileUp, FileX, Flag, FlaskConical, FolderOpen, GitBranch, Grid3x3, GripVertical, Hourglass, Info, Layers, LayoutDashboard, Link, Link2Off, LocateFixed, ListFilter, ListTodo, Lock, LogOut,
   MessageSquare, Moon, PanelLeftClose, PanelLeftOpen, Pencil, Plug, Plus, RefreshCw, Repeat, RotateCcw, Save, Scale, ScanSearch, ScrollText, Search, Send,
@@ -10,7 +10,7 @@ import {
 /** Lucide icons used by the app, keyed by their lucide-static names (as in the design). */
 const ICONS = {
   'alarm-clock': AlarmClock, 'arrow-down': ArrowDown, 'arrow-left': ArrowLeft, 'arrow-right': ArrowRight,
-  'arrow-up': ArrowUp, 'arrow-up-down': ArrowUpDown, calendar: Calendar, 'calendar-days': CalendarDays,
+  'arrow-up': ArrowUp, 'arrow-up-down': ArrowUpDown, ban: Ban, calendar: Calendar, 'calendar-days': CalendarDays,
   camera: Camera, 'chart-gantt': ChartGantt, check: Check, 'chevron-down': ChevronDown, 'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight, 'chevron-up': ChevronUp, 'chevrons-down-up': ChevronsDownUp, 'chevrons-up-down': ChevronsUpDown, 'circle-alert': CircleAlert, 'columns-3': Columns3, clock: Clock, 'circle-check': CircleCheck,
   'pause-circle': CirclePause, 'upload-cloud': CloudUpload, download: Download, ellipsis: Ellipsis, eraser: Eraser, 'external-link': ExternalLink, eye: Eye, 'eye-off': EyeOff,

@@ -113,8 +113,9 @@ public class AnkenService {
     public record AnkenDetail(AnkenCard card, List<AttentionView> attention, List<PhaseTask> tasks, List<NotMember> notMembers) {
     }
 
+    /** The epic's sub-tasks that count: those of a cancelled function are left out. */
     private static List<Issue> epicSubtasks(TrackerContext ctx, String epic) {
-        return ctx.subtasks().stream().filter(i -> i.epicKey().equals(epic)).toList();
+        return ctx.counted(ctx.subtasks().stream().filter(i -> i.epicKey().equals(epic)).toList());
     }
 
     private static Anken anken(TrackerContext ctx, String key) {
@@ -268,9 +269,9 @@ public class AnkenService {
     // --- matrix -----------------------------------------------------------------------------------------------------
 
     /**
-     * @param state      done | nys | delay | ontime
+     * @param state      done | nys | delay | ontime | cancel
      * @param progress   early | ontime | late
-     * @param group      N | W | D
+     * @param group      N | W | D | C (cancelled: left out of every figure of {@link MatrixStats})
      * @param baId       the function's BA ({@link Function#baId})
      * @param balId      the function's BAL ({@link Function#balId})
      * @param cells      one slot per step of the function: 3 or 5
@@ -282,7 +283,8 @@ public class AnkenService {
                               String taskKey) {
     }
 
-    public record MatrixStats(int progressPct, int functionsDone, int functionsTotal, int lateFunctions, int lateSubtasks,
+    /** Of the functions that are not cancelled; {@code functionsCancelled} counts those that are. */
+    public record MatrixStats(int progressPct, int functionsDone, int functionsTotal, int functionsCancelled, int lateFunctions, int lateSubtasks,
                               int overSubtasks, double loggedH, double estimateH) {
     }
 
@@ -399,17 +401,19 @@ public class AnkenService {
         });
         List<FunctionRow> rows = fns.stream().map(f -> new FunctionRow(
                 f.id(), f.name(), f.baId(ctx.members), f.balId(ctx.members), f.current(),
-                Flags.functionState(f, late), Flags.functionProgress(f, ctx.today, late), Flags.groupStatus(f),
+                ctx.cancelled(f) ? "cancel" : Flags.functionState(f, late), Flags.functionProgress(f, ctx.today, late),
+                ctx.cancelled(f) ? "C" : Flags.groupStatus(f),
                 Flags.progressPct(f),
                 f.steps().stream().map(c -> c != null ? ctx.card(c) : null).toList(),
                 Numbers.round(f.issues().stream().filter(c -> !Steps.isJmReview(c)).mapToDouble(Issue::loggedH).sum(), 2),
                 Numbers.round(f.issues().stream().filter(c -> !Steps.isJmReview(c)).mapToDouble(Issue::estimateH).sum(), 2),
                 f.parentKey())).toList();
-        List<Issue> cells = fns.stream().flatMap(f -> f.issues().stream()).toList();
+        List<Function> counted = fns.stream().filter(f -> !ctx.cancelled(f)).toList();
+        List<Issue> cells = counted.stream().flatMap(f -> f.issues().stream()).toList();
         List<Issue> team = cells.stream().filter(c -> !Steps.isJmReview(c)).toList();
         MatrixStats stats = new MatrixStats(
-                rows.isEmpty() ? 0 : (int) Math.round(rows.stream().mapToInt(FunctionRow::pct).sum() / (double) rows.size()),
-                (int) fns.stream().filter(Function::done).count(), fns.size(),
+                counted.isEmpty() ? 0 : (int) Math.round(counted.stream().mapToInt(Flags::progressPct).sum() / (double) counted.size()),
+                (int) counted.stream().filter(Function::done).count(), counted.size(), fns.size() - counted.size(),
                 (int) rows.stream().filter(r -> r.state().equals("delay")).count(),
                 (int) cells.stream().filter(c -> late.contains(c.key())).count(),
                 (int) cells.stream().filter(c -> ctx.flags.get(c.key()).over()).count(),

@@ -17,7 +17,7 @@ import { PushFlow } from './PushControls';
 import { GO_TO_LINE, pushTable } from './pushTable';
 import { InfoTip } from './InfoTip';
 import { PlanHealth } from './PlanHealth';
-import { FootRow, GroupRow, LevelRow } from './MatrixRows';
+import { counts, FootRow, GroupRow, LevelRow } from './MatrixRows';
 import { left, LineActionsContext, slotOf, step, StepLine, type LineActions, type Slot } from './StepLine';
 
 type Row = Schemas['EstimationRow'];
@@ -519,7 +519,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
       const sClosed = folded.has(s.key);
       body.push(
         <LevelRow key={s.key} level="sub" k={s.key} name={s.name} count={plural(gs.length, 'function')}
-          meta={`${f2(s.groups.flatMap((g) => g.lines).filter((l) => !l.removed).reduce((a, l) => a + l.plan_estimate_h, 0))}h estimated`} late={false}
+          meta={`${f2(s.groups.flatMap((g) => g.lines).filter(counts).reduce((a, l) => a + l.plan_estimate_h, 0))}h estimated`} late={false}
           warnings={[]} lines={linesOf(s.groups)} closed={sClosed} days={days} today={today} full={full} />,
       );
       if (sClosed) continue;
@@ -535,7 +535,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
       });
     }
   }
-  const footLines = tree.flatMap((t) => t.subs.flatMap((s) => s.groups.flatMap((g) => shownLines(g)))).filter((l) => !l.removed);
+  const footLines = tree.flatMap((t) => t.subs.flatMap((s) => s.groups.flatMap((g) => shownLines(g)))).filter(counts);
   const storyOptions = tree.flatMap((t) => t.subs.flatMap((s) => s.groups.map((g): [string, string, string] => [g.key, `${s.name} · ${g.name}`, stories.has(g.key) ? 'on' : ''])));
   const picOptions: [string, string, string][] = [['', 'Unassigned', pics.has('') ? 'on' : ''],
     ...people.map((m): [string, string, string] => [m.id, m.name, pics.has(m.id) ? 'on' : ''])];

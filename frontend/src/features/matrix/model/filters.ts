@@ -7,7 +7,7 @@ export interface Range { from?: string; to?: string }
 export interface MatrixFilter {
   q: string;
   members: string[];
-  status: string[]; // summary groups N | W | D
+  status: string[]; // summary groups N | W | D | C
   prog: string[]; // early | ontime | late
   ranges: Record<number, Range>; // per step index
   sort: { i: number; dir: 1 | -1 } | null;
@@ -76,15 +76,16 @@ export function applyFilter(rows: Row[], f: MatrixFilter): Row[] {
   return out;
 }
 
-export interface SummaryRow { memberId: string | null; role: 'BA' | 'BAL' | ''; counts: Record<'N' | 'W' | 'D' | 'late', number>; total: number }
+/** `total` leaves the cancelled functions out: they are counted under C only. */
+export interface SummaryRow { memberId: string | null; role: 'BA' | 'BAL' | ''; counts: Record<'N' | 'W' | 'D' | 'C' | 'late', number>; total: number }
 
 /** Functions by current-step group per BA and BAL of the function, plus an "All" row. */
 export function summaryCounts(rows: Row[], bas: string[], bals: string[]): SummaryRow[] {
   const count = (list: Row[]) => ({
     N: list.filter((r) => r.group === 'N').length, W: list.filter((r) => r.group === 'W').length,
-    D: list.filter((r) => r.group === 'D').length, late: list.filter((r) => r.progress === 'late').length,
+    D: list.filter((r) => r.group === 'D').length, C: list.filter((r) => r.group === 'C').length, late: list.filter((r) => r.progress === 'late').length,
   });
-  const mk = (memberId: string | null, role: SummaryRow['role'], list: Row[]): SummaryRow => ({ memberId, role, counts: count(list), total: list.length });
+  const mk = (memberId: string | null, role: SummaryRow['role'], list: Row[]): SummaryRow => ({ memberId, role, counts: count(list), total: list.filter((r) => r.group !== 'C').length });
   return [
     ...bas.map((id) => mk(id, 'BA', rows.filter((r) => r.ba_id === id))),
     ...bals.map((id) => mk(id, 'BAL', rows.filter((r) => r.bal_id === id))),
@@ -99,9 +100,9 @@ export function stepRange(rows: Row[], i: number): [string, string] | null {
     cs.reduce((m, c) => (c.planned_end! > m ? c.planned_end! : m), cs[0].planned_end!)];
 }
 
-/** Functions waiting at each step; a function whose steps are all done (3 or 5 of them) waits nowhere. */
+/** Functions waiting at each step; a function whose steps are all done (3 or 5 of them) or that is cancelled waits nowhere. */
 export function pendingAtStep(rows: Row[]) {
-  const per = [0, 1, 2, 3, 4].map((i) => rows.filter((r) => r.current === i && r.current < r.cells.length));
+  const per = [0, 1, 2, 3, 4].map((i) => rows.filter((r) => r.group !== 'C' && r.current === i && r.current < r.cells.length));
   const max = Math.max(...per.map((l) => l.length));
   return per.map((l, i) => ({ count: l.length, late: l.filter((r) => r.cells[i]?.late).length, bottleneck: max > 0 && l.length === max }));
 }

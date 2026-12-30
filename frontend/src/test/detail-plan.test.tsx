@@ -60,7 +60,7 @@ describe('detail plan', () => {
     ref, row_id: row, issue_key: null as string | null, phase: 'ITA', function: row === 2 ? 'Run' : 'Login', step, summary, pic_id: null as string | null,
     reporter_id: null as string | null, total_h: total, spent_h: 0, planned_h: 0, not_yet_h: total, start: null as string | null, end: null as string | null,
     cells: [] as { day: string; hours: number; auto: boolean }[], logged: [] as { day: string; hours: number; auto: boolean }[], closed: false,
-    pending: false, out_of_order: false, removed: false, edited: false, function_order: null,
+    pending: false, out_of_order: false, removed: false, edited: false, function_order: null, cancelled: false,
     subphase: row === 2 ? 'Execute' : 'Create test case', pic_slot: (row == null ? null : step === 'balr' ? 'bal' : step === 'jmr' ? 'jm' : 'ba') as string | null, ...over,
   });
   /** As {@link base}, with the planning figures following the plan unless the test sets them. */
@@ -507,6 +507,21 @@ describe('detail plan', () => {
     fireEvent.blur(box);
     await waitFor(() => expect(sent).toEqual([{ cells: [{ ref: 'PAY-1201', day: '2026-09-29', hours: 2 }] }]));
     expect(within(row).queryByText('Not pushed')).toBeNull(); // saved at once: nothing waits for the push
+  });
+
+  it('marks the steps of a cancelled function and leaves their hours out of the sums', async () => {
+    const gone = mline('PAY-1201', null, 'create', '[PAY] Refund – Create', 8, { issue_key: 'PAY-1201', function: 'Refund', closed: true, cancelled: true });
+    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ lines: [...LINES, gone] }))));
+    renderApp('/planning/detail?anken=PAY-1100');
+    await screen.findByRole('row', { name: '[PAY] Login – Create' });
+    const foot = () => document.querySelector('tfoot')!.textContent;
+    const before = foot();
+    fireEvent.click(screen.getByRole('button', { name: 'More filters' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show done (1)' }));
+    const row = await screen.findByRole('row', { name: '[PAY] Refund – Create' });
+    expect(within(row).getByText('Cancel')).toBeTruthy();
+    expect(within(row).queryByText('Done')).toBeNull();
+    expect(foot()).toBe(before);
   });
 
   it('deletes a removed step for good next to its Restore', async () => {

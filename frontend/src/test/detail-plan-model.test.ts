@@ -11,7 +11,7 @@ const line = (ref: string, est: number, cells: Cell[], over: Partial<MatrixLine>
     ref, row_id: null, linked_row_id: null, issue_key: null, phase: 'ITA', subphase: 'Create test case', function: 'Login', step: 'create',
     summary: ref, pic_id: null, pic_slot: null, reporter_id: null, total_h: est, spent_h: 0, planned_h: planned, not_yet_h: est - planned,
     plan_estimate_h: est, plan_h: planned, plan_not_yet_h: est - planned, actual_remaining_h: null, start: null, end: null, cells, logged: [],
-    closed: false, pending: false, out_of_order: false, removed: false, edited: false, function_order: null, ...over,
+    closed: false, pending: false, out_of_order: false, removed: false, edited: false, function_order: null, cancelled: false, ...over,
   };
 };
 const view = (lines: MatrixLine[], over: Partial<DetailPlanView> = {}) => ({ lines, rows: [], issues: [], over_day: [], ...over }) as unknown as DetailPlanView;

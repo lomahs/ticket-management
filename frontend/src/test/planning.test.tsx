@@ -76,7 +76,7 @@ describe('detail planning', () => {
 describe('planning tabs', () => {
   const line = { ref: '2', row_id: 2, issue_key: null, phase: 'ITA', function: 'Run', step: null, summary: '[PAY] Run', pic_id: null, reporter_id: null,
     total_h: 16, spent_h: 0, planned_h: 0, not_yet_h: 16, start: null, end: null, cells: [], logged: [], closed: false, pending: false,
-    out_of_order: false, removed: false, edited: false, function_order: null, plan_estimate_h: 16, plan_h: 0, plan_not_yet_h: 16, subphase: 'Execute', pic_slot: 'ba' as string | null };
+    out_of_order: false, removed: false, edited: false, function_order: null, cancelled: false, plan_estimate_h: 16, plan_h: 0, plan_not_yet_h: 16, subphase: 'Execute', pic_slot: 'ba' as string | null };
   const view = { rows: [{ id: 2, epic_key: 'PAY-1100', position: 1, phase: 'ITA', subphase: 'Execute', function_name: 'Run', steps: null, effort_h: 16,
     ba_id: null, bal_id: null, jm_id: null, task_key: 'PAY-1102', pushed_at: null }],
   tasks: [{ key: 'PAY-1102', summary: '[PAY][LocalTask] ITA Execute', name: 'ITA Execute', phase: 'ITA' }], window: ['2026-10-07', '2026-10-08'], window_done: ['2026-10-07', '2026-10-08'], lines: [line],
