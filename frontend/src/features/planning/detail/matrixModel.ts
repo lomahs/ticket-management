@@ -45,18 +45,42 @@ export function withTyped(v: DetailPlanView, typed: CellIn[]): DetailPlanView {
 }
 
 /**
- * What is wrong on a line: its PIC, its Not yet plan, its step order, and the days its PIC is planned over the allocation.
+ * What is wrong on a line: its PIC, its Not yet plan, its step order, and the days its PIC is planned over the working hours.
  * `notYetJira`, `orderJira`: the same of a sub-task in Jira the push does not send (nothing changed here), which do not stop it.
  */
 export interface LineMarks {
   pic: string[]; notYet: string[]; notYetJira: string[]; order: string[]; orderJira: string[]; overDay: Schemas['DayOverrun'][];
 }
 
+/**
+ * The functions of a sub-phase in the order dragged there: an order not saved yet ({@code moved}, the last one first), else the
+ * one of the plan; those never ordered come after, as they were.
+ */
+export function inOrder<G extends { lines: MatrixLine[] }>(groups: G[], moved: string[][]): G[] {
+  const place = (g: G) => {
+    for (const refs of [...moved].reverse()) {
+      const i = refs.findIndex((r) => g.lines.some((l) => l.ref === r));
+      if (i >= 0) return i;
+    }
+    return g.lines.find((l) => l.function_order != null)?.function_order ?? Number.MAX_SAFE_INTEGER;
+  };
+  return groups.map((g) => [place(g), g] as const).sort((a, b) => a[0] - b[0]).map(([, g]) => g);
+}
+
+/** {@code list} with {@code item} where {@code target} was: after it when it comes from above, before it when from below. */
+export function movedTo<T>(list: T[], item: T, target: T): T[] {
+  const to = list.indexOf(target);
+  if (to < 0 || !list.includes(item)) return list;
+  const out = list.filter((x) => x !== item);
+  out.splice(to, 0, item);
+  return out;
+}
+
 const JIRAS = " · Jira's plan: it does not stop the push, changing it here does";
 
 /**
  * The marks of each line, by its ref: the problems on the line (or, for its PIC, on its row's slot, and on every line of the row
- * for a slot none of them has) and the days its PIC is over the allocation. A removed step has no PIC mark; a removed or closed
+ * for a slot none of them has) and the days its PIC is over the working hours. A removed step has no PIC mark; a removed or closed
  * one no day warning.
  */
 export function lineMarks(v: DetailPlanView): Record<string, LineMarks> {

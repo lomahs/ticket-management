@@ -60,7 +60,7 @@ describe('detail plan', () => {
     ref, row_id: row, issue_key: null as string | null, phase: 'ITA', function: row === 2 ? 'Run' : 'Login', step, summary, pic_id: null as string | null,
     reporter_id: null as string | null, total_h: total, spent_h: 0, planned_h: 0, not_yet_h: total, start: null as string | null, end: null as string | null,
     cells: [] as { day: string; hours: number; auto: boolean }[], logged: [] as { day: string; hours: number; auto: boolean }[], closed: false,
-    pending: false, out_of_order: false, removed: false, edited: false,
+    pending: false, out_of_order: false, removed: false, edited: false, function_order: null,
     subphase: row === 2 ? 'Execute' : 'Create test case', pic_slot: (row == null ? null : step === 'balr' ? 'bal' : step === 'jmr' ? 'jm' : 'ba') as string | null, ...over,
   });
   /** As {@link base}, with the planning figures following the plan unless the test sets them. */
@@ -92,9 +92,9 @@ describe('detail plan', () => {
   const planned = {
     lines: [...LINES.slice(0, 2), run({ planned_h: 16, not_yet_h: 0, start: '2026-10-12', end: '2026-10-14', pic_id: 'an',
       cells: [{ day: '2026-10-12', hours: 8, auto: true }, { day: '2026-10-14', hours: 8, auto: true }] })],
-    days: [{ member_id: 'an', date: '2026-10-11', planned_h: 0, allocated_h: 0, off: 'Weekend', other_h: 0, items: [] },
-      { member_id: 'an', date: '2026-10-12', planned_h: 8, allocated_h: 8, off: null, other_h: 0, items: [{ key: null, title: '[PAY] Run', subphase: 'ITA Execute', function: 'Run', hours: 8, other: false }] },
-      { member_id: 'an', date: '2026-10-13', planned_h: 9, allocated_h: 8, off: null, other_h: 3, items: [{ key: null, title: '[PAY] Run', subphase: 'ITA Execute', function: 'Run', hours: 8, other: false },
+    days: [{ member_id: 'an', date: '2026-10-11', planned_h: 0, working_h: 0, off: 'Weekend', other_h: 0, items: [] },
+      { member_id: 'an', date: '2026-10-12', planned_h: 8, working_h: 8, off: null, other_h: 0, items: [{ key: null, title: '[PAY] Run', subphase: 'ITA Execute', function: 'Run', hours: 8, other: false }] },
+      { member_id: 'an', date: '2026-10-13', planned_h: 9, working_h: 8, off: null, other_h: 3, items: [{ key: null, title: '[PAY] Run', subphase: 'ITA Execute', function: 'Run', hours: 8, other: false },
         { key: 'PAY-1290', title: 'Refund – Create', subphase: 'ITA Prepare test environment and data', function: 'SCR-0042 Refund', step: 'create', hours: 1, other: false },
         { key: 'PAY-1300', title: 'Refund', subphase: null, function: null, hours: 3, other: true }] }],
   };
@@ -132,7 +132,7 @@ describe('detail plan', () => {
     let saved: Record<string, unknown> | null = null;
     onboarding({ step: 5 });
     members();
-    const days = [{ member_id: 'an', date: '2026-10-12', planned_h: 5, allocated_h: 8, off: null, other_h: 0, under_effort: true,
+    const days = [{ member_id: 'an', date: '2026-10-12', planned_h: 5, working_h: 8, off: null, other_h: 0, under_effort: true,
       items: [{ key: null, title: '[PAY] Login – Create', subphase: 'ITA Create test case', function: 'Login', step: 'create', hours: 5, other: false }] }];
     server.use(
       http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ rows: [{ ...LOGIN, ba_id: 'an', bal_id: 'minh', jm_id: 'tanaka' }, RUN],
@@ -196,8 +196,8 @@ describe('detail plan', () => {
     expect(shown(within(runRow).getByLabelText('[PAY] Run 2026-10-14'))).toBe('8');
     expect((within(runRow).getByLabelText('PIC, [PAY] Run') as HTMLSelectElement).value).toBe('an'); // who carries the line
     const days = screen.getByRole('region', { name: 'Effort per member per day' });
-    // the planned hours, red with a warning icon above the 8h allocation, then the hours on other anken; all of it in words too
-    const tue = within(days).getByLabelText('An 2026-10-13, 9.00h planned, above the allocation, 3.00h on other anken');
+    // the planned hours, red with a warning icon above the 8h working day, then the hours on other anken; all of it in words too
+    const tue = within(days).getByLabelText('An 2026-10-13, 9.00h planned, above the working hours, 3.00h on other anken');
     expect(tue.textContent).toBe('9.00+3.00');
     expect(tue.querySelector('svg')).toBeTruthy();
     // the matrix's days, column for column, after each member's total
@@ -400,6 +400,55 @@ describe('detail plan', () => {
     expect(sent[1]).toEqual({ issue_keys: ['PAY-1201'], name: 'Refund all' }); // the Done one keeps its name
   });
 
+  it('moves a function in its sub-phase, in Jira or not, by dragging it or with its arrows', async () => {
+    const sent: { refs: string[] }[] = [];
+    let release = () => {};
+    onboarding({ step: 5 });
+    members();
+    // Create test case: Login (not in Jira), Refund, Export (one ticket) and Audit (Done, hidden) in Jira; Execute: Run
+    const EXPORT = mline('PAY-1202', null, null, '[PAY] Export', 3, { issue_key: 'PAY-1202', function: 'Export', subphase: 'Create test case' });
+    const AUDIT = mline('PAY-1203', null, null, '[PAY] Audit', 3, { issue_key: 'PAY-1203', function: 'Audit', subphase: 'Create test case', closed: true });
+    const all = [...LINES, REFUND, AUDIT, EXPORT];
+    server.use(
+      http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ lines: all }))),
+      http.put('*/api/v1/planning/PAY-1100/detail/function-order', async ({ request }) => {
+        const body = await request.json() as { refs: string[] };
+        sent.push(body);
+        await new Promise<void>((r) => { release = r; });
+        const at = (l: (typeof all)[number]) => { const i = body.refs.indexOf(l.row_id === 1 ? '1:create' : l.ref); return i < 0 ? null : i; };
+        return HttpResponse.json(detailView({ lines: all.map((l) => ({ ...l, function_order: at(l) })) }));
+      }),
+    );
+    renderApp('/planning/detail?anken=PAY-1100');
+    await screen.findByRole('row', { name: 'Function Refund' });
+    const matrix = screen.getByRole('region', { name: 'Detail plan matrix' });
+    const shownOrder = () => within(matrix).getAllByRole('group', { name: /^Order of / }).map((x) => x.getAttribute('aria-label')?.slice(9));
+    expect(shownOrder()).toEqual(['Login', 'Refund', 'Export']); // Run is alone in its sub-phase: nothing to order
+    expect((screen.getByRole('button', { name: 'Move Login up' }) as HTMLButtonElement).disabled).toBe(true);
+
+    const data = { setData: () => {}, setDragImage: () => {}, effectAllowed: '', dropEffect: '' };
+    const grip = within(screen.getByRole('group', { name: 'Order of Login' })).getByTitle('Drag to move it in its sub-phase');
+    fireEvent.dragStart(grip, { dataTransfer: data });
+    const run = screen.getByRole('row', { name: '[PAY] Run' });
+    expect(fireEvent.dragOver(run, { dataTransfer: data })).toBe(true); // another sub-phase: no drop
+    expect(matrix.querySelector('[data-drop]')).toBeNull();
+    const step = screen.getByRole('row', { name: '[PAY] Refund – Create' });
+    expect(fireEvent.dragEnter(step, { dataTransfer: data })).toBe(false); // anywhere on Refund's rows, from the moment it comes there
+    expect(fireEvent.dragOver(step, { dataTransfer: data })).toBe(false);
+    expect(step.getAttribute('data-drop')).toBe('after');
+    fireEvent.drop(step, { dataTransfer: data });
+    expect(matrix.querySelector('[data-drop], [data-dragging]')).toBeNull();
+    await waitFor(() => expect(sent).toEqual([{ refs: ['PAY-1201', '1:create', 'PAY-1203', 'PAY-1202'] }])); // the hidden one too
+    await waitFor(() => expect(shownOrder()).toEqual(['Refund', 'Login', 'Export'])); // at once, before the answer
+    release();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move Export up' })); // past Login, whatever is hidden between
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1].refs).toEqual(['PAY-1201', 'PAY-1202', '1:create', 'PAY-1203']);
+    release();
+    await waitFor(() => expect(shownOrder()).toEqual(['Refund', 'Export', 'Login']));
+  });
+
   it('pushes only the picked functions and steps', async () => {
     const sent: unknown[] = [];
     onboarding({ step: 5 });
@@ -474,7 +523,7 @@ describe('detail plan', () => {
         { row_id: 1, ref: null, field: 'task', message: 'Row 1 (Login): choose a Task', detail: 'choose a Task' },
         { row_id: null, ref: '1:create', field: 'not_yet', message: '[PAY] Login – Create: 8h not planned yet', detail: '8h not planned yet' },
       ],
-      over_day: [{ member_id: 'an', date: '2026-10-12', planned_h: 9, allocation_h: 8 }] }))));
+      over_day: [{ member_id: 'an', date: '2026-10-12', planned_h: 9, limit_h: 8 }] }))));
     renderApp('/planning/detail?anken=PAY-1100');
     const create = await screen.findByRole('row', { name: '[PAY] Login – Create' });
     const pic = within(create).getByLabelText('PIC, [PAY] Login – Create').closest('td') as HTMLElement;
@@ -908,12 +957,12 @@ describe('detail plan', () => {
     members();
     server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ ...planned,
       issues: [{ row_id: 1, ref: null, field: 'pic_ba', message: 'Row 1 (Login): pick a BA', detail: 'pick a BA' }],
-      over_day: [{ member_id: 'an', date: '2026-10-12', planned_h: 9, allocation_h: 8 }] }))));
+      over_day: [{ member_id: 'an', date: '2026-10-12', planned_h: 9, limit_h: 8 }] }))));
     renderApp('/planning/detail?anken=PAY-1100');
     const status = await screen.findByRole('group', { name: 'Plan status' });
-    expect(within(status).getByText('1 day above the allocation')).toBeTruthy();
-    // a member's days above the allocation show only their lines
-    fireEvent.click(within(status).getByRole('button', { name: 'An: 1 day above the allocation, show their lines' }));
+    expect(within(status).getByText('1 day above the working hours')).toBeTruthy();
+    // a member's days above the working hours show only their lines
+    fireEvent.click(within(status).getByRole('button', { name: 'An: 1 day above the working hours, show their lines' }));
     expect(screen.getByRole('button', { name: /^PIC/ }).textContent).toBe('PIC (1)');
 
     fireEvent.click(screen.getByRole('button', { name: 'Auto allocate' }));
@@ -1021,13 +1070,13 @@ describe('detail plan', () => {
     expect((screen.getByLabelText('PIC, [PAY] Login – Create') as HTMLSelectElement).value).toBe('minh');
   });
 
-  it('warns about days above the allocation and pushes anyway', async () => {
+  it('warns about days above the working hours and pushes anyway', async () => {
     let allowed: string | null = 'not sent';
     onboarding({ step: 5 });
     members();
     server.use(
       http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({
-        ...planned, over_day: [{ member_id: 'an', date: '2026-10-13', planned_h: 9, allocation_h: 8 }],
+        ...planned, over_day: [{ member_id: 'an', date: '2026-10-13', planned_h: 9, limit_h: 8 }],
       }))),
       http.post('*/api/v1/planning/PAY-1100/detail/push/preview', ({ request }) => {
         allowed = new URL(request.url).searchParams.get('allow_over_day');
@@ -1039,9 +1088,9 @@ describe('detail plan', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Push review' }); // the warning shows in the review
     expect(allowed).toBeNull(); // nothing to confirm
     // grouped by member, each day a chip: planned / allocated, the sentence on hover
-    const inReview = within(within(dialog).getByRole('note', { name: 'Days above the allocation' })).getByRole('listitem');
+    const inReview = within(within(dialog).getByRole('note', { name: 'Days above the working hours' })).getByRole('listitem');
     expect(inReview.textContent).toBe('An10/13 9.00 / 8.00h');
-    expect(within(inReview).getByTitle('An: 9.00h on 10/13, above the 8.00h allocation')).toBeTruthy();
+    expect(within(inReview).getByTitle('An: 9.00h on 10/13, above the 8.00h working hours')).toBeTruthy();
     expect(screen.queryByRole('alert', { name: 'Before the push' })).toBeNull(); // a warning, not a block
   });
 

@@ -14,7 +14,7 @@ import { OverDays } from './Warnings';
 
 /**
  * The push of the plan, for the step's action bar: Review push opens what stands before it when something does (the problems as
- * a table, with Force push), else what the push creates and changes in Jira (with the days above an allocation as a warning).
+ * a table, with Force push), else what the push creates and changes in Jira (with the days above the working hours as a warning).
  */
 export function PushControls({ epic, v, name }: { epic: string; v: DetailPlanView; name: (id: string) => string }) {
   const admin = useCan('planning', 'write');
@@ -116,8 +116,8 @@ function PushDialog({ epic, v, name, creates, updates, pushing, forced, push, cl
           </div>
         )}
         {v.over_day.length > 0 && (
-          <div role="note" aria-label="Days above the allocation" style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '10px 12px', borderRadius: 10, background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)', fontSize: 13 }}>
-            <b style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="triangle-alert" size={14} />Some days are above the allocation (planned / allocated): the push keeps them</b>
+          <div role="note" aria-label="Days above the working hours" style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '10px 12px', borderRadius: 10, background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)', fontSize: 13 }}>
+            <b style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="triangle-alert" size={14} />Some days are above the working hours (planned / working hours): the push keeps them</b>
             <OverDays v={v} name={name} />
           </div>
         )}

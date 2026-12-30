@@ -22,6 +22,7 @@ import tracker.domain.DetailScheduler;
 import tracker.domain.DetailScheduler.Placed;
 import tracker.domain.Effort;
 import tracker.domain.EstimationRow;
+import tracker.domain.FunctionOrder;
 import tracker.domain.Issue;
 import tracker.domain.Member;
 import tracker.domain.Numbers;
@@ -60,7 +61,7 @@ final class PlanLines {
 
     static Built build(TrackerContext ctx, String epic, List<EstimationRow> rows, Map<Long, List<PlanRows.RowStep>> stepsOf,
                        Map<String, String> names, StepWeights w, List<Cell> rowCells, Map<String, List<Cell>> jiraCells,
-                       List<JiraEdit> edits, RowLinks links) {
+                       List<JiraEdit> edits, RowLinks links, FunctionOrder order) {
         List<Draft> drafts = new ArrayList<>();
         String pim = pim(ctx, epic, null);
         Map<String, List<Cell>> cellsOf = new HashMap<>();
@@ -73,7 +74,7 @@ final class PlanLines {
                 MatrixLine base = new MatrixLine(st.ref(), r.id(), null, r.phase(), r.functionName(), step,
                         names.getOrDefault(st.ref(), r.functionName()), PlanRows.assignee(st, r.baId(), r.balId(), w), reporter(st.kind(), r, w, pim), Numbers.hours(st.hours()), 0, 0, 0, null, null, cells, List.of(),
                         false, false, false, st.removed(), st.edit() != null && st.edit().effortH() != null, Numbers.hours(st.hours()), 0, 0,
-                        r.subphase(), picSlot(st.kind(), w), null, null);
+                        r.subphase(), picSlot(st.kind(), w), null, null, order.of(r.taskKey(), r.functionName()));
                 // a row with steps in Jira is ordered with them, in its function's chain there
                 DetailMatrix.Line line = new DetailMatrix.Line(st.ref(), links.chainOfRow().getOrDefault(r.id(), "row:" + r.id()),
                         st.kind() == null ? 0 : st.kind().ordinal(), false,
@@ -82,7 +83,7 @@ final class PlanLines {
                 drafts.add(new Draft(base, line, shares, shares, st.kind()));
             }
         }
-        drafts.addAll(jira(ctx, epic, jiraCells, edits, links));
+        drafts.addAll(jira(ctx, epic, jiraCells, edits, links, order));
 
         // removed and Closed lines count for nothing; a Jira line's days before today are locked, so only its days from today on
         Set<String> outOfOrder = DetailMatrix.outOfOrder(drafts.stream().filter(d -> !d.base().removed() && !d.base().closed())
@@ -100,7 +101,8 @@ final class PlanLines {
                     b.totalH(), b.spentH(), b.closed() ? b.totalH() : DetailMatrix.plannedH(l, ctx.today),
                     b.closed() ? 0 : DetailMatrix.notYetH(l, ctx.today), start, end, b.cells(),
                     b.logged(), b.closed(), b.pending(), outOfOrder.contains(b.ref()), b.removed(), b.edited(), b.planEstimateH(),
-                    planH(b.cells()), Numbers.hours(b.planEstimateH() - planH(b.cells())), b.subphase(), b.picSlot(), b.linkedRowId(), b.actualRemainingH()));
+                    planH(b.cells()), Numbers.hours(b.planEstimateH() - planH(b.cells())), b.subphase(), b.picSlot(), b.linkedRowId(),
+                    b.actualRemainingH(), b.functionOrder()));
             for (DayHours c : b.cells()) {
                 for (Effort.PlanShare sh : c.day().compareTo(ctx.today) < 0 ? d.pastShares() : d.shares()) {
                     parts.add(new DetailScheduler.Part(b.ref(), sh.memberId(), c.day(), c.hours() * sh.fraction()));
@@ -117,12 +119,13 @@ final class PlanLines {
     }
 
     /**
-     * Every sub-task of the anken in Jira, grouped by phase then function. Its days are Jira's plan (Detail Planning's days as
-     * pushed when they all lie within its Planned Start and End in Jira, else {@link TrackerContext#planDays}); a past day typed
+     * Every sub-task of the anken in Jira, grouped by phase then function, those of a Task in the order dragged. Its
+     * days are Jira's plan (Detail Planning's days as pushed when they all lie within its Planned Start and End in Jira, else {@link TrackerContext#planDays}); a past day typed
      * here replaces Jira's, and from today on the pending cells replace the plan when the sub-task has any (a pending Remaining
      * or PIC alone keeps it).
      */
-    private static List<Draft> jira(TrackerContext ctx, String epic, Map<String, List<Cell>> jiraCells, List<JiraEdit> edits, RowLinks links) {
+    private static List<Draft> jira(TrackerContext ctx, String epic, Map<String, List<Cell>> jiraCells, List<JiraEdit> edits, RowLinks links,
+                                    FunctionOrder order) {
         Map<String, String> groups = DetailPlanService.groupOfTask(ctx, epic);
         Map<String, JiraEdit> editOf = new HashMap<>();
         edits.forEach(e -> editOf.put(e.issueKey(), e));
@@ -135,18 +138,25 @@ final class PlanLines {
             }
         }
         List<Draft> out = new ArrayList<>();
-        grouped.forEach((phase, functions) -> functions.forEach((chain, issues) -> {
-            List<Issue> ordered = new ArrayList<>(issues);
-            ordered.sort(Comparator.comparingInt(PlanLines::order));
-            for (Issue i : ordered) {
-                out.add(jiraLine(ctx, phase, chain, i, jiraCells.get(i.key()), editOf.get(i.key()), links.rowOfIssue().get(i.key())));
-            }
-        }));
+        grouped.forEach((phase, functions) -> {
+            List<Function> shown = new ArrayList<>();
+            functions.forEach((chain, issues) -> {
+                List<Issue> ordered = new ArrayList<>(issues);
+                ordered.sort(Comparator.comparingInt(PlanLines::order));
+                shown.add(new Function(ordered.getFirst().parentKey(), ordered.stream().map(i -> jiraLine(ctx, phase, chain, i,
+                        jiraCells.get(i.key()), editOf.get(i.key()), links.rowOfIssue().get(i.key()), order)).toList()));
+            });
+            order.sort(shown, Function::taskKey, f -> f.steps().getFirst().base().function()).forEach(f -> out.addAll(f.steps()));
+        });
         return out;
     }
 
+    /** A function in Jira: the lines of its sub-tasks, in step order. */
+    private record Function(@Nullable String taskKey, List<Draft> steps) {
+    }
+
     private static Draft jiraLine(TrackerContext ctx, String phase, String chain, Issue i, @Nullable List<Cell> pendingCells,
-                                  @Nullable JiraEdit edit, @Nullable Long linkedRowId) {
+                                  @Nullable JiraEdit edit, @Nullable Long linkedRowId, FunctionOrder order) {
         boolean hasCells = pendingCells != null && !pendingCells.isEmpty();
         boolean pending = hasCells || edit != null;
         Map<String, Double> plan = ctx.detailPlanDays(i);
@@ -186,8 +196,8 @@ final class PlanLines {
                 logged.entrySet().stream().map(e -> new DayHours(e.getKey(), Numbers.hours(e.getValue()), false)).toList(), closed, pending,
                 false, false, false, Numbers.hours(i.estimateH()), 0, 0,
                 ctx.issue(Text.orElse(i.parentKey(), "")).map(t -> PhaseGroups.taskName(t.summary())).orElse(""), null, linkedRowId,
-                Numbers.hours(i.remainingH()));
-        DetailMatrix.Line line = new DetailMatrix.Line(i.key(), chain, order(i), true, total, spent, map(days),
+                Numbers.hours(i.remainingH()), order.of(i.parentKey(), function));
+        DetailMatrix.Line line = new DetailMatrix.Line(i.key(), chain, PlanLines.order(i), true, total, spent, map(days),
                 logged.getOrDefault(ctx.today, 0.0));
         List<Effort.PlanShare> past = closed ? List.of() : ctx.planShares(i);
         return new Draft(base, line, closed ? List.of() : shares(past, i.assigneeId(), pic), past, i.step());

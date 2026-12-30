@@ -123,7 +123,6 @@ export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailP
   const assigns = (rows: Row[]) => rows.map((y) => ({ row_id: y.id, ba_id: y.ba_id ?? null, bal_id: y.bal_id ?? null, jm_id: y.jm_id ?? null }));
   const draft = (p: Partial<DraftIn>) => save.mutate({ order: open.map((r) => r.id), assigns: assigns(open), ...p }, { onError: (e) => toast(errorMessage(e), true) });
   const assign = (r: Row, slot: Slot, id: string | null) => draft({ assigns: assigns(open.map((x) => (x.id === r.id ? { ...x, [slot]: id } : x))) });
-  const swap = (a: number, b: number) => draft({ order: open.map((r) => (r.id === a ? b : r.id === b ? a : r.id)) });
 
   // what the plan's lines are made of: a function (with its steps) or a Task's own ticket
   const add: MenuItem[] = [
@@ -150,7 +149,7 @@ export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailP
 
   return (
     <>
-      <PlanMatrix key={epic} epic={epic} v={v} people={people} admin={admin} assign={assign} swap={swap}
+      <PlanMatrix key={epic} epic={epic} v={v} people={people} admin={admin} assign={assign}
         intro={v.days.length ? null : <PlanSteps admin={admin} />}
         start={(
           <>

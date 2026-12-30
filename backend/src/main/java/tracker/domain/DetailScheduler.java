@@ -90,8 +90,8 @@ public final class DetailScheduler {
         }
     }
 
-    /** A day on which the member has more hours planned than the allocation gives. */
-    public record DayOverrun(String memberId, String date, double plannedH, double allocationH) {
+    /** A day on which the member has more hours planned than {@code limitH}, the hours the day holds for them. */
+    public record DayOverrun(String memberId, String date, double plannedH, double limitH) {
     }
 
     /** Hours of a step placed on one day of one member. */

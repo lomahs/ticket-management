@@ -446,15 +446,100 @@ class DetailPlanMatrixTest {
     }
 
     @Test
-    void onlyDaysFromTodayOnAreOverTheAllocation() {
+    void onlyDaysFromTodayOnAreOverTheWorkingHours() {
         scheduled();
         String key = jiraSubtask();
-        planDays.save(key, Map.of("2026-10-06", 16.0)); // a locked day, far over An's allocation
+        planDays.save(key, Map.of("2026-10-06", 16.0)); // a locked day, far over the working hours
         cells.saveJiraCells(EPIC, List.of(new Cell(key, "2026-10-08", 16, false)));
         DetailPlanView v = detail.view(ALL, EPIC);
         assertThat(hoursOf(v, "[PAY] Export")).containsEntry("an 2026-10-06", 16.0).containsEntry("an 2026-10-08", 16.0);
         assertThat(v.overDay()).extracting(o -> o.memberId() + " " + o.date()).contains("an 2026-10-08");
         assertThat(v.overDay()).allMatch(o -> o.date().compareTo("2026-10-07") >= 0);
+    }
+
+    @Test
+    void aDayIsCheckedAgainstTheHoursPerWorkingDayNotTheAllocation(@Autowired tracker.application.ports.AllocationRepository allocationRows,
+                                                                   @Autowired tracker.application.settings.SettingsStore store) {
+        List<EstimationRow> rows = scheduled();
+        String run = String.valueOf(rows.get(1).id());
+        assign(rows, new RowAssign(rows.get(1).id(), "an", null, null));
+        closeDemoSubtasks();
+        allocationRows.save(new tracker.domain.Allocation("an", EPIC, "2026-10-01", 4), "test", "2026-10-07T09:00:00Z");
+        calendar.saveLeave(new Leave(0, "an", "2026-10-14", LeaveType.HALF, ""));
+        cells.saveRowCells(List.of(new Cell(run, "2026-10-12", 8, false), new Cell(run, "2026-10-13", 9, false), new Cell(run, "2026-10-14", 5, false)));
+        DetailPlanView v = detail.view(ALL, EPIC);
+        // 8h is a full day although An has 4h allocated; above it, or above the half day of a half-day leave, is over
+        assertThat(v.overDay()).containsExactly(new tracker.domain.DetailScheduler.DayOverrun("an", "2026-10-13", 9, 8),
+                new tracker.domain.DetailScheduler.DayOverrun("an", "2026-10-14", 5, 4));
+        assertThat(v.days().stream().filter(d -> d.memberId().equals("an") && d.date().compareTo("2026-10-12") >= 0).limit(3))
+                .extracting(DetailPlanService.DayLoad::workingH).containsExactly(8.0, 8.0, 4.0);
+        store.update(x -> x.workingHours = new tracker.domain.WorkingHours(9, x.workingHours.days(), x.workingHours.timesheetToleranceH()));
+        assertThat(detail.view(ALL, EPIC).overDay()).extracting(o -> o.date()).containsExactly("2026-10-14"); // over 4.5h
+    }
+
+    /** The functions of a sub-phase as their lines come, each once: those not in Jira yet, then those in Jira. */
+    static List<String> functions(DetailPlanView v, String subphase) {
+        return v.lines().stream().filter(l -> l.subphase().equals(subphase)).map(MatrixLine::function).distinct().toList();
+    }
+
+    @Test
+    void functionsOfASubPhaseAreOrderedInJiraOrNot() {
+        closeDemoSubtasks();
+        estimation.save(ALL, EPIC, List.of(row(0, "Run", null, 16, task("ITA Execute")), row(1, "Pay", 3, 8, task("ITB Create test case")),
+                row(2, "Walk", null, 8, task("ITA Execute"))));
+        String export = smallSubtask("Export");
+        String audit = smallSubtask("Audit");
+        Map<String, String> ref = new HashMap<>();
+        estimationRows.findByEpic(EPIC).forEach(r -> ref.put(r.functionName(), String.valueOf(r.id())));
+        String sub = line(detail.view(ALL, EPIC), export).subphase();
+        assertThat(line(detail.view(ALL, EPIC), export).functionOrder()).isNull();
+
+        DetailPlanView v = detail.reorder(ALL, EPIC, List.of(audit, ref.get("Walk"), export, ref.get("Run")));
+        assertThat(List.of(line(v, audit), line(v, ref.get("Walk")), line(v, export), line(v, ref.get("Run"))))
+                .extracting(MatrixLine::functionOrder).containsExactly(0, 1, 2, 3);
+        assertThat(functions(v, sub)).filteredOn(List.of("Run", "Walk", "Export", "Audit")::contains).containsExactly("Walk", "Run", "Audit", "Export");
+        // the other sub-phase keeps its slot between the two
+        assertThat(v.lines().stream().filter(l -> l.rowId() != null).map(MatrixLine::function).distinct()).containsExactly("Walk", "Pay", "Run");
+
+        // renamed, a function keeps its place, and the old name takes it back
+        v = detail.renameFunction(ALL, EPIC, new RenameIn(null, List.of(audit), "Audit log"));
+        assertThat(line(v, audit).functionOrder()).isZero();
+        v = detail.clear(ALL, EPIC, false);
+        assertThat(line(v, audit).function()).isEqualTo("Audit");
+        assertThat(line(v, audit).functionOrder()).isZero();
+        v = detail.renameFunction(ALL, EPIC, new RenameIn(Long.parseLong(ref.get("Walk")), null, "Stroll"));
+        assertThat(line(v, ref.get("Walk")).functionOrder()).isEqualTo(1);
+
+        // one added later comes after them
+        v = detail.addRow(ALL, EPIC, new DetailPlanService.NewRowIn(task("ITA Execute"), "Jump", null, 4));
+        assertThat(functions(v, sub)).filteredOn(List.of("Run", "Stroll", "Jump")::contains).containsExactly("Stroll", "Run", "Jump");
+    }
+
+    @Test
+    void aFunctionKeepsItsPlaceOnceItIsInJira() {
+        closeDemoSubtasks();
+        estimation.save(ALL, EPIC, List.of(row(0, "Run", null, 8, task("ITA Execute")), row(1, "Walk", null, 8, task("ITA Execute"))));
+        List<EstimationRow> rows = estimationRows.findByEpic(EPIC);
+        assign(rows, new RowAssign(rows.get(0).id(), "an", null, null), new RowAssign(rows.get(1).id(), "an", null, null));
+        detail.reorder(ALL, EPIC, List.of(String.valueOf(rows.get(1).id()), String.valueOf(rows.get(0).id())));
+        DetailPlanView v = allocate(); // top to bottom: Walk before Run
+        assertThat(line(v, String.valueOf(rows.get(1).id())).start()).isLessThan(line(v, String.valueOf(rows.get(0).id())).start());
+        detail.push(ADMIN, ALL, EPIC);
+        v = detail.view(ALL, EPIC);
+        assertThat(v.lines()).noneMatch(l -> l.rowId() != null);
+        assertThat(v.lines().stream().filter(l -> l.function().equals("Walk") || l.function().equals("Run")))
+                .extracting(MatrixLine::function, MatrixLine::functionOrder)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("Walk", 0), org.assertj.core.groups.Tuple.tuple("Run", 1));
+    }
+
+    @Test
+    void aFunctionMovesOnlyWithinItsSubPhase() {
+        List<EstimationRow> rows = scheduled();
+        String login = rows.get(0).id() + ":create";
+        assertThatThrownBy(() -> detail.reorder(ALL, EPIC, List.of(login, String.valueOf(rows.get(1).id()))))
+                .isInstanceOf(AppError.Invalid.class).hasMessage("A function moves only within its sub-phase");
+        assertThatThrownBy(() -> detail.reorder(ALL, EPIC, List.of("PAY-0"))).isInstanceOf(AppError.Invalid.class).hasMessage("PAY-0 is not in the plan");
+        assertThat(line(detail.view(ALL, EPIC), login).functionOrder()).isNull();
     }
 
     @Test

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DetailPlanView, MatrixLine } from '../features/planning/detail/api';
-import { hoursByDay, lineMarks, withTyped } from '../features/planning/detail/matrixModel';
+import { hoursByDay, inOrder, lineMarks, movedTo, withTyped } from '../features/planning/detail/matrixModel';
 
 type Cell = MatrixLine['cells'][number];
 
@@ -11,12 +11,26 @@ const line = (ref: string, est: number, cells: Cell[], over: Partial<MatrixLine>
     ref, row_id: null, linked_row_id: null, issue_key: null, phase: 'ITA', subphase: 'Create test case', function: 'Login', step: 'create',
     summary: ref, pic_id: null, pic_slot: null, reporter_id: null, total_h: est, spent_h: 0, planned_h: planned, not_yet_h: est - planned,
     plan_estimate_h: est, plan_h: planned, plan_not_yet_h: est - planned, actual_remaining_h: null, start: null, end: null, cells, logged: [],
-    closed: false, pending: false, out_of_order: false, removed: false, edited: false, ...over,
+    closed: false, pending: false, out_of_order: false, removed: false, edited: false, function_order: null, ...over,
   };
 };
 const view = (lines: MatrixLine[], over: Partial<DetailPlanView> = {}) => ({ lines, rows: [], issues: [], over_day: [], ...over }) as unknown as DetailPlanView;
 
 describe('matrix model', () => {
+  it('orders functions as dragged, the ones never ordered last, an order not saved yet first', () => {
+    const fn = (ref: string, at: number | null) => ({ lines: [line(ref, 1, [], { function_order: at })] });
+    const names = (gs: { lines: MatrixLine[] }[]) => gs.map((g) => g.lines[0].ref).join('');
+    const gs = [fn('n', null), fn('b', 1), fn('a', 0), fn('m', null)];
+    expect(names(inOrder(gs, []))).toBe('abnm');
+    expect(names(inOrder(gs, [['m', 'a', 'n', 'b'], ['b', 'm', 'a', 'n']]))).toBe('bman'); // the last one wins
+  });
+
+  it('puts a function where the other one was', () => {
+    expect(movedTo(['a', 'b', 'c', 'd'], 'a', 'c')).toEqual(['b', 'c', 'a', 'd']);
+    expect(movedTo(['a', 'b', 'c', 'd'], 'd', 'b')).toEqual(['a', 'd', 'b', 'c']);
+    expect(movedTo(['a', 'b'], 'a', 'z')).toEqual(['a', 'b']);
+  });
+
   it('sums the hours of a day', () => {
     expect(hoursByDay([{ day: 'd1', hours: 2, auto: true }, { day: 'd1', hours: 1.5, auto: false }, { day: 'd2', hours: 1, auto: true }]))
       .toEqual(new Map([['d1', 3.5], ['d2', 1]]));
@@ -68,7 +82,7 @@ describe('matrix model', () => {
         { row_id: 1, ref: null, field: 'pic_bal', message: 'pick a BAL', detail: 'pick a BAL' },
         { row_id: 1, ref: null, field: 'task', message: 'choose a Task', detail: 'choose a Task' },
       ],
-      over_day: [{ member_id: 'an', date: 'd1', planned_h: 9, allocation_h: 8 }, { member_id: 'binh', date: 'd2', planned_h: 9, allocation_h: 8 }],
+      over_day: [{ member_id: 'an', date: 'd1', planned_h: 9, limit_h: 8 }, { member_id: 'binh', date: 'd2', planned_h: 9, limit_h: 8 }],
     });
     const m = lineMarks(v);
     const jiras = " · Jira's plan: it does not stop the push, changing it here does";

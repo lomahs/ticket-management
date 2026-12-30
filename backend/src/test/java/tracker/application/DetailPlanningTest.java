@@ -591,7 +591,7 @@ class DetailPlanningTest {
     }
 
     @Test
-    void aDayOverTheAllocationOnlyWarns() {
+    void aDayOverTheWorkingHoursOnlyWarns() {
         List<EstimationRow> rows = pushable();
         plan(String.valueOf(rows.get(1).id()), "2026-10-12", 16, "2026-10-13", 0); // Run: 16h in a day
         DetailPlanView v = detail.view(ALL, EPIC);

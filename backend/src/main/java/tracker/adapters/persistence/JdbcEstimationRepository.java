@@ -77,6 +77,8 @@ class JdbcEstimationRepository implements EstimationRepository {
     public void retask(String epic, String from, String to) {
         jdbc.sql("UPDATE estimation_rows SET task_key = :to WHERE epic_key = :epic AND task_key = :from AND pushed_at IS NULL")
                 .param("epic", epic).param("from", from).param("to", to).update();
+        jdbc.sql("UPDATE OR REPLACE plan_function_order SET task_key = :to WHERE epic_key = :epic AND task_key = :from")
+                .param("epic", epic).param("from", from).param("to", to).update();
     }
 
     @Override

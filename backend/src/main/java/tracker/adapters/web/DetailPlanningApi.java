@@ -266,6 +266,17 @@ public class DetailPlanningApi {
         return detail.renameFunction(epicScope(viewer, epic), epic, new RenameIn(body.rowId(), body.issueKeys(), body.name()));
     }
 
+    /** @param refs the functions of one sub-phase in their new order, each by one of its lines */
+    public record FunctionOrderBody(@NotNull @Size(min = 1, max = 2000) List<@NotBlank String> refs) {
+    }
+
+    /** Orders the functions of a sub-phase, in Jira or not, and returns the plan that follows. */
+    @Open(Rule.ADMIN)
+    @PutMapping("/{epic}/detail/function-order")
+    public DetailPlanView orderDetailFunctions(@PathVariable("epic") String epic, @RequestBody @Valid FunctionOrderBody body, Viewer viewer) {
+        return detail.reorder(epicScope(viewer, epic), epic, body.refs());
+    }
+
     /** @param steps 3 or 5 for a function; null for a ticket */
     public record NewRowBody(@NotBlank String taskKey, @NotBlank String functionName, @Nullable Integer steps, @Positive double effortH) {
     }
@@ -394,7 +405,7 @@ public class DetailPlanningApi {
 
     /**
      * The review of the push: every sub-task, with the requests, and the dates the plan shows; refused while the plan has input
-     * problems (over a budget or over the day's allocation only warn).
+     * problems (over a budget or over the working hours of a day only warn).
      */
     @Open(Rule.ADMIN)
     @PostMapping("/{epic}/detail/push/preview")

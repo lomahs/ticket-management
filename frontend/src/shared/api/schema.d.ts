@@ -1236,6 +1236,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/planning/{epic}/detail/function-order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["orderDetailFunctions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/planning/{epic}/detail/functions": {
         parameters: {
             query?: never;
@@ -3145,8 +3161,6 @@ export interface components {
             title: string;
         };
         DayLoad: {
-            /** Format: double */
-            allocated_h: number;
             date: string;
             items: components["schemas"]["DayItem"][];
             member_id: string;
@@ -3156,11 +3170,13 @@ export interface components {
             /** Format: double */
             planned_h: number;
             under_effort: boolean;
+            /** Format: double */
+            working_h: number;
         };
         DayOverrun: {
-            /** Format: double */
-            allocation_h: number;
             date: string;
+            /** Format: double */
+            limit_h: number;
             member_id: string;
             /** Format: double */
             planned_h: number;
@@ -3538,6 +3554,9 @@ export interface components {
             task: string;
             task_key: string;
         };
+        FunctionOrderBody: {
+            refs: string[];
+        };
         FunctionPreview: {
             phase: string;
             prefix: string;
@@ -3784,6 +3803,8 @@ export interface components {
             edited: boolean;
             end: string | null;
             function: string;
+            /** Format: int32 */
+            function_order: number | null;
             issue_key: string | null;
             /** Format: int64 */
             linked_row_id: number | null;
@@ -7094,6 +7115,32 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RenameBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailPlanView"];
+                };
+            };
+        };
+    };
+    orderDetailFunctions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FunctionOrderBody"];
             };
         };
         responses: {

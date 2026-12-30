@@ -2940,6 +2940,42 @@
         "tags" : [ "detail-planning-api" ]
       }
     },
+    "/api/v1/planning/{epic}/detail/function-order" : {
+      "put" : {
+        "operationId" : "orderDetailFunctions",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/FunctionOrderBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DetailPlanView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "detail-planning-api" ]
+      }
+    },
     "/api/v1/planning/{epic}/detail/functions" : {
       "post" : {
         "operationId" : "addDetailFunctions",
@@ -7961,10 +7997,6 @@
       "DayLoad" : {
         "type" : "object",
         "properties" : {
-          "allocated_h" : {
-            "type" : "number",
-            "format" : "double"
-          },
           "date" : {
             "type" : "string"
           },
@@ -7990,19 +8022,23 @@
           },
           "under_effort" : {
             "type" : "boolean"
+          },
+          "working_h" : {
+            "type" : "number",
+            "format" : "double"
           }
         },
-        "required" : [ "allocated_h", "date", "items", "member_id", "off", "other_h", "planned_h", "under_effort" ]
+        "required" : [ "date", "items", "member_id", "off", "other_h", "planned_h", "under_effort", "working_h" ]
       },
       "DayOverrun" : {
         "type" : "object",
         "properties" : {
-          "allocation_h" : {
-            "type" : "number",
-            "format" : "double"
-          },
           "date" : {
             "type" : "string"
+          },
+          "limit_h" : {
+            "type" : "number",
+            "format" : "double"
           },
           "member_id" : {
             "type" : "string"
@@ -8012,7 +8048,7 @@
             "format" : "double"
           }
         },
-        "required" : [ "allocation_h", "date", "member_id", "planned_h" ]
+        "required" : [ "date", "limit_h", "member_id", "planned_h" ]
       },
       "DaySplit" : {
         "type" : "object",
@@ -9171,6 +9207,21 @@
         },
         "required" : [ "counts", "create_plan_estimate_h", "file_id", "function", "phase", "task", "task_key" ]
       },
+      "FunctionOrderBody" : {
+        "type" : "object",
+        "properties" : {
+          "refs" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "minLength" : 1
+            },
+            "maxItems" : 2000,
+            "minItems" : 1
+          }
+        },
+        "required" : [ "refs" ]
+      },
       "FunctionPreview" : {
         "type" : "object",
         "properties" : {
@@ -9907,6 +9958,10 @@
           "function" : {
             "type" : "string"
           },
+          "function_order" : {
+            "type" : [ "integer", "null" ],
+            "format" : "int32"
+          },
           "issue_key" : {
             "type" : [ "string", "null" ]
           },
@@ -9989,7 +10044,7 @@
             "format" : "double"
           }
         },
-        "required" : [ "actual_remaining_h", "cells", "closed", "edited", "end", "function", "issue_key", "linked_row_id", "logged", "not_yet_h", "out_of_order", "pending", "phase", "pic_id", "pic_slot", "plan_estimate_h", "plan_h", "plan_not_yet_h", "planned_h", "ref", "removed", "reporter_id", "row_id", "spent_h", "start", "step", "subphase", "summary", "total_h" ]
+        "required" : [ "actual_remaining_h", "cells", "closed", "edited", "end", "function", "function_order", "issue_key", "linked_row_id", "logged", "not_yet_h", "out_of_order", "pending", "phase", "pic_id", "pic_slot", "plan_estimate_h", "plan_h", "plan_not_yet_h", "planned_h", "ref", "removed", "reporter_id", "row_id", "spent_h", "start", "step", "subphase", "summary", "total_h" ]
       },
       "MatrixStats" : {
         "type" : "object",

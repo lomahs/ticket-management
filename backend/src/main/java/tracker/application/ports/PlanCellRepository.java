@@ -5,7 +5,9 @@ import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
 
-/** The Detail plan's hours per step and day, and the Jira changes not pushed yet. */
+import tracker.domain.FunctionOrder;
+
+/** The Detail plan's hours per step and day, the Jira changes not pushed yet, and the order of its functions. */
 public interface PlanCellRepository {
     /** @param auto filled by Auto allocate, not typed */
     record Cell(String ref, String day, double hours, boolean auto) {}
@@ -45,4 +47,10 @@ public interface PlanCellRepository {
 
     /** @param autoOnly only the auto cells go, edits stay */
     void deleteJiraAll(String epic, boolean autoOnly);
+
+    /** The order of the functions of the epic's Tasks, as dragged. */
+    FunctionOrder functionOrder(String epic);
+
+    /** Upsert by (Task, function). */
+    void saveFunctionOrder(String epic, List<FunctionOrder.Place> places);
 }

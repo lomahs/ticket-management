@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { createContext, memo, use, useState, type ReactNode } from 'react';
+import { createContext, memo, use, useState, type DragEvent, type ReactNode } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, Icon, IconButton } from '../../../shared/ds';
 import { dm, f2 } from '../../../shared/format/dates';
@@ -41,13 +41,15 @@ export interface LineActions {
   openTicket: (key: string) => void;
   /** Folds or unfolds a level of the matrix. */
   fold: (key: string) => void;
-  /** Swaps two rows not in Jira yet in the order Auto allocate plans them. */
-  swap: (a: number, b: number) => void;
+  /** Moves a function (its group key) to the place of another one of its sub-phase. */
+  move: (key: string, target: string) => void;
+  /** A function (its group key) starts to be dragged. */
+  drag: (e: DragEvent, key: string) => void;
 }
 const noop = () => Promise.resolve();
 export const LineActionsContext = createContext<LineActions>({
   sendCell: noop, sendStep: noop, sendJira: noop, deleteStep: () => {}, assign: () => {}, togglePick: () => {}, pickAll: () => {}, rename: () => {},
-  openTicket: () => {}, fold: () => {}, swap: () => {},
+  openTicket: () => {}, fold: () => {}, move: () => {}, drag: () => {},
 });
 
 /**
@@ -117,6 +119,25 @@ export function Mark({ level, msgs }: { level: 'error' | 'warning'; msgs: string
   );
 }
 
+/**
+ * Moves a function in its sub-phase: the grip drags it, the arrows move it one place (and work from the keyboard).
+ *
+ * @param prev the function shown above it in its sub-phase, {@code next} the one below; none at an end
+ */
+export function OrderControls({ k, name, prev, next }: { k: string; name: string; prev?: string; next?: string }) {
+  const act = use(LineActionsContext);
+  if (prev == null && next == null) return null; // alone in its sub-phase
+  return (
+    <span className="pm-order" role="group" aria-label={`Order of ${name}`}>
+      <span className="pm-grip" draggable title="Drag to move it in its sub-phase" onDragStart={(e) => act.drag(e, k)}><Icon name="grip-vertical" size={14} /></span>
+      <button type="button" className="pm-ob" aria-label={`Move ${name} up`} title="Move up" disabled={prev == null}
+        onClick={() => { if (prev != null) act.move(k, prev); }}><Icon name="arrow-up" size={13} /></button>
+      <button type="button" className="pm-ob" aria-label={`Move ${name} down`} title="Move down" disabled={next == null}
+        onClick={() => { if (next != null) act.move(k, next); }}><Icon name="arrow-down" size={13} /></button>
+    </span>
+  );
+}
+
 const NO_MARKS: LineMarks = { pic: [], notYet: [], notYetJira: [], order: [], orderJira: [], overDay: [] };
 
 /**
@@ -128,11 +149,12 @@ const NO_MARKS: LineMarks = { pic: [], notYet: [], notYetJira: [], order: [], or
  * @param picked   picked to shift or push
  * @param deleting a removed step is being deleted for good
  * @param alone    the only line of a function in Jira without steps: it stands for the function, with no function row above it
+ * @param k        with {@code alone}: the key of that function, and {@code prev}, {@code next} those around it in its sub-phase
  * @param full     every column shows; else Planned, Start, End and Actual remaining are left out (the marks of Start go by the name)
  */
-export const StepLine = memo(function StepLine({ l, row: r, hand, marks = NO_MARKS, days, today, admin, picked, people, deleting, alone = false, full = true }: {
+export const StepLine = memo(function StepLine({ l, row: r, hand, marks = NO_MARKS, days, today, admin, picked, people, deleting, alone = false, k, prev, next, full = true }: {
   l: MatrixLine; row?: Row; hand?: Schemas['HandPicks']; marks?: LineMarks; days: string[]; today: string; admin: boolean;
-  picked: boolean; people: Person[]; deleting: boolean; alone?: boolean; full?: boolean;
+  picked: boolean; people: Person[]; deleting: boolean; alone?: boolean; k?: string; prev?: string; next?: string; full?: boolean;
 }) {
   const act = use(LineActionsContext);
   const personName = usePersonName(people);
@@ -209,6 +231,7 @@ export const StepLine = memo(function StepLine({ l, row: r, hand, marks = NO_MAR
           {!inJira && l.removed && admin && l.row_id != null && <Button appearance="subtle" size="sm" aria-label={`Delete ${l.summary}`}
             title="Delete for good: it cannot be restored; a function left without a step is deleted"
             disabled={deleting} onClick={() => act.deleteStep(l)}>Delete</Button>}
+          {admin && alone && k != null && <OrderControls k={k} name={l.function} prev={prev} next={next} />}
         </span>
       </th>
       <td className={`pm-c1${marks.pic.length ? ' pm-bad' : ''}`}><span className="pm-cellm">{pic}<Mark level="error" msgs={marks.pic} /></span></td>

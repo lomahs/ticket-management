@@ -4,7 +4,7 @@ import { Icon } from '../../../shared/ds';
 import { f2 } from '../../../shared/format/dates';
 import type { MatrixLine } from './api';
 import { hoursByDay } from './matrixModel';
-import { LineActionsContext, Mark } from './StepLine';
+import { LineActionsContext, Mark, OrderControls } from './StepLine';
 
 type Row = Schemas['EstimationRow'];
 
@@ -81,23 +81,23 @@ function NameInput({ name, done }: { name: string; done: (to: string | null) => 
 }
 
 /**
- * A function: a row not in Jira yet (its order, its Task problems, its warnings) or a function in Jira; folded, the sums of its
- * steps. Its box picks all its steps; its name can be changed, and every step's with it.
+ * A function: a row not in Jira yet (its Task problems, its warnings) or a function in Jira; folded, the sums of its
+ * steps. Its box picks all its steps; its name can be changed, and every step's with it; it moves within its sub-phase.
  *
  * @param pick      how many of its steps that can be picked are
  * @param renamable its name can be changed: a row, or a function in Jira with a sub-task not Done
- * @param prev      the row above it, which Move up swaps it with
+ * @param prev      the function shown above it in its sub-phase; {@code next} the one below
  */
 export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed, pick, renamable, admin, issues, warnings, prev, next, days, today, full = true }: {
   k: string; name: string; row?: Row; lines: MatrixLine[]; closed: boolean; pick: 'all' | 'some' | 'none'; renamable: boolean; admin: boolean;
-  issues: string[]; warnings: string[]; prev?: number; next?: number; days: string[]; today: string; full?: boolean;
+  issues: string[]; warnings: string[]; prev?: string; next?: string; days: string[]; today: string; full?: boolean;
 }) {
   const act = use(LineActionsContext);
   const [editing, setEditing] = useState(false);
   const live = lines.filter((l) => !l.removed);
   const canPick = lines.some((l) => !l.removed && !l.closed);
   return (
-    <tr className="pm-fn" aria-label={`Function ${name}`}>
+    <tr className="pm-fn" aria-label={`Function ${name}`} data-fn={k}>
       {/* open, its name spans Step to Not yet plan; folded, it leaves the sums their columns */}
       <th scope="row" colSpan={closed ? 2 : full ? 5 : 4} className={`pm-c0 ${closed ? 'pm-span2' : 'pm-span5'}`}>
         <span className="pm-fnh">
@@ -116,15 +116,7 @@ export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed,
           {r && <Mark level="error" msgs={issues} />}
           {r && <Mark level="warning" msgs={warnings} />}
           <span className="spacer" />
-          {r && (
-            <span className="pm-order" role="group" aria-label={`Order of ${name}`} title="Auto allocate plans the functions top to bottom">
-              <Icon name="grip-vertical" size={13} />
-              <button type="button" className="pm-ob" aria-label={`Move ${r.function_name} up`} title="Move up: Auto allocate plans it earlier"
-                disabled={!admin || prev == null} onClick={() => { if (prev != null) act.swap(r.id, prev); }}><Icon name="arrow-up" size={13} /></button>
-              <button type="button" className="pm-ob" aria-label={`Move ${r.function_name} down`} title="Move down: Auto allocate plans it later"
-                disabled={!admin || next == null} onClick={() => { if (next != null) act.swap(r.id, next); }}><Icon name="arrow-down" size={13} /></button>
-            </span>
-          )}
+          {admin && <OrderControls k={k} name={name} prev={prev} next={next} />}
         </span>
       </th>
       {closed && (

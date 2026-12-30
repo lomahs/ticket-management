@@ -27,7 +27,7 @@ class MasterRowsTest {
         }
         double h = cells.stream().mapToDouble(DayHours::hours).sum();
         return new MatrixLine("1:" + step, 1L, null, phase, "Login", step, "s", "an", null, h, 0, h, 0, null, null, cells, List.of(),
-                false, false, false, removed, false, h, h, 0, "", "ba", null, null);
+                false, false, false, removed, false, h, h, 0, "", "ba", null, null, null);
     }
 
     private static List<PhaseRow> rows(List<String> order, Map<String, List<String>> members, MatrixLine... lines) {

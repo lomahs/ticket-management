@@ -8,7 +8,7 @@ type Issue = DetailPlanView['issues'][number];
 const line = (over: Partial<Line>): Line => ({
   ref: '1:create', row_id: 1, issue_key: null, phase: 'ITA', function: 'Login', step: 'create', summary: '[PAY] Login – Create', pic_id: 'an',
   reporter_id: 'minh', total_h: 8, spent_h: 0, planned_h: 8, not_yet_h: 0, start: '2026-10-12', end: '2026-10-13', cells: [], logged: [],
-  closed: false, pending: false, out_of_order: false, removed: false, edited: false, plan_estimate_h: 8, plan_h: 8, plan_not_yet_h: 0,
+  closed: false, pending: false, out_of_order: false, removed: false, edited: false, function_order: null, plan_estimate_h: 8, plan_h: 8, plan_not_yet_h: 0,
   subphase: 'Create test case', pic_slot: 'ba', linked_row_id: null, actual_remaining_h: null, ...over,
 });
 /** A problem: `message` names its row or line ("{subject}: {detail}"), `detail` does not. */

@@ -44,6 +44,7 @@ class JdbcDraftAnkenRepository implements DraftAnkenRepository {
         for (String t : TABLES) {
             run("UPDATE " + t + " SET epic_key = :epic WHERE epic_key = :draft", draft, epic);
         }
+        run("UPDATE OR REPLACE plan_function_order SET epic_key = :epic WHERE epic_key = :draft", draft, epic);
         run("INSERT OR IGNORE INTO anken_members (epic_key, member_id, added_at, added_by) "
                 + "SELECT :epic, member_id, added_at, added_by FROM anken_members WHERE epic_key = :draft", draft, epic);
         run("INSERT OR IGNORE INTO allocations (member_id, epic_key, effective_from, hours_per_day, set_by, set_at) "
@@ -60,6 +61,7 @@ class JdbcDraftAnkenRepository implements DraftAnkenRepository {
         for (String t : TABLES) {
             run("DELETE FROM " + t + " WHERE epic_key = :draft", draft, "");
         }
+        run("DELETE FROM plan_function_order WHERE epic_key = :draft", draft, "");
         run("DELETE FROM anken_members WHERE epic_key = :draft", draft, "");
         run("DELETE FROM allocations WHERE epic_key = :draft", draft, "");
         run("DELETE FROM onboarding WHERE epic_key = :draft", draft, "");

@@ -9,6 +9,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import tracker.application.ports.PlanCellRepository;
+import tracker.domain.FunctionOrder;
 import tracker.domain.Numbers;
 
 @Repository
@@ -111,6 +112,22 @@ class JdbcPlanCellRepository implements PlanCellRepository {
         jdbc.sql("DELETE FROM plan_jira_cells WHERE epic_key = :epic" + (autoOnly ? " AND auto = 1" : "")).param("epic", epic).update();
         if (!autoOnly) {
             jdbc.sql("DELETE FROM plan_jira_edits WHERE epic_key = :epic").param("epic", epic).update();
+        }
+    }
+
+    @Override
+    public FunctionOrder functionOrder(String epic) {
+        return new FunctionOrder(jdbc.sql("SELECT task_key, function_name, position FROM plan_function_order WHERE epic_key = :epic")
+                .param("epic", epic).query((rs, n) -> new FunctionOrder.Place(rs.getString("task_key"), rs.getString("function_name"),
+                        rs.getInt("position"))).list());
+    }
+
+    @Override
+    @Transactional
+    public void saveFunctionOrder(String epic, List<FunctionOrder.Place> places) {
+        for (FunctionOrder.Place p : places) {
+            jdbc.sql("INSERT OR REPLACE INTO plan_function_order (epic_key, task_key, function_name, position) VALUES (:epic, :task, :fn, :position)")
+                    .param("epic", epic).param("task", p.taskKey()).param("fn", p.functionName()).param("position", p.position()).update();
         }
     }
 }

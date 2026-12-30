@@ -24,10 +24,10 @@ const leadOf = (full: boolean) => (full ? { lead: 8, held: 5 } : { lead: 4, held
  * Effort per member per day, column for column above the plan matrix: the widths of the matrix's columns ({@code cols}, as its
  * header has them) and its days, scrolled with it. Each member's total planned on this anken (this plan and its open sub-tasks
  * in Jira, every day of the plan), then the hours of each day, with the hours on other anken below them. Hovering a day lists
- * its function steps on this anken and the other anken by name. Above the allocation is red, a day used up to it green; days
- * off are greyed with their reason.
+ * its function steps on this anken and the other anken by name. Above the hours per working day (Settings) is amber, a full day
+ * green; days off are greyed with their reason.
  *
- * Folded, it is its bar alone (who is above the allocation is in the plan status above it).
+ * Folded, it is its bar alone (who is above the working hours is in the plan status above it).
  *
  * @param gutter the width of the matrix's vertical scrollbar, kept free past the days so that both scroll as far
  * @param full   the matrix shows all its columns ({@link leadOf})
@@ -49,10 +49,10 @@ export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, f
   const at = new Map(v.days.map((d) => [`${d.member_id}|${d.date}`, d]));
   const total = new Map<string, number>();
   v.days.forEach((d) => total.set(d.member_id, (total.get(d.member_id) ?? 0) + d.planned_h));
-  const tone = (planned: number, allocated: number, off: boolean): CSSProperties => {
-    if (planned > allocated + 1e-9) return { background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)', fontWeight: 700 };
+  const tone = (planned: number, working: number, off: boolean): CSSProperties => {
+    if (planned > working + 1e-9) return { background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)', fontWeight: 700 };
     if (off) return { background: 'var(--surface-hover)', color: 'var(--text-muted)' };
-    if (planned > 0 && planned >= allocated - 1e-9) return { background: 'var(--hl-ok)', fontWeight: 600 };
+    if (planned > 0 && planned >= working - 1e-9) return { background: 'var(--hl-ok)', fontWeight: 600 };
     return {};
   };
   // until the matrix is measured its columns are not known: nothing to line up with yet
@@ -75,8 +75,8 @@ export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, f
           <span className="pm-tip-r"><span className="pm-k">4.00</span><span><b>Planned on this anken</b>This plan and its open sub-tasks in Jira. JM Review counts for nobody.</span></span>
           <span className="pm-tip-r"><span className="pm-k">+2</span><span><b>On other anken</b>The hours the member has elsewhere that day.</span></span>
           <span className="pm-tip-r"><span className="pm-k"><Icon name="list-todo" size={12} /></span><span><b>Hover or focus a day</b>Lists its steps.</span></span>
-          <span className="pm-tip-r"><i className="pm-sw over" /><span><b>Above the allocation</b>With a warning icon; the push keeps it.</span></span>
-          <span className="pm-tip-r"><i className="pm-sw full" /><span><b>Allocation used</b>Planned up to the member&apos;s hours of the day.</span></span>
+          <span className="pm-tip-r"><i className="pm-sw over" /><span><b>Above the working hours</b>More than Hours per working day (Settings), half of it on a half-day leave. The push keeps it.</span></span>
+          <span className="pm-tip-r"><i className="pm-sw full" /><span><b>Full day</b>Planned up to the working hours of the day.</span></span>
           <span className="pm-tip-r"><i className="pm-sw off" /><span><b>Day off</b>Its reason on hover.</span></span>
           <span className="pm-tip-r"><i className="pm-sw under" /><span><b>Under effort</b>With an arrow: Auto allocate&apos;s most tasks a day are reached.</span></span>
         </InfoTip>
@@ -112,11 +112,11 @@ export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, f
                     const off = !!x.off;
                     const id = `${m}|${d}`;
                     const empty = x.items.length === 0;
-                    // above the allocation: an icon besides the red, and in words for a screen reader
-                    const over = x.planned_h > (off ? 0 : x.allocated_h) + 1e-9;
+                    // above the working hours: an icon besides the red, and in words for a screen reader
+                    const over = x.planned_h > x.working_h + 1e-9;
                     // left short by Auto allocate's most tasks a day: an outline and an icon, and in words
                     const under = x.under_effort && !over;
-                    const said = [`${name(m)} ${d}`, x.planned_h > 0 && `${f2(x.planned_h)}h planned`, over && 'above the allocation',
+                    const said = [`${name(m)} ${d}`, x.planned_h > 0 && `${f2(x.planned_h)}h planned`, over && 'above the working hours',
                       under && 'under effort: task limit reached',
                       x.other_h > 0 && `${f2(x.other_h)}h on other anken`, x.off].filter(Boolean).join(', ');
                     return (
@@ -124,13 +124,13 @@ export function EffortDays({ v, name, days, today, cols, gutter = 0, scroller, f
                         onMouseEnter={(e) => setHover({ id, rect: e.currentTarget.getBoundingClientRect() })} onMouseLeave={() => setHover(null)}
                         onFocus={(e) => setHover({ id, rect: e.currentTarget.getBoundingClientRect() })} onBlur={() => setHover(null)}
                         title={off ? x.off ?? undefined : under ? 'Under effort: the most tasks of a day are reached (Auto allocate settings)' : undefined}
-                        style={{ ...tone(x.planned_h, off ? 0 : x.allocated_h, off), cursor: empty ? undefined : 'default' }}>
+                        style={{ ...tone(x.planned_h, x.working_h, off), cursor: empty ? undefined : 'default' }}>
                         {over && <Icon name="triangle-alert" size={10} />}
                         {under && <Icon name="arrow-down" size={10} />}
                         {off && x.planned_h <= 0 && x.other_h <= 0 ? '' : x.planned_h > 0 ? f2(x.planned_h) : '–'}
                         {x.other_h > 0 && <span className="pm-eff-other" title={`${f2(x.other_h)}h on other anken`}>{`+${f2(x.other_h)}`}</span>}
                         {hover?.id === id && !empty && <DayTasks d={x} at={hover.rect} title={`${name(m)} · ${dm(d)}${x.off ? ` · ${x.off}` : ''}`}
-                          load={`${f2(x.planned_h)}h planned of ${off ? '0h (day off)' : `${f2(x.allocated_h)}h allocated`}`} over={over} />}
+                          load={`${f2(x.planned_h)}h planned of ${off ? '0h (day off)' : `${f2(x.working_h)}h working hours`}`} over={over} />}
                       </td>
                     );
                   })}
@@ -173,7 +173,7 @@ function DayTasks({ d, title, load, over, at }: { d: Day; title: string; load: s
       ...(below ? { top: at.bottom + 4 } : { bottom: window.innerHeight - at.top + 4 }),
     }}>
       <span className="eyebrow">{title}</span>
-      <span className={`pm-daytip-load${over ? ' over' : ''}`}>{over && <Icon name="triangle-alert" size={12} />}{load}{over ? ': above the allocation' : ''}</span>
+      <span className={`pm-daytip-load${over ? ' over' : ''}`}>{over && <Icon name="triangle-alert" size={12} />}{load}{over ? ': above the working hours' : ''}</span>
       {here.length > 0 && <b>This anken</b>}
       {here.map(line)}
       {other.length > 0 && <b className="pm-daytip-h">Other anken</b>}

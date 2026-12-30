@@ -54,6 +54,7 @@ import tracker.domain.Effort;
 import tracker.domain.DetailScheduler.DayOverrun;
 import tracker.domain.DetailScheduler.Placed;
 import tracker.domain.EstimationRow;
+import tracker.domain.FunctionOrder;
 import tracker.domain.Issue;
 import tracker.domain.MasterSchedule;
 import tracker.domain.Numbers;
@@ -163,6 +164,8 @@ public class DetailPlanService {
      *                      other steps; null when none
      * @param actualRemainingH a sub-task in Jira only: its Remaining Estimate in Jira now (Forecast estimation), shown for
      *                      reference; nothing is computed from it. Null for a row's step
+     * @param functionOrder its function's place among those of its Task, as dragged here ({@link #reorder}); null when never ordered:
+     *                      it comes after those that are
      */
     // issue_key named outright: the OpenAPI resolver leaves "issueKey" (a name starting "is") unconverted
     public record MatrixLine(String ref, @Nullable Long rowId, @JsonProperty("issue_key") @Nullable String issueKey, String phase, String function,
@@ -171,7 +174,7 @@ public class DetailPlanService {
                              List<DayHours> cells, List<DayHours> logged, boolean closed, boolean pending, boolean outOfOrder,
                              boolean removed, boolean edited, double planEstimateH, double planH, double planNotYetH,
                              String subphase, @Nullable String picSlot, @Nullable Long linkedRowId,
-                             @Nullable Double actualRemainingH) {
+                             @Nullable Double actualRemainingH, @Nullable Integer functionOrder) {
     }
 
     /**
@@ -193,14 +196,15 @@ public class DetailPlanService {
      * A member's day in the plan's window.
      *
      * @param plannedH   hours planned on this anken: this plan and the open sub-tasks already in Jira
-     * @param allocatedH the allocation on the anken that day
+     * @param workingH   the hours the member works that day: Settings › Standard working hours × the share of the day they work (as
+     *                   Effort › Timesheet), 0 on a day off; {@code plannedH} above it is an overrun
      * @param off        why the member does not work that day (weekend, holiday, leave); null on a working day
      * @param otherH     hours planned on the other anken the member works on
      * @param items      what makes up {@code plannedH} and {@code otherH}
      * @param underEffort a group of the member's tasks that day is at its Auto allocate cap, and {@code plannedH} is at least the
      *                    under-effort margin below the hours the member may be given that day (Auto allocate settings)
      */
-    public record DayLoad(String memberId, String date, double plannedH, double allocatedH, @Nullable String off, double otherH,
+    public record DayLoad(String memberId, String date, double plannedH, double workingH, @Nullable String off, double otherH,
                           List<DayItem> items, boolean underEffort) {
     }
 
@@ -625,7 +629,8 @@ public class DetailPlanService {
     /** What the plan of an anken's unpushed rows is made from: its rows, their steps and what is missing. */
     /** @param links the rows' steps already in Jira: {@code stepsOf} leaves them out */
     private record Basis(TrackerContext ctx, List<EstimationRow> all, List<EstimationRow> rows, List<StepEdit> edits, StepWeights w,
-                         Map<Long, List<PlanRows.RowStep>> stepsOf, List<EstimationService.TaskOption> tasks, List<PlanIssue> problems, RowLinks links) {
+                         Map<Long, List<PlanRows.RowStep>> stepsOf, List<EstimationService.TaskOption> tasks, List<PlanIssue> problems, RowLinks links,
+                         FunctionOrder order) {
     }
 
     private Basis basis(AnkenScope scope, String epic) {
@@ -634,11 +639,12 @@ public class DetailPlanService {
         StepWeights w = ctx.settings.stepWeightsOf(epic);
         RowLinks links = link(ctx, epic, edits, w);
         List<EstimationRow> all = estimation.findByEpic(epic);
-        List<EstimationRow> rows = all.stream().filter(r -> !r.pushed()).toList();
+        FunctionOrder order = cells.functionOrder(epic);
+        List<EstimationRow> rows = order.sort(all.stream().filter(r -> !r.pushed()).toList(), EstimationRow::taskKey, EstimationRow::functionName);
         Map<Long, List<PlanRows.RowStep>> stepsOf = new LinkedHashMap<>();
         rows.forEach(r -> stepsOf.put(r.id(), links.open(PlanRows.steps(r.id(), r.steps(), r.effortH(), edits, w))));
         List<EstimationService.TaskOption> tasks = EstimationService.tasks(ctx, epic);
-        return new Basis(ctx, all, rows, edits, w, stepsOf, tasks, problems(ctx, epic, rows, stepsOf, w, tasks, null), links);
+        return new Basis(ctx, all, rows, edits, w, stepsOf, tasks, problems(ctx, epic, rows, stepsOf, w, tasks, null), links, order);
     }
 
     /**
@@ -667,13 +673,13 @@ public class DetailPlanService {
         TrackerContext ctx = b.ctx();
         Map<String, String> names = summaries(ctx, epic, JiraSettingsService.ankenPrefixOf(ctx.settings, onboarding, epic), b.rows(), b.stepsOf());
         PlanLines.Built built = PlanLines.build(ctx, epic, b.rows(), b.stepsOf(), names, b.w(), cells.rowCells(epic), cells.jiraCells(epic),
-                cells.jiraEdits(epic), b.links());
+                cells.jiraEdits(epic), b.links(), b.order());
         return new Drawn(b, names, built, window(ctx, built.lines()));
     }
 
     /**
      * The plan as it shows: the matrix lines (the unpushed rows' steps, then the anken's sub-tasks in Jira) with their cells; effort
-     * per day and its overruns follow from the cells, with the allocations as they are now.
+     * per day and its overruns follow from the cells.
      */
     Computed compute(AnkenScope scope, String epic) {
         return compute(scope, epic, basis(scope, epic));
@@ -689,13 +695,12 @@ public class DetailPlanService {
         Map<Long, List<PlanRows.RowStep>> stepsOf = b.stepsOf();
         Allocations a = allocations.counted(scope).allocations();
         Map<String, String> names = dr.names();
-        DetailScheduler.Hours hours = DetailScheduler.hours(epic, a, ctx.cal);
         PlanLines.Built built = dr.built();
         List<MatrixLine> lines = built.lines();
         List<Placed> placed = built.placed();
         List<DetailScheduler.Part> parts = built.parts();
         Map<String, Map<String, Double>> ledger = ledger(parts);
-        List<DayOverrun> overDay = overDay(ledger, parts, hours, ctx.today);
+        List<DayOverrun> overDay = overDay(ledger, parts, workingHours(ctx), ctx.today);
         List<String> window = dr.window();
         List<DayLoad> days = days(ctx, epic, a, ledger, parts, lines, window);
         Map<Long, AutoPicks> auto = autoPicks(epic);
@@ -803,8 +808,17 @@ public class DetailPlanService {
     }
 
     /**
-     * The days from {@code today} on that the plan gives a member hours on where the ledger has more than the member's hours on
-     * the anken (the days before are locked).
+     * The hours a member works on a day, whatever their allocation: the hours per working day × the share of the day they work, as
+     * Effort › Timesheet has it. What the plan of a day is checked against.
+     */
+    private static DetailScheduler.Hours workingHours(TrackerContext ctx) {
+        double day = ctx.settings.workingHours.hoursPerDay();
+        return (m, d) -> day * ctx.cal.capacityFactor(m, d);
+    }
+
+    /**
+     * The days from {@code today} on that the plan gives a member hours on where the ledger has more than the member's working
+     * hours (the days before are locked).
      */
     private static List<DayOverrun> overDay(Map<String, Map<String, Double>> ledger, List<DetailScheduler.Part> parts, DetailScheduler.Hours hours,
                                             String today) {
@@ -853,6 +867,7 @@ public class DetailPlanService {
         AutoAllocSettings auto = ctx.settings.autoAllocationOf(epic);
         DetailScheduler.Limits limits = auto.limits();
         DetailScheduler.Hours may = auto.hours(DetailScheduler.hours(epic, a, ctx.cal), roles(ctx), ctx.cal);
+        DetailScheduler.Hours works = workingHours(ctx);
         List<DayLoad> out = new ArrayList<>();
         for (String m : new TreeSet<>(ledger.keySet())) {
             Map<String, Double> day = ledger.get(m);
@@ -871,7 +886,7 @@ public class DetailPlanService {
                         null, null, null, Numbers.round(h, 2), true)));
                 String off = ctx.cal.off(d, m);
                 double planned = Numbers.round(day.getOrDefault(d, 0.0), 2);
-                out.add(new DayLoad(m, d, planned, Objects.requireNonNullElse(a.hoursOn(m, epic, d), 0.0),
+                out.add(new DayLoad(m, d, planned, Numbers.round(works.on(m, d), 2),
                         Text.hasText(off) ? off : null, Numbers.round(byEpic.values().stream().mapToDouble(Double::doubleValue).sum(), 2), items,
                         underEffort(items, limits, planned, may.on(m, d), auto.underEffortH())));
             }
@@ -1450,14 +1465,61 @@ public class DetailPlanService {
         if (taken) {
             throw new Invalid(name + " is already a function of its Task", "name");
         }
+        // the function keeps its place in its sub-phase: under its new name too, the old one comes back when the change is dropped
+        FunctionOrder order = cells.functionOrder(epic);
+        List<FunctionOrder.Place> places = new ArrayList<>();
         if (row != null) {
+            place(order, row.taskKey(), row.functionName(), name, places);
             estimation.rename(row.id(), name);
         }
+        for (MatrixLine l : lines) {
+            if (l.issueKey() != null && keys.contains(l.issueKey())) {
+                place(order, ctx.issue(l.issueKey()).orElseThrow().parentKey(), l.function(), name, places);
+            }
+        }
+        cells.saveFunctionOrder(epic, places);
         for (Issue i : issues) {
             JiraEdit was = edits.get(i.key());
             String to = name.equals(i.functionName()) ? null : name; // back to Jira's name: nothing to send
             cells.saveJiraEdit(epic, new JiraEdit(i.key(), was == null ? null : was.remainingH(), was == null ? null : was.assigneeId(), to));
         }
+        return view(scope, epic);
+    }
+
+    private static void place(FunctionOrder order, @Nullable String taskKey, String from, String to, List<FunctionOrder.Place> out) {
+        Integer at = order.of(taskKey, from);
+        if (at != null) {
+            out.add(new FunctionOrder.Place(Text.orElse(taskKey, ""), to, at));
+        }
+    }
+
+    /**
+     * Puts the functions of a sub-phase in the order of {@code refs}, each by one of its lines, in Jira or not. The rows not in Jira
+     * yet are then planned by Auto allocate and created in that order.
+     */
+    @Transactional
+    public DetailPlanView reorder(AnkenScope scope, String epic, List<String> refs) {
+        Basis b = basis(scope, epic);
+        Map<String, MatrixLine> lineOf = new HashMap<>();
+        drawn(b, epic).built().lines().forEach(l -> lineOf.put(l.ref(), l));
+        Set<List<String>> subphases = new HashSet<>();
+        List<FunctionOrder.Place> places = new ArrayList<>();
+        for (String ref : new LinkedHashSet<>(refs)) {
+            MatrixLine l = lineOf.get(ref);
+            if (l == null) {
+                throw new Invalid(ref + " is not in the plan", "refs");
+            }
+            // a sub-task in Jira of a row shows in the row's function
+            Long rowId = l.rowId() != null ? l.rowId() : l.linkedRowId();
+            EstimationRow r = rowId == null ? null : b.rows().stream().filter(x -> x.id() == rowId).findFirst().orElse(null);
+            subphases.add(r == null ? List.of(l.phase(), l.subphase()) : List.of(r.phase(), r.subphase()));
+            String task = r != null ? r.taskKey() : b.ctx().issue(ref).orElseThrow().parentKey();
+            places.add(new FunctionOrder.Place(Text.orElse(task, ""), r != null ? r.functionName() : l.function(), places.size()));
+        }
+        if (subphases.size() > 1) {
+            throw new Invalid("A function moves only within its sub-phase", "refs");
+        }
+        cells.saveFunctionOrder(epic, places);
         return view(scope, epic);
     }
 

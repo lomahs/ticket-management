@@ -187,6 +187,24 @@ export function useDeleteStep(epic: string) {
   });
 }
 
+const orderKey = (epic: string) => ['detail-plan', 'function-order', epic] as const;
+
+/**
+ * Orders the functions of a sub-phase, each by one of its lines (`refs`); the plan that follows comes back. `moved`: the orders not
+ * saved yet, in the order they were made, to show them at once.
+ */
+export function useOrderFunctions(epic: string) {
+  const qc = useQueryClient();
+  const save = useMutation({
+    mutationKey: orderKey(epic),
+    scope: planScope(epic),
+    mutationFn: (refs: string[]) => unwrap(http.PUT('/api/v1/planning/{epic}/detail/function-order', { params: { path: { epic } }, body: { refs } })),
+    onSuccess: (v) => qc.setQueryData(detailPlanQuery(epic).queryKey, v),
+  });
+  const moved = useMutationState({ filters: { mutationKey: orderKey(epic), status: 'pending' }, select: (m) => m.state.variables as string[] });
+  return { save, moved };
+}
+
 /** Adds a function or a ticket to the estimation; the plan that follows comes back. */
 export function useAddRow(epic: string) {
   const qc = useQueryClient();

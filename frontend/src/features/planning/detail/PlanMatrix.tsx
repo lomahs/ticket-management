@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { getRouteApi } from '@tanstack/react-router';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import { useMeta } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
@@ -9,9 +9,9 @@ import { dm, f2, WDN } from '../../../shared/format/dates';
 import { STEPS } from '../../../shared/format/labels';
 import { useOpenTicket } from '../../../shared/state/ticket';
 import { useToast } from '../../../shared/state/toast';
-import { detailPlanQuery, useCellWriter, useEditJiraLine, useEditStep, useDeleteStep, useRenameFunction, useShiftPlan, type DetailPlanView, type MatrixLine } from './api';
+import { detailPlanQuery, useCellWriter, useEditJiraLine, useEditStep, useDeleteStep, useOrderFunctions, useRenameFunction, useShiftPlan, type DetailPlanView, type MatrixLine } from './api';
 import { EffortDays } from './EffortDays';
-import { lineMarks, withTyped } from './matrixModel';
+import { inOrder, lineMarks, movedTo, withTyped } from './matrixModel';
 import { usePersonName, type Person } from './DetailPlan';
 import { PushFlow } from './PushControls';
 import { GO_TO_LINE, pushTable } from './pushTable';
@@ -105,9 +105,9 @@ function FilterMenu({ label, icon, picked, options, toggle, clear, wide, right, 
  * The figures are the planning ones, no actuals: Plan Estimation (the Original Estimate), Planned (every day's hours) and Not
  * yet plan; what is left to plan blocks the push and is counted in the problems above.
  */
-export function PlanMatrix({ epic, v: plan, people, admin, assign, swap, start, end, intro }: {
+export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, intro }: {
   epic: string; v: DetailPlanView; people: Person[]; admin: boolean;
-  assign: (r: Row, slot: Slot, id: string | null) => void; swap: (a: number, b: number) => void;
+  assign: (r: Row, slot: Slot, id: string | null) => void;
   /** the screen's bar: what starts it (Add, More), what ends it (the work in its order); where the plan stands goes between */
   start?: ReactNode; end?: ReactNode;
   /** what shows between the bar and the effort (the way through an empty plan) */
@@ -124,6 +124,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap, start, 
   const shift = useShiftPlan(epic);
   const del = useDeleteStep(epic);
   const renaming = useRenameFunction(epic);
+  const order = useOrderFunctions(epic);
   // the steps picked to shift or push (line refs; a function picks all of its own), and by how many working days which way
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [by, setBy] = useState('1');
@@ -174,7 +175,8 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap, start, 
     return () => document.removeEventListener('keydown', key);
   }, []);
 
-  // phases in the rows' order, then any other; in each, its Tasks; in each, the rows not in Jira yet, then the functions in Jira
+  // phases in the rows' order, then any other; in each, its Tasks; in each, its functions as they were dragged, else
+  // the rows not in Jira yet, then the functions in Jira
   const phases = [...new Set([...open.map((r) => r.phase), ...v.lines.map((l) => l.phase)])]
     .filter((p) => open.some((r) => r.phase === p) || v.lines.some((l) => l.phase === p));
   const subsOf = (p: string): Sub[] => {
@@ -197,7 +199,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap, start, 
       sub.groups.push(g);
       subs.set(s, sub);
     }
-    return [...subs.values()];
+    return [...subs.values()].map((s) => ({ ...s, groups: inOrder(s.groups, order.moved) }));
   };
   const tree = phases.map((p) => ({ phase: p, subs: subsOf(p) }));
   const allGroups = tree.flatMap((t) => t.subs.flatMap((s) => s.groups));
@@ -274,6 +276,66 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap, start, 
     const body = g.row ? { row_id: g.row.id, name: to }
       : { issue_keys: g.lines.filter((l) => l.issue_key != null && !l.closed).map((l) => l.issue_key ?? ''), name: to };
     renaming.mutateAsync(body).then(() => toast(g.row ? `Renamed to ${to}` : `Renamed to ${to}: its sub-tasks take the name with the push`), fail);
+  };
+  // a function moved to the place of another of its sub-phase; every one of them is sent, those a filter hides too
+  const subOf = (k?: string) => tree.flatMap((t) => t.subs).find((s) => s.groups.some((g) => g.key === k));
+  const move = (k: string, target: string) => {
+    const keys = subOf(k)?.groups ?? [];
+    const g = keys.find((x) => x.key === k);
+    const to = keys.find((x) => x.key === target);
+    if (!g || !to || g === to) return;
+    // a row by a line of its own, a function in Jira by its first sub-task
+    const refs = movedTo(keys, g, to).flatMap((x) => (x.lines.find((l) => l.row_id != null) ?? x.lines[0])?.ref ?? []);
+    order.save.mutateAsync(refs).catch(fail);
+  };
+  // the function being dragged and the row marked as where it would land: on the rows themselves (attributes React does not
+  // render), so dragging over the matrix renders nothing again
+  const dragged = useRef<string | null>(null);
+  const markDrop = (tr: HTMLElement | null, side: 'before' | 'after') => {
+    scroller.current?.querySelectorAll<HTMLElement>('tr[data-drop]').forEach((x) => { if (x !== tr) delete x.dataset.drop; });
+    if (tr && tr.dataset.drop !== side) tr.dataset.drop = side;
+  };
+  const endDrag = () => {
+    dragged.current = null;
+    markDrop(null, 'before');
+    scroller.current?.querySelectorAll<HTMLElement>('tr[data-dragging]').forEach((x) => { delete x.dataset.dragging; });
+  };
+  const drag = (e: DragEvent, k: string) => {
+    dragged.current = k;
+    const tr = e.currentTarget.closest('tr');
+    if (tr) tr.dataset.dragging = '';
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', k);
+    const cell = tr?.querySelector('th');
+    if (cell) e.dataTransfer.setDragImage(cell, 24, 14);
+  };
+  /** The function whose rows the pointer is on, when the one dragged can take its place. */
+  const dropOn = (e: DragEvent): { sub: Sub; g: Group } | null => {
+    const k = dragged.current;
+    const tr = e.target instanceof Element ? e.target.closest<HTMLElement>('tr') : null;
+    const sub = k ? subOf(k) : undefined;
+    const g = tr && sub?.groups.find((x) => x.key === tr.dataset.fn || x.lines.some((l) => l.ref === tr.dataset.ref));
+    return sub && g && g.key !== k ? { sub, g } : null;
+  };
+  // on dragenter too: a drop right after the pointer comes to a row, before any dragover there, is refused without it
+  const dragOver = (e: DragEvent) => {
+    if (!dragged.current) return;
+    const at = dropOn(e);
+    if (!at) { markDrop(null, 'before'); return; }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const { sub, g } = at;
+    const rows = [...(scroller.current?.querySelectorAll<HTMLElement>('tbody tr') ?? [])]
+      .filter((tr) => tr.dataset.fn === g.key || g.lines.some((l) => l.ref === tr.dataset.ref));
+    // it takes the place of the one it is on: below it coming from above, above it coming from below
+    const down = sub.groups.findIndex((x) => x.key === dragged.current) < sub.groups.indexOf(g);
+    markDrop((down ? rows.at(-1) : rows[0]) ?? null, down ? 'after' : 'before');
+  };
+  const drop = (e: DragEvent) => {
+    const at = dropOn(e);
+    const k = dragged.current;
+    if (at && k) { e.preventDefault(); move(k, at.g.key); }
+    endDrag();
   };
   const shiftBy = Math.min(366, Math.max(1, Math.round(Number(by)) || 1));
   const shiftPicked = () => {
@@ -385,7 +447,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap, start, 
   // renders again only when its own data changes
   const latest = useRef<LineActions | null>(null);
   useLayoutEffect(() => {
-    latest.current = { sendCell, sendStep, sendJira, deleteStep, assign, togglePick, pickAll, rename, openTicket, fold, swap };
+    latest.current = { sendCell, sendStep, sendJira, deleteStep, assign, togglePick, pickAll, rename, openTicket, fold, move, drag };
   });
   const [actions] = useState<LineActions>(() => ({
     sendCell: (l, day, hours) => latest.current?.sendCell(l, day, hours) ?? Promise.resolve(),
@@ -398,7 +460,8 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap, start, 
     rename: (key, to) => latest.current?.rename(key, to),
     openTicket: (key) => latest.current?.openTicket(key),
     fold: (key) => latest.current?.fold(key),
-    swap: (a, b) => latest.current?.swap(a, b),
+    move: (key, target) => latest.current?.move(key, target),
+    drag: (e, key) => latest.current?.drag(e, key),
   }));
   // the marks of each line, kept as they were while they do not change (a select is shared structurally)
   const marks = useQuery({ ...detailPlanQuery(epic), select: lineMarks }).data;
@@ -406,20 +469,16 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap, start, 
 
   // what a folded level sums: its lines, the Done ones only while they show
   const linesOf = (gs: Group[]) => gs.flatMap((g) => g.lines).filter((l) => showDone || !l.closed);
-  const groupRow = (g: Group, gs: Group[]) => {
-    const rows = gs.filter((x) => x.row);
-    const i = rows.indexOf(g);
-    return (
+  const groupRow = (g: Group, prev?: string, next?: string) => (
       <GroupRow key={g.key} k={g.key} name={g.name} row={g.row} lines={linesOf([g])} closed={folded.has(g.key)} pick={pickOf(g)} admin={admin}
         renamable={!!g.row || g.lines.some((l) => l.issue_key != null && !l.closed)}
-        issues={g.row ? rowIssues(g.row) : []} warnings={[]} prev={rows[i - 1]?.row?.id} next={rows[i + 1]?.row?.id}
+        issues={g.row ? rowIssues(g.row) : []} warnings={[]} prev={prev} next={next}
         days={days} today={today} full={full} />
-    );
-  };
+  );
 
-  const line = (l: MatrixLine, alone = false) => (
+  const line = (l: MatrixLine, alone = false, k?: string, prev?: string, next?: string) => (
     <StepLine key={l.ref} l={l} row={rowOf(l)} hand={v.by_hand.find((y) => y.row_id === l.row_id)} marks={marks?.[l.ref]} days={days} today={today}
-      admin={admin} picked={picked.has(l.ref)} people={people} deleting={del.isPending} alone={alone} full={full} />
+      admin={admin} picked={picked.has(l.ref)} people={people} deleting={del.isPending} alone={alone} k={k} prev={prev} next={next} full={full} />
   );
 
   const body: ReactNode[] = [];
@@ -445,13 +504,14 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap, start, 
           warnings={[]} lines={linesOf(s.groups)} closed={sClosed} days={days} today={today} full={full} />,
       );
       if (sClosed) continue;
-      gs.forEach(({ g, ls }) => {
+      gs.forEach(({ g, ls }, i) => {
+        const [prev, next] = [gs[i - 1]?.g.key, gs[i + 1]?.g.key]; // among those that show
         // a function in Jira without steps is its one sub-task: one line, no function row above it
         if (!g.row && g.lines.length === 1 && g.lines[0].step == null) {
-          body.push(line(g.lines[0], true));
+          body.push(line(g.lines[0], true, g.key, prev, next));
           return;
         }
-        body.push(groupRow(g, s.groups));
+        body.push(groupRow(g, prev, next));
         if (!folded.has(g.key)) body.push(...ls.map((l) => line(l)));
       });
     }
@@ -481,7 +541,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap, start, 
           <InfoTip label="How to read the plan">
             <span className="pm-tip-r"><span className="pm-k hand">4</span><span><b>Typed by hand</b>Auto allocate keeps it.</span></span>
             <span className="pm-tip-r"><span className="pm-k red"><Icon name="circle-alert" size={12} /></span><span><b>Blocks the push</b>Out of step order, or hours not planned yet (Not yet plan), on a line the push sends.</span></span>
-            <span className="pm-tip-r"><span className="pm-k warn"><Icon name="triangle-alert" size={12} /></span><span><b>A warning: the push goes ahead</b>Above the allocation; or Jira&apos;s plan of a sub-task the push does not send, out of step order or not planned yet (changing it here sends it).</span></span>
+            <span className="pm-tip-r"><span className="pm-k warn"><Icon name="triangle-alert" size={12} /></span><span><b>A warning: the push goes ahead</b>Above the working hours of the day; or Jira&apos;s plan of a sub-task the push does not send, out of step order or not planned yet (changing it here sends it).</span></span>
             <span className="pm-tip-r"><span className="pm-k lock">1.5h</span><span><b>Logged</b>Shown under the plan of its day.</span></span>
             <span className="pm-tip-r"><span className="pm-k today">{today ? Number(today.slice(8)) : ''}</span><span><b>Today</b>The framed column.</span></span>
           </InfoTip>
@@ -567,7 +627,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, swap, start, 
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody onDragEnter={dragOver} onDragOver={dragOver} onDrop={drop} onDragEnd={endDrag}>
               {phases.length === 0 && (
                 <tr><td colSpan={lead + days.length} className="empty-row" style={{ fontSize: 13 }}>Nothing to plan yet: add a function or a task.</td></tr>
               )}
