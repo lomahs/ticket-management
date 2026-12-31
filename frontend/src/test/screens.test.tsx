@@ -828,6 +828,24 @@ describe('screens render API data at their URLs', () => {
     await waitFor(() => expect(body).toEqual({ key: 'PAY-1100', anken_prefix: 'BookUI' }));
   });
 
+  it('runs a full Jira sync from Settings › Jira, one sync at a time', async () => {
+    let body: unknown;
+    let finish = () => {};
+    server.use(http.post('*/api/v1/sync', async ({ request }) => {
+      body = await request.json();
+      await new Promise<void>((r) => { finish = r; });
+      return HttpResponse.json(fixtures.meta.sync);
+    }));
+    renderApp('/settings/jira');
+    fireEvent.click(await screen.findByRole('button', { name: 'Full sync' }));
+    await waitFor(() => expect(body).toEqual({ full: true }));
+    expect((screen.getByRole('button', { name: 'Syncing…' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Sync Jira' }) as HTMLButtonElement).disabled).toBe(true);
+    finish();
+    expect(await screen.findByText('Full sync finished')).toBeTruthy();
+    expect((await screen.findByRole('button', { name: 'Full sync' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('titles an admin screen with the page title', async () => {
     renderApp('/settings/jira');
     expect((await screen.findByRole('heading', { level: 1 })).className).toContain('page-title');

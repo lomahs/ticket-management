@@ -212,6 +212,46 @@ class JiraReaderTest {
         assertThat(site.calls).hasSize(6);
     }
 
+    @Test
+    void anIncrementalReadAlsoReturnsTheIssuesWhoseParentIsNotTheStoredOne() {
+        // Jira left "updated" of every issue as it was: only the parents tell that S-1 and T-2 moved
+        FakeSite site = new FakeSite().on("POST", "/rest/api/3/search/jql", c -> {
+            JsonNode request = body(c);
+            String jql = request.path("jql").asText();
+            boolean light = !request.has("expand");
+            if (jql.equals("parent in (\"EP-1\") ORDER BY key")) {
+                assertThat(request.path("fields").toString()).isEqualTo("[\"updated\",\"parent\"]");
+                return ok("""
+                        {"issues":[{"key":"T-1","fields":{"parent":{"key":"EP-1"},"updated":"2026-10-01T00:00:00Z"}},
+                                   {"key":"T-2","fields":{"parent":{"key":"EP-1"},"updated":"2026-10-01T00:00:00Z"}}]}
+                        """);
+            }
+            if (jql.equals("key in (\"T-2\") AND parent in (\"EP-1\") ORDER BY key")) {
+                return ok("{\"issues\":[{\"key\":\"T-2\",\"fields\":{\"parent\":{\"key\":\"EP-1\"}}}]}");
+            }
+            if (jql.contains("updated >=")) { // S-4 was updated and moved: read once
+                return ok("{\"issues\":[{\"key\":\"S-4\",\"fields\":{\"parent\":{\"key\":\"T-2\"}}}]}");
+            }
+            if (light) {
+                assertThat(jql).isEqualTo("parent in (\"T-1\", \"T-2\") ORDER BY key");
+                assertThat(request.path("fields").toString()).isEqualTo("[\"parent\"]");
+                return ok("""
+                        {"issues":[{"key":"S-1","fields":{"parent":{"key":"T-2"}}},{"key":"S-2","fields":{"parent":{"key":"T-2"}}},
+                                   {"key":"S-3","fields":{"parent":{"key":"T-1"}}},{"key":"S-4","fields":{"parent":{"key":"T-2"}}}]}
+                        """);
+            }
+            assertThat(jql).isEqualTo("key in (\"S-1\", \"S-3\") ORDER BY key");
+            return ok("""
+                    {"issues":[{"key":"S-1","fields":{"summary":"moved","parent":{"key":"T-2"}}},
+                               {"key":"S-3","fields":{"summary":"not stored yet","parent":{"key":"T-1"}}}]}
+                    """);
+        });
+        var changed = reader(site, new ArrayList<>()).changes(List.of("EP-1"), Instant.parse("2026-10-02T00:00:00Z"),
+                Map.of("T-1", "EP-1", "T-2", "EP-2", "S-1", "T-1", "S-2", "T-2", "S-4", "T-1"));
+        assertThat(changed).extracting(i -> i.key() + "/" + i.parentKey()).containsExactly("T-2/EP-1", "S-4/T-2", "S-1/T-2", "S-3/T-1");
+        assertThat(site.calls).hasSize(5);
+    }
+
     private static JsonNode body(Call call) {
         try {
             return JSON.readTree(call.body());

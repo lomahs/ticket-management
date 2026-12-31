@@ -516,6 +516,26 @@ class SyncTest {
     }
 
     @Test
+    void incrementalSyncFollowsSubtasksGivenAnotherParentWithoutAnUpdate() {
+        // two sub-tasks created under each other's Task: renamed and synced first, then their parents swapped in Jira
+        IssueSnapshot a = snap("PAY-1", "[Implement_Coding] A", "PAY-1100");
+        IssueSnapshot b = snap("PAY-2", "[Implement_Coding] B", "PAY-1100");
+        String title = "[PAY][LocalTask][Implement_Coding]_%s_Create";
+        run(new StubReader(List.of(a, b, snap("PAY-11", title.formatted("Func1B"), "PAY-1"), snap("PAY-12", title.formatted("Func1A"), "PAY-2"))), true);
+        Map<String, String> stored = new HashMap<>();
+        run(new StubReader(List.of()) {
+            @Override
+            public List<IssueSnapshot> changes(List<String> epics, Instant since, Map<String, String> parents) {
+                stored.putAll(parents);
+                return List.of(snap("PAY-11", title.formatted("Func1B"), "PAY-2"), snap("PAY-12", title.formatted("Func1A"), "PAY-1"));
+            }
+        }, false);
+        assertThat(stored).isEqualTo(Map.of("PAY-1", "PAY-1100", "PAY-2", "PAY-1100", "PAY-11", "PAY-1", "PAY-12", "PAY-2"));
+        assertThat(issues().values().stream().filter(i -> i.functionName() != null).map(i -> i.parentKey() + " " + i.functionName()))
+                .containsExactlyInAnyOrder("PAY-1 Func1A", "PAY-2 Func1B");
+    }
+
+    @Test
     void noTrackedEpicsIsASuccessfulEmptySync() {
         settings.save(new TrackerSettings());
         assertThat(run(new StubReader(List.of()), true).status()).isEqualTo("ok");

@@ -75,7 +75,9 @@ Other settings (environment variables): `SPRING_DATASOURCE_URL` (JDBC URL), `TRA
 6. Status mapping (after the first sync): which Jira statuses count as NYS / WIP / Resolved / Closed.
 7. Members appear as they are seen on issues; give them a role (BA / BAL / JM) and country.
 
-The API syncs on the chosen interval and from the Sync button. Adding an epic validates its key and imports just
+The API syncs on the chosen interval and from the Sync button: it reads the issues updated since the last sync and those
+whose parent in Jira is not the stored one. **Full sync** in Settings → Jira reads every issue again and removes those no
+longer in Jira. Adding an epic validates its key and imports just
 that epic in the background. Removing it clears its cached Jira data. Changing field IDs or status mappings starts
 a background full sync. The top bar shows progress and screens refresh when the sync finishes. An idle browser
 picks up syncs started elsewhere on its next metadata refresh.

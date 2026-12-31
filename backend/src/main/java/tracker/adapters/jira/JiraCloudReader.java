@@ -18,7 +18,9 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
@@ -63,6 +65,9 @@ public final class JiraCloudReader implements JiraReader {
     static final int MAX_ATTEMPTS = 5;
     static final int PARENT_CHUNK = 50;
     static final int MAX_PARALLEL = 4;
+    private static final int PAGE = 100;
+    /** Issues per page when only their parent is read; Jira sends fewer when it wants to. */
+    private static final int PARENTS_PAGE = 1000;
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final DateTimeFormatter JIRA_TIME = new DateTimeFormatterBuilder()
             .append(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
@@ -273,21 +278,27 @@ public final class JiraCloudReader implements JiraReader {
 
     // --- JiraReader -------------------------------------------------------------------------------------------------
 
-    private List<JsonNode> search(Client client, String jql, boolean light) {
+    /** Whole issues with their changelog. */
+    private List<JsonNode> search(Client client, String jql) {
+        return search(client, jql, null, PAGE);
+    }
+
+    /** @param only the fields to read, without the changelog; null reads whole issues */
+    private List<JsonNode> search(Client client, String jql, @Nullable List<String> only, int pageSize) {
         List<JsonNode> out = new ArrayList<>();
         String token = null;
         while (true) {
             ObjectNode body = JSON.createObjectNode();
             body.put("jql", jql);
             ArrayNode fields = body.putArray("fields");
-            if (light) {
-                fields.add("updated");
+            if (only != null) {
+                only.forEach(fields::add);
             } else {
                 BASE_FIELDS.forEach(fields::add);
                 client.cfg().fields().forEach(fields::add);
                 body.put("expand", "changelog");
             }
-            body.put("maxResults", 100);
+            body.put("maxResults", pageSize);
             if (token != null && !token.isEmpty()) {
                 body.put("nextPageToken", token);
             }
@@ -364,28 +375,57 @@ public final class JiraCloudReader implements JiraReader {
 
     @Override
     public List<IssueSnapshot> search(List<String> epicKeys, @Nullable Instant updatedSince) {
+        return read(epicKeys, updatedSince, null);
+    }
+
+    @Override
+    public List<IssueSnapshot> changes(List<String> epicKeys, Instant updatedSince, Map<String, String> parents) {
+        return read(epicKeys, updatedSince, parents);
+    }
+
+    /** Whether Jira has the issue under another parent than the stored one; never when no parents are compared. */
+    private static boolean moved(JsonNode issue, @Nullable Map<String, String> parents) {
+        return parents != null && !Objects.equals(textOrNull(obj(issue.path("fields").get("parent")), "key"), parents.get(issue.path("key").asText()));
+    }
+
+    /** The sub-tasks of a batch of Tasks: all, or those updated since a moment and those under another parent than the stored one. */
+    private List<JsonNode> children(Client client, List<String> tasks, @Nullable Instant updatedSince, @Nullable Map<String, String> parents) {
+        String scope = "parent in (" + quote(tasks) + ")";
+        List<JsonNode> out = new ArrayList<>(search(client, scope + recent(updatedSince) + " ORDER BY key"));
+        if (parents == null) {
+            return out;
+        }
+        Set<String> read = out.stream().map(i -> i.path("key").asText()).collect(Collectors.toSet());
+        List<String> moved = search(client, scope + " ORDER BY key", List.of("parent"), PARENTS_PAGE).stream()
+                .filter(i -> moved(i, parents)).map(i -> i.path("key").asText()).filter(k -> !read.contains(k)).toList();
+        for (List<String> batch : chunks(moved)) {
+            out.addAll(search(client, "key in (" + quote(batch) + ") ORDER BY key"));
+        }
+        return out;
+    }
+
+    private List<IssueSnapshot> read(List<String> epicKeys, @Nullable Instant updatedSince, @Nullable Map<String, String> known) {
         Client client = client();
         String scope = "parent in (" + quote(epicKeys) + ")";
-        List<JsonNode> parents = search(client, scope + " ORDER BY key", updatedSince != null);
+        List<JsonNode> parents = search(client, scope + " ORDER BY key",
+                updatedSince == null ? null : known == null ? List.of("updated") : List.of("updated", "parent"), PAGE);
         List<String> keys = parents.stream().map(p -> p.path("key").asText()).toList();
         List<JsonNode> issues = new ArrayList<>();
         if (updatedSince == null) {
             issues.addAll(parents);
         } else {
             List<String> changed = parents.stream()
-                    .filter(p -> !parseTime(p.path("fields").path("updated").asText()).isBefore(updatedSince))
+                    .filter(p -> !parseTime(p.path("fields").path("updated").asText()).isBefore(updatedSince) || moved(p, known))
                     .map(p -> p.path("key").asText()).toList();
             for (List<String> batch : chunks(changed)) {
-                issues.addAll(search(client, "key in (" + quote(batch) + ") AND " + scope + " ORDER BY key", false));
+                issues.addAll(search(client, "key in (" + quote(batch) + ") AND " + scope + " ORDER BY key"));
             }
         }
 
         try (ExecutorService workers = sync == null ? null : Executors.newFixedThreadPool(MAX_PARALLEL)) {
             try {
                 // All parent keys matter, even when only a sub-task changed.
-                ordered(workers, chunks(keys), batch -> search(client,
-                        "parent in (" + quote(batch) + ")" + recent(updatedSince) + " ORDER BY key", false))
-                        .forEach(issues::addAll);
+                ordered(workers, chunks(keys), batch -> children(client, batch, updatedSince, known)).forEach(issues::addAll);
                 return ordered(workers, issues, issue -> snapshot(client, issue));
             } finally {
                 if (workers != null) {

@@ -2,6 +2,7 @@ package tracker.application.ports;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import org.jspecify.annotations.Nullable;
@@ -26,6 +27,14 @@ public interface JiraReader {
 
     /** Parent tickets of the epics and their sub-tasks, optionally only those updated since a moment (null: all). */
     List<IssueSnapshot> search(List<String> epicKeys, @Nullable Instant updatedSince);
+
+    /**
+     * As {@link #search} for what was updated since a moment, and the issues whose parent is not the one in {@code parents} (issue
+     * key → parent key as stored; an issue not in it counts too): Jira may give an issue another parent and leave its update time.
+     */
+    default List<IssueSnapshot> changes(List<String> epicKeys, Instant updatedSince, Map<String, String> parents) {
+        return search(epicKeys, updatedSince);
+    }
 
     /** The epic, or empty when there is no such issue or it is not an epic. */
     Optional<EpicSnapshot> findEpic(String key);

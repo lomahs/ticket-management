@@ -323,7 +323,9 @@ public class SyncService {
         }
         JiraReader reader = readerFor(source, fields);
         List<EpicSnapshot> found = epics.stream().map(reader::findEpic).flatMap(Optional::stream).toList();
-        return new Fetched(found, reader.search(epics, since).stream().map(i -> new Snapshot(i, fields)).toList());
+        // Jira can give an issue another parent and leave its update time: the parents stored here find those too
+        List<IssueSnapshot> read = since == null ? reader.search(epics, null) : reader.changes(epics, since, issues.parentsOf(epics));
+        return new Fetched(found, read.stream().map(i -> new Snapshot(i, fields)).toList());
     }
 
     private void apply(TrackerSettings s, List<String> requested, Fetched fetched, boolean full,

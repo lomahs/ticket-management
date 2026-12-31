@@ -2,6 +2,7 @@ package tracker.application.ports;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import tracker.domain.Issue;
@@ -11,6 +12,9 @@ public interface IssueRepository {
     List<Issue> findAll();
 
     List<Issue> findByEpics(Collection<String> epicKeys);
+
+    /** The parent of each issue of the epics, by issue key. */
+    Map<String, String> parentsOf(Collection<String> epicKeys);
 
     Optional<Issue> findByKey(String key);
 

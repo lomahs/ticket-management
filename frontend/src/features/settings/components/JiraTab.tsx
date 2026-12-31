@@ -6,6 +6,7 @@ import { Button, IconButton, Select, TextField } from '../../../shared/ds';
 import { dm } from '../../../shared/format/dates';
 import { useToast } from '../../../shared/state/toast';
 import { Loading, QueryError } from '../../../shared/ui/states';
+import { useSyncNow, useSyncRunning } from '../../sync';
 import { dailyCaptureQuery, jiraQuery, useAddEpic, useRemoveEpic, useSetAnkenPrefix, useSaveDailyCapture, useSaveJira, useTestJira } from '../api';
 import { Busy, ErrText, SaveButton, Section, useDone } from './common';
 
@@ -49,6 +50,11 @@ function JiraForm({ j }: { j: Schemas['JiraSettingsView'] }) {
   const test = useTestJira();
   const addEpic = useAddEpic();
   const removeEpic = useRemoveEpic();
+  const running = useSyncRunning();
+  const fullSync = useSyncNow({
+    done: (r) => { if (r.status === 'failed') toast(r.error ?? 'Full sync failed', true); else toast('Full sync finished', 'success'); },
+    failed: (e) => toast(errorMessage(e), true),
+  });
   const [form, setForm] = useState({ url: j.url, email: j.email, token: '', interval: j.interval as Schemas['JiraIn']['interval'] });
   const [status, setStatus] = useState<string | null>(j.status ?? null);
   const [epicIn, setEpicIn] = useState('');
@@ -110,6 +116,8 @@ function JiraForm({ j }: { j: Schemas['JiraSettingsView'] }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
         <span className="dot" style={{ width: 8, height: 8, background: label[1] }} />
         <span style={{ flex: 1, fontSize: 12, color: label[1], fontWeight: 600 }}>{label[0]}</span>
+        <SaveButton appearance="secondary" size="sm" iconBefore="refresh-cw" pending={running} busy="Syncing…" disabled={!j.epics.length}
+          title="Reads every ticket of the tracked epics again and removes those no longer in Jira" onClick={() => fullSync.mutate(true)}>Full sync</SaveButton>
         <Button appearance="secondary" size="sm" iconBefore="plug" disabled={test.isPending} onClick={runTest}>Test connection</Button>
         <SaveButton size="sm" pending={save.isPending} busy="Saving · testing connection…" onClick={runSave} />
       </div>

@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { useIsMutating, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { errorMessage } from '../../../shared/api/errors';
 import { metaQuery } from '../../../shared/api/queries';
 import { Icon } from '../../../shared/ds';
 import { relTime } from '../../../shared/format/dates';
 import { useToast } from '../../../shared/state/toast';
-import { SYNC_KEY, useSyncNow } from '../api';
+import { useSyncNow, useSyncRunning } from '../api';
 import { useTick } from './useTick';
 
 /** The top bar's button beside the anken switcher: runs an incremental Jira sync and says when the last one ran. */
@@ -32,7 +32,7 @@ export function SyncButton() {
     done: (r) => { if (r.status === 'failed') toast(r.error ?? 'Sync failed', true); else toast('Synced with Jira'); },
     failed: (e) => toast(errorMessage(e), true),
   });
-  const running = useIsMutating({ mutationKey: SYNC_KEY }) > 0 || s?.status === 'running';
+  const running = useSyncRunning();
   useTick(30_000);
   const failed = s?.status === 'failed';
   const unset = !!meta && meta.mode !== 'demo' && !meta.projects.length;

@@ -2,6 +2,7 @@ package tracker.adapters.persistence;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -87,6 +88,16 @@ class JdbcIssueRepository implements IssueRepository {
         }
         return withChildren(jdbc.sql("SELECT * FROM issues WHERE epic_key IN (:epics) ORDER BY \"key\"").param("epics", epicKeys)
                 .query(IssueRow.class).list());
+    }
+
+    @Override
+    public Map<String, String> parentsOf(Collection<String> epicKeys) {
+        Map<String, String> out = new HashMap<>();
+        if (!epicKeys.isEmpty()) {
+            jdbc.sql("SELECT \"key\", parent_key FROM issues WHERE epic_key IN (:epics)").param("epics", epicKeys)
+                    .query((r, n) -> out.put(r.getString("key"), r.getString("parent_key"))).list();
+        }
+        return out;
     }
 
     @Override
