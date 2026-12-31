@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { errorMessage } from '../../../shared/api/errors';
-import { useCan } from '../../../shared/api/queries';
+import { ApiError, errorMessage } from '../../../shared/api/errors';
+import { useMe } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, Icon, type IconName } from '../../../shared/ds';
 import { hrs, ymd } from '../../../shared/format/dates';
@@ -17,7 +17,7 @@ import { OverDays } from './Warnings';
  * a table, with Force push), else what the push creates and changes in Jira (with the days above the working hours as a warning).
  */
 export function PushControls({ epic, v, name }: { epic: string; v: DetailPlanView; name: (id: string) => string }) {
-  const admin = useCan('planning', 'write');
+  const admin = !!useMe().data?.admin;
   // the sub-tasks to create, and the sub-tasks in Jira changed here
   const lines = sentLines(v, null).length;
   if (!admin || (!v.rows.some((r) => !r.pushed_at) && lines === 0)) return null;
@@ -45,22 +45,34 @@ export function PushFlow({ epic, v, name, body, label, icon, appearance, size, d
   const preview = usePushPreview(epic);
   const push = usePushPlan(epic);
   const [open, setOpen] = useState(false);
+  const [changed, setChanged] = useState(false);
   const [problems, setProblems] = useState(false);
   const blocked = () => { const t = pushTable(v, body.refs ?? null); return t.failing.length > 0 || t.general.length > 0; };
   return (
     <>
       <Button iconBefore={icon} appearance={appearance} size={size} disabled={disabled || preview.isPending} title={title} onClick={() => {
+        setChanged(false);
         onStart?.();
         if (check && blocked()) setProblems(true);
         else preview.mutate(body, { onSuccess: () => setOpen(true), onError: (e) => toast(errorMessage(e), true) });
       }}>{label}</Button>
       {problems && <PushProblems epic={epic} v={v} name={name} refs={body.refs ?? null} close={() => setProblems(false)} onDone={onDone} />}
       {open && preview.data && (
-        <PushDialog epic={epic} v={v} name={name} creates={preview.data.creates} updates={preview.data.updates} pushing={push.isPending}
+        <PushDialog changed={changed} epic={epic} v={v} name={name} creates={preview.data.creates} updates={preview.data.updates} pushing={push.isPending}
           forced={forced ?? (body.force ? [] : null)} close={() => setOpen(false)}
-          push={() => push.mutate(body, {
+          push={() => push.mutate({ ...body, revision: preview.data.revision }, {
             onSuccess: (r) => { toast(pushed(Object.keys(r.created).length, r.updated.length)); setOpen(false); preview.reset(); onDone?.(); },
-            onError: (e) => toast(errorMessage(e), true),
+            onError: (e) => {
+              if (!(e instanceof ApiError) || e.status !== 409) { toast(errorMessage(e), true); return; }
+              setChanged(true);
+              preview.mutate(body, {
+                onSuccess: () => setOpen(true),
+                onError: (error) => {
+                  setOpen(false);
+                  toast(`The plan changed. Review again. ${errorMessage(error)}`, true);
+                },
+              });
+            },
           })} />
       )}
     </>
@@ -72,8 +84,8 @@ const pushed = (created: number, updated: number) => (created + updated === 0 ? 
   : `${[created > 0 || updated === 0 ? `Created ${created} sub-tasks` : null, updated > 0 ? `${created > 0 ? 'updated' : 'Updated'} ${updated}` : null]
     .filter(Boolean).join(' · ')} in Jira`);
 
-type Create = Schemas['BatchPreview']['creates'][number];
-type Update = Schemas['BatchPreview']['updates'][number];
+type Create = Schemas['PlanReview']['creates'][number];
+type Update = Schemas['PlanReview']['updates'][number];
 type Field = Schemas['FieldChange']['field'];
 
 const FIELD: Record<Field, string> = {
@@ -90,8 +102,36 @@ function value(field: Field, x: string | null | undefined, name: (id: string) =>
   return x;
 }
 
-function PushDialog({ epic, v, name, creates, updates, pushing, forced, push, close }: {
-  epic: string; v: DetailPlanView; name: (id: string) => string; creates: Create[]; updates: Update[]; pushing: boolean;
+/** All creation values come from the reviewed batch, including the Jira assignee. */
+function Creates({ creates, v, name }: { creates: Create[]; v: DetailPlanView; name: (id: string) => string }) {
+  const tasks = new Map(v.tasks.map((task) => [task.key, task.name]));
+  const groups = new Map<string, Create[]>();
+  for (const item of creates) {
+    const group = groups.get(item.parent);
+    if (group) group.push(item);
+    else groups.set(item.parent, [item]);
+  }
+  return [...groups].map(([key, items]) => (
+    <section key={key}>
+      <h3 className="pm-create-task">{key}{tasks.has(key) && ` · ${tasks.get(key)}`}</h3>
+      <table className="pm-creates" aria-label={`Sub-tasks under ${key}`}>
+        <thead><tr><th>Sub-task</th><th>Assignee</th><th>Estimate</th><th>Start</th><th>End</th></tr></thead>
+        <tbody>{items.map((item) => (
+          <tr key={item.ref}>
+            <th scope="row">{item.summary}</th>
+            <td>{name(item.assignee_id)}</td>
+            <td>{item.estimate_h == null ? '–' : hrs(item.estimate_h)}</td>
+            <td>{ymd(item.planned_start) || '–'}</td>
+            <td>{ymd(item.planned_end) || '–'}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </section>
+  ));
+}
+
+function PushDialog({ changed, epic, v, name, creates, updates, pushing, forced, push, close }: {
+  changed: boolean; epic: string; v: DetailPlanView; name: (id: string) => string; creates: Create[]; updates: Update[]; pushing: boolean;
   forced: string[] | null; push: () => void; close: () => void;
 }) {
   const labels = useQuery(onboardingQuery(epic)).data?.labels ?? [];
@@ -109,6 +149,7 @@ function PushDialog({ epic, v, name, creates, updates, pushing, forced, push, cl
             : [creates.length > 0 && `${creates.length} sub-tasks to create`, updates.length > 0 && `${updates.length} to update`].filter(Boolean).join(' · ')}</span>
           <span className="muted" style={{ fontSize: 12 }}>{`Labels ${labels.length ? labels.join(', ') : '—'} (Setting Phase)`}</span>
         </div>
+        {changed && <div role="alert" className="pm-note warn">The plan changed. Review again before pushing.</div>}
         {forced && (
           <div role="note" aria-label="Forced" style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '10px 12px', borderRadius: 10, background: 'var(--hl-red)', color: 'var(--hl-red-fg)', fontSize: 13 }}>
             <b style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="circle-alert" size={14} />Forced: pushed as it is, past what stands before the push.</b>
@@ -126,12 +167,7 @@ function PushDialog({ epic, v, name, creates, updates, pushing, forced, push, cl
         )}
         {creates.length + updates.length > 0 && (
           <div style={{ overflowY: 'auto', border: '1px solid var(--border-subtle)', borderRadius: 10, minHeight: 0 }}>
-            {creates.map((c, i) => (
-              <div key={c.ref} style={{ display: 'flex', gap: 10, padding: '6px 12px', borderTop: i ? '1px solid var(--border-subtle)' : undefined, fontSize: 13, paddingLeft: c.subtask ? 28 : 12 }}>
-                <span className="eyebrow" style={{ minWidth: 64 }}>{c.subtask ? 'Sub-task' : 'Task'}</span>
-                <span className="heading">{c.summary}</span>
-              </div>
-            ))}
+            {creates.length > 0 && <Creates creates={creates} v={v} name={name} />}
             {updates.length > 0 && (
               <ul aria-label="Changes to sub-tasks in Jira" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
                 {updates.map((u, i) => (
@@ -141,7 +177,7 @@ function PushDialog({ epic, v, name, creates, updates, pushing, forced, push, cl
                     <span style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                       {u.changes.map((c) => (
                         <span key={c.field} style={{ padding: '2px 8px', borderRadius: 4, background: 'var(--surface-hover)', fontSize: 12 }}>
-                          {`${FIELD[c.field]} ${value(c.field, c.before, name)} → ${value(c.field, c.after, name)}`}
+                          {FIELD[c.field]} {value(c.field, c.before, name)} <Icon name="arrow-right" size={12} /> {value(c.field, c.after, name)}
                         </span>
                       ))}
                     </span>

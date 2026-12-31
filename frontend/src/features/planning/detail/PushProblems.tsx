@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useCan } from '../../../shared/api/queries';
+import { useMe } from '../../../shared/api/queries';
 import { Button, Icon } from '../../../shared/ds';
 import type { DetailPlanView } from './api';
 import { PushFlow } from './PushControls';
@@ -24,7 +24,7 @@ function Cell({ msgs }: { msgs: string[] | null }) {
 export function PushProblems({ epic, v, name, refs, close, onDone }: {
   epic: string; v: DetailPlanView; name: (id: string) => string; refs: string[] | null; close: () => void; onDone?: () => void;
 }) {
-  const admin = useCan('planning', 'write');
+  const admin = !!useMe().data?.admin;
   const [all, setAll] = useState(false);
   const t = pushTable(v, refs);
   const clear = t.failing.length === 0 && t.general.length === 0; // fixed meanwhile: nothing to force

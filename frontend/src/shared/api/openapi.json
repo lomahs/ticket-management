@@ -2653,6 +2653,14 @@
     "/api/v1/planning/push" : {
       "post" : {
         "operationId" : "push",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "anken",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -3132,6 +3140,42 @@
         "tags" : [ "detail-planning-api" ]
       }
     },
+    "/api/v1/planning/{epic}/detail/pic" : {
+      "patch" : {
+        "operationId" : "pickPic",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PicBody"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DetailPlanView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "detail-planning-api" ]
+      }
+    },
     "/api/v1/planning/{epic}/detail/push" : {
       "post" : {
         "operationId" : "pushDetailPlan",
@@ -3147,10 +3191,11 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/PushBody"
+                "$ref" : "#/components/schemas/ReviewedPushBody"
               }
             }
-          }
+          },
+          "required" : true
         },
         "responses" : {
           "200" : {
@@ -3192,7 +3237,7 @@
             "content" : {
               "application/json" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/BatchPreview"
+                  "$ref" : "#/components/schemas/PlanReview"
                 }
               }
             },
@@ -10086,6 +10131,12 @@
           "reporter_id" : {
             "type" : [ "string", "null" ]
           },
+          "required_slots" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
           "row_id" : {
             "type" : [ "integer", "null" ],
             "format" : "int64"
@@ -10106,12 +10157,15 @@
           "summary" : {
             "type" : "string"
           },
+          "task_key" : {
+            "type" : [ "string", "null" ]
+          },
           "total_h" : {
             "type" : "number",
             "format" : "double"
           }
         },
-        "required" : [ "actual_remaining_h", "cancelled", "cells", "closed", "edited", "end", "function", "function_order", "issue_key", "linked_row_id", "logged", "not_yet_h", "out_of_order", "pending", "phase", "pic_id", "pic_slot", "plan_estimate_h", "plan_h", "plan_not_yet_h", "planned_h", "ref", "removed", "reporter_id", "row_id", "spent_h", "start", "step", "subphase", "summary", "total_h" ]
+        "required" : [ "actual_remaining_h", "cancelled", "cells", "closed", "edited", "end", "function", "function_order", "issue_key", "linked_row_id", "logged", "not_yet_h", "out_of_order", "pending", "phase", "pic_id", "pic_slot", "plan_estimate_h", "plan_h", "plan_not_yet_h", "planned_h", "ref", "removed", "reporter_id", "required_slots", "row_id", "spent_h", "start", "step", "subphase", "summary", "task_key", "total_h" ]
       },
       "MatrixStats" : {
         "type" : "object",
@@ -11113,6 +11167,23 @@
         },
         "required" : [ "closed", "end", "key", "name", "pct", "phase", "start", "status", "summary", "total" ]
       },
+      "PicBody" : {
+        "type" : "object",
+        "properties" : {
+          "member_id" : {
+            "type" : [ "string", "null" ]
+          },
+          "row_id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "slot" : {
+            "type" : "string",
+            "minLength" : 1
+          }
+        },
+        "required" : [ "member_id", "slot" ]
+      },
       "PlanBlock" : {
         "type" : "object",
         "properties" : {
@@ -11158,6 +11229,40 @@
         },
         "required" : [ "key", "member_id", "start" ]
       },
+      "PlanCreate" : {
+        "type" : "object",
+        "properties" : {
+          "assignee_id" : {
+            "type" : "string"
+          },
+          "estimate_h" : {
+            "type" : [ "number", "null" ],
+            "format" : "double"
+          },
+          "parent" : {
+            "type" : "string"
+          },
+          "planned_end" : {
+            "type" : [ "string", "null" ]
+          },
+          "planned_start" : {
+            "type" : [ "string", "null" ]
+          },
+          "ref" : {
+            "type" : "string"
+          },
+          "request" : {
+            "$ref" : "#/components/schemas/JiraRequest"
+          },
+          "subtask" : {
+            "type" : "boolean"
+          },
+          "summary" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "assignee_id", "estimate_h", "parent", "planned_end", "planned_start", "ref", "request", "subtask", "summary" ]
+      },
       "PlanIssue" : {
         "type" : "object",
         "properties" : {
@@ -11180,6 +11285,27 @@
         },
         "required" : [ "detail", "field", "message", "ref", "row_id" ]
       },
+      "PlanReview" : {
+        "type" : "object",
+        "properties" : {
+          "creates" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/PlanCreate"
+            }
+          },
+          "revision" : {
+            "type" : "string"
+          },
+          "updates" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/TicketChangePreview"
+            }
+          }
+        },
+        "required" : [ "creates", "revision", "updates" ]
+      },
       "PlanningPreview" : {
         "type" : "object",
         "properties" : {
@@ -11194,13 +11320,22 @@
             "items" : {
               "$ref" : "#/components/schemas/ChangePreview"
             }
+          },
+          "unavailable" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/UnavailableMove"
+            }
           }
         },
-        "required" : [ "capacity", "changes" ]
+        "required" : [ "capacity", "changes", "unavailable" ]
       },
       "PlanningPreviewIn" : {
         "type" : "object",
         "properties" : {
+          "allow_unavailable" : {
+            "type" : "boolean"
+          },
           "changes" : {
             "type" : "array",
             "items" : {
@@ -11461,6 +11596,26 @@
           }
         },
         "required" : [ "key", "prefix", "title" ]
+      },
+      "ReviewedPushBody" : {
+        "type" : "object",
+        "properties" : {
+          "force" : {
+            "type" : "boolean"
+          },
+          "refs" : {
+            "type" : [ "array", "null" ],
+            "items" : {
+              "type" : "string",
+              "minLength" : 1
+            }
+          },
+          "revision" : {
+            "type" : "string",
+            "minLength" : 1
+          }
+        },
+        "required" : [ "revision" ]
       },
       "Rework" : {
         "type" : "object",
@@ -11841,9 +11996,12 @@
             "items" : {
               "type" : "string"
             }
+          },
+          "unreadable_folder" : {
+            "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "files", "loaded_at", "manage_scope", "path", "phases" ]
+        "required" : [ "files", "loaded_at", "manage_scope", "path", "phases", "unreadable_folder" ]
       },
       "StartIn" : {
         "type" : "object",
@@ -12380,6 +12538,9 @@
           "summary" : {
             "type" : "string"
           },
+          "task_key" : {
+            "type" : [ "string", "null" ]
+          },
           "tone" : {
             "type" : "string"
           },
@@ -12387,7 +12548,7 @@
             "type" : [ "string", "null" ]
           }
         },
-        "required" : [ "actual_end", "actual_start", "assignee_id", "epic_key", "estimate_h", "function_id", "function_name", "held_days", "is_current", "jira_status", "key", "late", "late_days", "logged_h", "over", "phase", "plan_owner_id", "planned_end", "planned_start", "project", "remaining_h", "rounds", "schedule", "soon", "status", "step", "summary", "tone", "worker_id" ]
+        "required" : [ "actual_end", "actual_start", "assignee_id", "epic_key", "estimate_h", "function_id", "function_name", "held_days", "is_current", "jira_status", "key", "late", "late_days", "logged_h", "over", "phase", "plan_owner_id", "planned_end", "planned_start", "project", "remaining_h", "rounds", "schedule", "soon", "status", "step", "summary", "task_key", "tone", "worker_id" ]
       },
       "TaskIn" : {
         "type" : "object",
@@ -12978,6 +13139,18 @@
           }
         },
         "required" : [ "kind", "name" ]
+      },
+      "UnavailableMove" : {
+        "type" : "object",
+        "properties" : {
+          "key" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "key", "reason" ]
       },
       "UpdateIn" : {
         "type" : "object",

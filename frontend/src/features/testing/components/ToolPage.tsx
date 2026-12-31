@@ -369,6 +369,11 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
   return (
     <>
       <SourceCard view={view} write={write} busy={busy} load={load} toggleScope={() => void toggleScope().catch(fail)} />
+      {view.unreadable_folder && (
+        <div className="tc-warn" role="status">
+          <Icon name="triangle-alert" size={14} />Scan incomplete. Could not read {view.unreadable_folder}
+        </div>
+      )}
       {write && current.isError && <QueryError error={current.error} />}
       <section className="card tc-tool" aria-label="Test case files">
         <div className="tc-tool-head">
@@ -444,7 +449,7 @@ function ToolView({ epic, view, tasks, phases, statuses, write, canConfigure }: 
           )}
         </div>
         {feedback && (
-          <FileProgress run={feedback} inFolder={tab === 'folder'} busy={busy} updates={updates.length} update={() => tool('update', updates)}
+          <FileProgress run={feedback} busy={busy} updates={updates.length} update={() => tool('update', updates)}
             viewFailures={() => show('folder', true)}
             dismiss={() => feedback.kind === 'load' ? setDismissedLoad(feedback.run_id) : dismissResult()} />
         )}
@@ -653,6 +658,8 @@ function Workbook({ epic, file: f, phases, onPhase, tasks, write, canConfigure, 
             {f.counted_file !== f.name && <span className="muted">Using {f.counted_file}</span>}
           </>}
         </div>
+        <FileIssues key={run?.run_id} result={result} error={f.error} kind={run?.kind} busy={busy} canConfigure={canConfigure}
+          onForce={write && (eligible(f) || checkable(f)) ? (op) => process(op, true) : undefined} />
         {f.id != null && (
           editing && write && f.state !== 'untracked' ? <LinkPicker file={f} phases={phases} onPhase={onPhase} tasks={tasks} busy={linking} onTask={onTask} onFunction={onFunction} close={() => setPicker('closed')} />
             : <div className="tc-tool-line">
@@ -663,8 +670,6 @@ function Workbook({ epic, file: f, phases, onPhase, tasks, write, canConfigure, 
         )}
         {write && f.task_key && !f.function && f.suggestion && f.state !== 'untracked' && !editing
           && <Suggestion file={f} suggestion={f.suggestion} busy={linking} onLink={onSuggestion} />}
-        <FileIssues key={run?.run_id} result={result} error={f.error} kind={run?.kind} busy={busy} canConfigure={canConfigure}
-          onForce={write && (eligible(f) || checkable(f)) ? (op) => process(op, true) : undefined} />
       </td>
       <td>
         <div className="tc-file-status">

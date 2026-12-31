@@ -40,15 +40,9 @@ final class MatrixFill {
     private static final double EPS = 0.01;
 
     /**
-     * Ref → day → hours Auto allocate adds; nothing for a line with Not yet <= 0, a removed line or a Closed sub-task.
-     * <ul>
-     * <li>The unpushed rows first, in row order, then their steps in step order: each step not removed with Not yet is placed
-     * of {@code phase} on its own, for its Not yet, from the latest of {@code start}, {@code today} and the day after the last day (its cells and what was placed) of every earlier step of its row: a step
-     * starts once the one before it is done.</li>
-     * <li>Then each sub-task in Jira, function by function in step order, for its Not yet by {@code jiraShares}: from the
-     * latest of {@code today}, its last cell and the day after the last day from today on (cells and what was placed) of every
-     * earlier step of its function. A sub-task its people cannot take ({@link RuleError}) is left out and keeps its Not yet.</li>
-     * </ul>
+     * Ref → day → hours Auto allocate adds; nothing for a line with Not yet <= 0, a removed line or a Done sub-task.
+     * Each row and its linked Jira steps form one ordered chain, excluding Resolved and Closed steps.
+     * The remaining Jira functions follow in their existing order.
      *
      * @param hours      the hours a member may be given on a day (Auto allocate's max effort, else the allocation)
      * @param limits     the most tasks a member takes a day per group
@@ -62,7 +56,7 @@ final class MatrixFill {
      * @throws RuleError when the people of an unpushed row's step cannot take it, as {@link DetailScheduler#schedule}
      */
     static Map<String, Map<String, Double>> fill(String epic, List<MatrixLine> lines, List<EstimationRow> rows,
-                                                 Map<Long, List<PlanRows.RowStep>> stepsOf, String phase, String start,
+                                                 Map<Long, String> chainOfRow, String phase, String start,
                                                  Map<String, List<Effort.PlanShare>> jiraShares, Map<String, String> jiraChains,
                                                  Map<String, Set<String>> typed, List<DetailScheduler.Part> parts, DetailScheduler.Hours hours,
                                                  DetailScheduler.Limits limits, WorkCalendar cal, String today,
@@ -80,46 +74,31 @@ final class MatrixFill {
         });
         Run run = new Run(epic, ledger, tasks, hours, limits, cal, jmHoursPerDay, w.daySplit());
 
-        for (EstimationRow r : rows) {
-            if (!phase.equals(r.phase())) {
-                continue;
-            }
-            String before = null; // the last day of the row's earlier steps: their cells and what was placed
-            for (PlanRows.RowStep st : stepsOf.getOrDefault(r.id(), List.of())) {
-                MatrixLine l = lineOf.get(st.ref());
-                if (st.removed() || l == null) {
-                    continue;
-                }
-                String end = l.end();
-                if (l.planNotYetH() > EPS) {
-                    String earliest = from(today, start, after(before));
-                    DetailScheduler.Chain c = PlanRows.chain(r.phase(), List.of(new PlanRows.RowStep(st.kind(), st.ref(), l.planNotYetH(), null)),
-                            r.baId(), r.balId(), r.jmId(), w, earliest);
-                    if (c != null) {
-                        end = latest(end, run.place(c));
-                    }
-                }
-                before = latest(before, end);
-            }
-        }
-
-        // the sub-tasks in Jira, function by function, each function's steps in step order
+        Map<Long, EstimationRow> rowById = new HashMap<>();
+        rows.forEach(r -> rowById.put(r.id(), r));
         Map<String, List<MatrixLine>> chains = new LinkedHashMap<>();
         for (MatrixLine l : lines) {
-            if (l.issueKey() != null && !l.closed() && !l.removed() && phase.equals(l.phase())) {
-                chains.computeIfAbsent(jiraChains.getOrDefault(l.issueKey(), l.issueKey()), k -> new ArrayList<>()).add(l);
-            }
+            if (l.removed() || l.closed() || !phase.equals(l.phase())) continue;
+            String chain = l.rowId() != null ? chainOfRow.getOrDefault(l.rowId(), "row:" + l.rowId())
+                    : jiraChains.getOrDefault(l.issueKey(), l.issueKey());
+            chains.computeIfAbsent(chain, k -> new ArrayList<>()).add(l);
         }
         for (List<MatrixLine> chain : chains.values()) {
-            List<MatrixLine> ordered = new ArrayList<>(chain);
-            ordered.sort(Comparator.comparingInt(MatrixFill::order));
-            String before = null; // the last day from today on of the function's earlier steps
-            for (MatrixLine l : ordered) {
-                String end = null;
-                for (DayHours d : l.cells()) {
-                    if (d.hours() > 0 && d.day().compareTo(today) >= 0) {
-                        end = latest(end, d.day());
+            chain.sort(Comparator.comparingInt(MatrixFill::order));
+            String before = null;
+            for (MatrixLine l : chain) {
+                String end = l.end();
+                if (l.rowId() != null) {
+                    EstimationRow r = rowById.get(l.rowId());
+                    if (l.planNotYetH() > EPS) {
+                        String earliest = from(today, start, after(before));
+                        StepKind kind = l.step() == null ? null : StepKind.of(l.step());
+                        var step = new PlanRows.RowStep(kind, l.ref(), l.planNotYetH(), null);
+                        var c = PlanRows.chain(r.phase(), List.of(step), r.baId(), r.balId(), r.jmId(), w, earliest);
+                        if (c != null) end = latest(end, run.place(c));
                     }
+                    before = latest(before, end);
+                    continue;
                 }
                 // the hours logged on past days its plan left short go on those days first: work done is not planned again
                 double left = l.planNotYetH();

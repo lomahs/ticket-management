@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
-import { membersQuery, useCan, useMemberMap } from '../../../shared/api/queries';
+import { membersQuery, useMe, useMemberMap } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
 import { Button } from '../../../shared/ds';
 import { downloadCsv } from '../../../shared/format/csv';
@@ -17,7 +17,7 @@ import { MoreMenu, type MenuItem } from './MoreMenu';
 import { PlanMatrix, type Slot } from './PlanMatrix';
 import { jiraCsv, planCsv } from './csv';
 import {
-  detailTemplateUrl, useAutoAllocate, useClearPlan, useImportPreview, useSaveDraft, useSaveVersion, type DetailPlanView, type DraftIn, type ImportLine,
+  detailTemplateUrl, useAutoAllocate, useClearPlan, useImportPreview, usePickPic, useSaveVersion, type DetailPlanView, type ImportLine,
 } from './api';
 
 /** The way through a plan, on a plan with no hour yet: what each button of the bar above does, in the order it is done. */
@@ -66,7 +66,7 @@ const at = (iso: string) => {
  * allocate fills what is not planned yet around them. Save version keeps a snapshot of the whole plan.
  */
 export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailPlanView; people: Person[]; push?: ReactNode }) {
-  const admin = useCan('planning', 'write');
+  const admin = !!useMe().data?.admin;
   const toast = useToast();
   const name = usePersonName(people);
   const [adding, setAdding] = useState<'function' | 'task' | null>(null);
@@ -77,12 +77,12 @@ export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailP
   const [imported, setImported] = useState<{ file: string; lines: ImportLine[] } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const preview = useImportPreview(epic);
-  const save = useSaveDraft(epic);
+  const save = usePickPic(epic);
   const auto = useAutoAllocate(epic);
   const clear = useClearPlan(epic);
   const version = useSaveVersion(epic);
   const busy = auto.isPending || save.isPending || clear.isPending || preview.isPending || version.isPending;
-  const labels = useQuery(onboardingQuery(epic)).data?.labels ?? [];
+  const labels = useQuery({ ...onboardingQuery(epic), enabled: admin }).data?.labels ?? [];
   const members = useQuery(membersQuery(epic)).data ?? [];
   const open = v.rows.filter((r) => !r.pushed_at);
   const shown = v.lines.filter((l) => !l.removed);
@@ -120,9 +120,9 @@ export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailP
     if (f) preview.mutate(f, { onSuccess: (lines) => setImported({ file: f.name, lines }), onError: (err) => toast(errorMessage(err), true) });
     e.target.value = '';
   };
-  const assigns = (rows: Row[]) => rows.map((y) => ({ row_id: y.id, ba_id: y.ba_id ?? null, bal_id: y.bal_id ?? null, jm_id: y.jm_id ?? null }));
-  const draft = (p: Partial<DraftIn>) => save.mutate({ order: open.map((r) => r.id), assigns: assigns(open), ...p }, { onError: (e) => toast(errorMessage(e), true) });
-  const assign = (r: Row, slot: Slot, id: string | null) => draft({ assigns: assigns(open.map((x) => (x.id === r.id ? { ...x, [slot]: id } : x))) });
+  const assign = (r: Row, slot: Slot, id: string | null) => {
+    void save.mutateAsync({ row_id: r.id, slot: slot.replace('_id', ''), member_id: id }).catch((e) => toast(errorMessage(e), true));
+  };
 
   // what the plan's lines are made of: a function (with its steps) or a Task's own ticket
   const add: MenuItem[] = [
@@ -194,7 +194,7 @@ export function DetailPlan({ epic, v, people, push }: { epic: string; v: DetailP
             </span>
             <div style={{ display: 'flex', gap: 8 }}>
               <span className="spacer" />
-              <Button appearance="subtle" onClick={() => setClearing(false)}>Cancel</Button>
+              <Button autoFocus appearance="subtle" onClick={() => setClearing(false)}>Cancel</Button>
               <Button onClick={() => { setClearing(false); clearPlan(false); }}>Clear all</Button>
             </div>
           </div>

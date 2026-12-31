@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { ganttColor } from '../features/planning/components/FunctionPanel';
+import { OTHER_STEP, STEPS, stepColor } from '../shared/format/labels';
 import { pickedLabel } from './ankenSwitcher';
 import { fixtures, renderApp, server } from './renderApp';
 
@@ -174,6 +176,18 @@ describe('ticket list', () => {
 });
 
 describe('planning actual bar', () => {
+  it('uses the shared step hues, darkening only the two light fills for white text', () => {
+    for (const step of STEPS) {
+      const color = ganttColor(step.k);
+      if (step.k === 'fixb') expect(color).toContain('color-mix');
+      else expect(color).toBe(stepColor(step.k));
+      expect(color).toContain(step.color);
+    }
+    expect(ganttColor('other')).toContain(OTHER_STEP.color);
+    expect(ganttColor()).toContain('color-mix');
+  });
+
+
   it('is red when the card is overdue or late-finished, not by comparing dates', async () => {
     const card = (key: string, finish: string) => ({
       ...fixtures.myWork.delay[0], key, summary: key, function_id: null, planned_start: '2026-10-05', planned_end: '2026-10-05',

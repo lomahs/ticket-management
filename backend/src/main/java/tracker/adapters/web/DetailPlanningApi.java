@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -21,6 +22,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -60,7 +62,7 @@ import tracker.application.service.EstimationService.EstimationView;
 import tracker.application.service.MasterScheduleService;
 import tracker.application.service.MasterScheduleService.MasterScheduleView;
 import tracker.application.service.ScopeService;
-import tracker.application.service.TicketService.BatchPreview;
+import tracker.application.service.DetailPlanService.PlanReview;
 import tracker.application.service.TicketService.BatchResult;
 import tracker.domain.AnkenScope;
 import tracker.domain.AutoAllocSettings;
@@ -189,6 +191,15 @@ public class DetailPlanningApi {
     @PutMapping("/{epic}/detail")
     public DetailPlanView saveDetailPlan(@PathVariable("epic") String epic, @RequestBody @Valid DraftBody body, Viewer viewer) {
         return detail.saveDraft(epicScope(viewer, epic), epic, body.draft());
+    }
+
+    public record PicBody(long rowId, @NotBlank String slot, @Nullable @JsonProperty(required = true) String memberId) {
+    }
+
+    @Open(Rule.ADMIN)
+    @PatchMapping("/{epic}/detail/pic")
+    public DetailPlanView pickPic(@PathVariable("epic") String epic, @RequestBody @Valid PicBody body, Viewer viewer) {
+        return detail.pick(epicScope(viewer, epic), epic, body.rowId(), body.slot(), body.memberId());
     }
 
     /** A change to one sub-task of the plan. */
@@ -409,7 +420,7 @@ public class DetailPlanningApi {
      */
     @Open(Rule.ADMIN)
     @PostMapping("/{epic}/detail/push/preview")
-    public BatchPreview previewDetailPush(@PathVariable("epic") String epic, @RequestBody(required = false) @Nullable PushBody body,
+    public PlanReview previewDetailPush(@PathVariable("epic") String epic, @RequestBody(required = false) @Nullable PushBody body,
                                           Viewer viewer) {
         return detail.pushPreview(epicScope(viewer, epic), epic, in(body), viewer.memberId());
     }
@@ -425,11 +436,13 @@ public class DetailPlanningApi {
         return body == null ? PushIn.ALL : new PushIn(body.refs(), body.force());
     }
 
+    public record ReviewedPushBody(@Nullable List<@NotBlank String> refs, boolean force, @NotBlank String revision) {}
+
     /** Creates the plan's sub-tasks in Jira; rows whose sub-tasks were all created are marked pushed. */
     @Open(Rule.ADMIN)
     @PostMapping("/{epic}/detail/push")
-    public BatchResult pushDetailPlan(@PathVariable("epic") String epic, @RequestBody(required = false) @Nullable PushBody body, Viewer viewer) {
-        return detail.push(viewer, epicScope(viewer, epic), epic, in(body));
+    public BatchResult pushDetailPlan(@PathVariable("epic") String epic, @RequestBody @Valid ReviewedPushBody body, Viewer viewer) {
+        return detail.push(viewer, epicScope(viewer, epic), epic, new PushIn(body.refs(), body.force()), body.revision());
     }
 
     /**

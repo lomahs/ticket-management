@@ -188,6 +188,60 @@ class DetailPlanMatrixTest {
     }
 
     @Test
+    void staleReviewCannotApplyChangedUpdatesOrDifferentKeys() {
+        String key = pushableRowsAndJiraLine();
+        String revision = detail.pushPreview(ALL, EPIC, PushIn.ALL, ADMIN.memberId()).revision();
+        var picked = new PushIn(List.of(key), false);
+        assertThatThrownBy(() -> detail.push(ADMIN, ALL, EPIC, picked, revision)).isInstanceOf(AppError.Conflict.class);
+        detail.editJiraLine(ALL, EPIC, key, new JiraLineIn(6.0, null));
+        assertThatThrownBy(() -> detail.push(ADMIN, ALL, EPIC, PushIn.ALL, revision)).isInstanceOf(AppError.Conflict.class);
+        assertThat(line(detail.view(ALL, EPIC), key).pending()).isTrue();
+        assertThat(estimationRows.findByEpic(EPIC)).noneMatch(EstimationRow::pushed);
+    }
+
+    @Test
+    void pickedCreateDoesNotNeedTheLaterReviewer() {
+        List<EstimationRow> rows = scheduled();
+        long id = rows.getFirst().id();
+        assign(rows, new RowAssign(id, "an", null, null));
+        String ref = id + ":create";
+        detail.saveCells(ALL, EPIC, List.of(new CellIn(ref, "2026-10-12", 8)));
+        assertThat(detail.pushPreview(ALL, EPIC, new PushIn(List.of(ref), false)).creates()).hasSize(1);
+        assertThatThrownBy(() -> detail.pushPreview(ALL, EPIC, new PushIn(List.of(id + ":jmr"), true)))
+                .isInstanceOf(AppError.Invalid.class);
+    }
+
+    @Test
+    void linkedStepsAllocateInBothDirectionsIgnoringDoneSteps() {
+        long id = staffed().getFirst().id();
+        String parent = task("ITA Create test case");
+        for (Status status : List.of(Status.WIP, Status.RESOLVED, Status.CLOSED)) {
+            issues.save(new Issue("PAY-9151", "PAY", EPIC, parent, IssueKind.SUBTASK, "Login Create", "", status, "an",
+                    "2026-10-16", "2026-10-16", 4, 4, "2026-10-01", status.value(), "Login", "Login", StepKind.CREATE,
+                    List.of(), List.of(), "an", List.of()));
+            issues.save(new Issue("PAY-9153", "PAY", EPIC, parent, IssueKind.SUBTASK, "Login Fix", "", Status.WIP, "an",
+                    null, null, 2, 2, "2026-10-01", "W", "Login", "Login", StepKind.FIX_BAL, List.of(), List.of(), "an", List.of()));
+            var v = detail.autoAllocate(ALL, EPIC, "ITA", "2026-10-12");
+            MatrixLine review = line(v, id + ":balr");
+            if (status == Status.WIP) {
+                assertThat(review.start()).isGreaterThan("2026-10-16");
+            } else {
+                assertThat(review.start()).as("Create is %s", status).isEqualTo("2026-10-12");
+            }
+            assertThat(line(v, "PAY-9153").start()).isGreaterThan(review.end());
+            assertThat(line(v, id + ":jmr").start()).isGreaterThan(line(v, "PAY-9153").end());
+            detail.clear(ALL, EPIC, true);
+        }
+    }
+
+    @Test
+    void baselineIgnoresUndeclaredJiraTask() {
+        pushedPlan();
+        task("Unrelated work");
+        detail.saveVersion(ADMIN, ALL, EPIC, true, "Ready");
+    }
+
+    @Test
     void newLinesShowTheirCells() {
         List<EstimationRow> rows = scheduled();
         long run = rows.get(1).id();

@@ -43,6 +43,38 @@ describe('detail planning', () => {
       shares: { ...SHARES, fixb: { ba: 80, bal: 20 } }, day_split: { create: 1, fix: 1 } } }));
   });
 
+  it('keeps the master schedule read-only for a PIM and hides nonmembers', async () => {
+    server.use(
+      http.get('*/api/v1/me', () => HttpResponse.json({ ...fixtures.me, admin: false, role: 'PIM' })),
+      http.get('*/api/v1/members', () => HttpResponse.json([fixtures.members[0], { ...fixtures.members[1], people: false }])),
+      http.get('*/api/v1/planning/PAY-1100/master-schedule', () => HttpResponse.json({
+        phases: [{ phase: 'ITA', start: null, end: null, ba_effort_h: 0, bal_effort_h: 0, member_ids: ['an'] }], versions: [],
+      })),
+    );
+    renderApp('/planning/schedule?anken=PAY-1100');
+    expect(await screen.findByLabelText('ITA: An')).toHaveProperty('disabled', true);
+    expect(screen.queryByLabelText('ITA: Bình')).toBeNull();
+  });
+
+  it('shows former phase members but saves only members still in the anken', async () => {
+    const phase = { phase: 'ITA', start: null, end: null, ba_effort_h: 0, bal_effort_h: 0, member_ids: ['binh', 'gone'] };
+    let saved: unknown;
+    server.use(
+      http.get('*/api/v1/members', () => HttpResponse.json([fixtures.members[0], { ...fixtures.members[1], people: false }])),
+      http.get('*/api/v1/planning/PAY-1100/master-schedule', () => HttpResponse.json({ phases: [phase], versions: [] })),
+      http.put('*/api/v1/planning/PAY-1100/master-schedule/phases/ITA/members', async ({ request }) => {
+        saved = await request.json();
+        return HttpResponse.json({ phases: [{ ...phase, member_ids: ['an'] }], versions: [] });
+      }),
+    );
+    renderApp('/planning/schedule?anken=PAY-1100');
+    const current = await screen.findByLabelText('ITA: An');
+    expect(screen.getByLabelText('ITA: Bình')).toHaveProperty('checked', true);
+    fireEvent.click(current);
+    await waitFor(() => expect(saved).toEqual({ member_ids: ['an'] }));
+    await waitFor(() => expect(screen.queryByLabelText('ITA: Bình')).toBeNull());
+  });
+
   it('shows the master schedule made from the plan and saves the members of a phase', async () => {
     let picked: unknown = null;
     const ita = { phase: 'ITA', start: '2026-10-12', end: '2026-10-16', ba_effort_h: 30, bal_effort_h: 6, member_ids: [] as string[] };
@@ -69,6 +101,9 @@ describe('detail planning', () => {
     await waitFor(() => expect((within(phases).getByLabelText('ITA: An') as HTMLInputElement).checked).toBe(true));
     const versions = screen.getByRole('region', { name: 'Versions' });
     expect(within(versions).getByText('Kick-off')).toBeTruthy();
+    expect(versions.querySelector('time')?.textContent).toMatch(/\d{2}:\d{2}/);
+    fireEvent.focus(within(phases).getByRole('button', { name: 'About phases' }));
+    expect(screen.getByRole('tooltip').textContent).toContain('Detail plan');
     expect(screen.queryByRole('region', { name: 'Changes since the baseline' })).toBeNull();
   });
 });
@@ -170,8 +205,8 @@ describe('planning tabs', () => {
     expect((await screen.findByLabelText('PIC, [PAY] Refund')).textContent).toBe('Outsider'); // named all the same
   });
 
-  it('shows the matrix without write controls to a viewer with read only', async () => {
-    const me = { ...fixtures.me, admin: false, permissions: { ...fixtures.me.permissions, planning: 'read' } };
+  it.each(['read', 'write'])('keeps Detail plan read-only for a non-admin with planning %s', async (planning) => {
+    const me = { ...fixtures.me, admin: false, permissions: { ...fixtures.me.permissions, planning } };
     server.use(
       http.get('*/api/v1/me', () => HttpResponse.json(me)),
       http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(view)),

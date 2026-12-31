@@ -165,13 +165,17 @@ public class DailyService {
     public DailyView view(AnkenScope scope, String epic, @Nullable String date) {
         TrackerContext ctx = context.load(scope);
         require(ctx, epic);
+        return view(ctx, epic, date, null);
+    }
+
+    private DailyView view(TrackerContext ctx, String epic, @Nullable String date, @Nullable DailyContent justCaptured) {
         List<SnapshotOption> list = snapshots.list(epic).stream().map(s -> new SnapshotOption(s.date(), s.capturedAt(), s.capturedBy())).toList();
         String day = Text.hasText(date) ? date : ctx.today;
         SnapshotOption captured = list.stream().filter(s -> s.date().equals(day)).findFirst().orElse(null);
         String auto = settings.load().dailyCapture;
         List<String> daily = ctx.settings.structureOf(epic).daily();
         if (day.equals(ctx.today)) {
-            return new DailyView(content(ctx, epic), true, captured != null ? captured.capturedAt() : null,
+            return new DailyView(justCaptured != null ? justCaptured : content(ctx, epic), true, captured != null ? captured.capturedAt() : null,
                     captured != null ? captured.capturedBy() : null, ctx.today, auto, list, daily);
         }
         DailyContent saved = captured == null ? null : snapshots.find(epic, day, DailyContent.class).orElse(null);
@@ -185,8 +189,9 @@ public class DailyService {
     public DailyView capture(AnkenScope scope, String epic, String by) {
         TrackerContext ctx = context.load(scope);
         require(ctx, epic);
-        snapshots.save(epic, ctx.today, now(), by, content(ctx, epic));
-        return view(scope, epic, null);
+        DailyContent captured = content(ctx, epic);
+        snapshots.save(epic, ctx.today, now(), by, captured);
+        return view(ctx, epic, null, captured);
     }
 
     /** The tracked anken without a capture today, which the scheduled capture would take. */

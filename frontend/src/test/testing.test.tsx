@@ -481,6 +481,30 @@ describe('Testing › Tool', () => {
     expect(screen.getByText(/1 to update/).textContent).toContain('1 file with errors');
   });
 
+  it('shows the failed Update reason before the earlier Load error', async () => {
+    const error = 'Run Check, then Update.';
+    const message = 'Close the workbook in Excel and try again.';
+    const file = { ...source.files[0], state: 'error', error, has_tool_data: true };
+    server.use(
+      http.get(`${API}/PAY-1100/source`, () => HttpResponse.json({ ...source, files: [file] })),
+      http.post(`${API}/PAY-1100/runs/tool-data`, async ({ request }) => {
+        const { operation } = await request.json() as Schemas['ToolDataIn'];
+        return accepted(operation, [progress(file.name, 'failed', operation === 'check'
+          ? { can_update: true } : { issues: [issue('FILE_ERROR', { message })] })]);
+      }),
+    );
+    renderApp('/testing/tool?anken=PAY-1100');
+    await ready();
+    const workbook = within(await row(file.name));
+    fireEvent.click(workbook.getByRole('button', { name: 'Check' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Update TOOL_DATA in 1 file' }));
+    const expand = await workbook.findByRole('button', { name: 'Show all 2 issues' });
+    expect(workbook.getByText(message)).toBeTruthy();
+    expect(workbook.queryByText(error)).toBeNull();
+    fireEvent.click(expand);
+    expect(workbook.getByRole('listitem').textContent).toBe(error);
+  });
+
   it('only offers issue disclosure when extra text is available', async () => {
     const message = 'x'.repeat(90);
     server.use(http.post(`${API}/PAY-1100/runs/tool-data`, () => accepted('check',
@@ -598,13 +622,14 @@ describe('Testing › Tool', () => {
     fireEvent.click(failed.getByRole('button', { name: 'Actions for ' + source.files[0].name }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Check TOOL_DATA' }));
     expect(await failed.findByText('2 sheets with errors · 2 errors')).toBeTruthy();
-    expect(failed.queryByText(/Device name is invalid/)).toBeNull();
+    expect(failed.getByText(/Device name is invalid/).textContent).toContain('H1 “Pixel”');
     const details = failed.getByRole('button', { name: 'Details' });
     fireEvent.click(details);
     const popup = screen.getByRole('dialog', { name: `Errors in ${source.files[0].name}` });
     expect(popup.closest('table')).toBeNull();
     const dialog = within(popup);
     const [login, search] = dialog.getAllByRole('region');
+    expect(within(login).getByRole('row', { name: 'Block 2' }).closest('table')).toBeTruthy();
     expect(within(login).getByText('Header rows 2–3')).toBeTruthy();
     expect(within(search).getByText('Header not found')).toBeTruthy();
     expect(within(search).getByText(/Test No. “No.” · Scope “担当者”/)).toBeTruthy();
@@ -788,6 +813,10 @@ describe('Testing › Tool', () => {
     fireEvent.click(target.getByRole('button', { name: 'Upload' }));
     const ask = await screen.findByRole('region', { name: 'Link the files just uploaded' });
     const task = within(ask).getByRole('combobox', { name: 'Task of the files just uploaded' }) as HTMLSelectElement;
+    const phase = within(ask).getByLabelText('Phase of the files just uploaded');
+    expect(phase.id).toBe(within(ask).getByText('Phase').getAttribute('for'));
+    expect(document.activeElement).toBe(phase);
+    expect(task.id).toBe(within(ask).getByText('Task').getAttribute('for'));
     expect(task.disabled).toBe(true);
     expect(button('Link').disabled).toBe(true);
     fireEvent.change(within(ask).getByLabelText('Phase of the files just uploaded'), { target: { value: 'ITA' } });
@@ -1230,6 +1259,9 @@ describe('Testing › Tool', () => {
 
     const second = renderApp('/testing/tool?anken=PAY-1100');
     await screen.findByRole('region', { name: 'Check TOOL_DATA' });
+    expect(screen.queryByText(/Each error is on its file below/)).toBeNull();
+    expect(within(await row(changed.file)).getByText(/sheet with errors/).parentElement?.previousElementSibling?.textContent).toContain(changed.file);
+    expect(within(await row(changed.file)).getByText(/Device block missing from TOOL_DATA/)).toBeTruthy();
     fireEvent.click(within(await row(changed.file)).getByRole('button', { name: 'Details' }));
     expect(screen.getByText('Not in TOOL_DATA')).toBeTruthy();
     fireEvent.click(button('Close'));
@@ -1490,6 +1522,13 @@ describe('Testing › Tool', () => {
     await waitFor(() => expect(asked.at(-1)).toMatchObject({ files: [other], apply: true }));
     fireEvent.click(button('Update TOOL_DATA in 1 file'));
     await waitFor(() => expect(asked.at(-1)).toEqual({ files: [other], operation: 'update' }));
+  });
+
+  it('shows a partial scan warning with the unreadable folder', async () => {
+    server.use(http.get(API + '/PAY-1100/source', () => HttpResponse.json({ ...source, unreadable_folder: 'archive/ITA' })));
+    renderApp('/testing/tool?anken=PAY-1100');
+    await screen.findByRole('button', { name: 'Not in folder 1' });
+    expect(screen.getByText(/archive\/ITA/).textContent).toMatch(/scan incomplete/i);
   });
 
   it('marks a file not in the folder and removes it', async () => {
@@ -2583,6 +2622,19 @@ describe('Testing › Daily by phase', () => {
 });
 
 describe('Testing › Summary burndown', () => {
+  it.each([true, false])('replaces the empty chart and legend with one action, missing plan %s', async (missing) => {
+    server.use(http.get(API + '/PAY-1100/burndown', () => HttpResponse.json({
+      linked: [], chart: { days: [], total: 0, without_plan: missing ? [8] : [] },
+    })));
+    renderApp('/testing?anken=PAY-1100');
+    const card = within(await screen.findByRole('region', { name: 'Burndown chart' }));
+    await card.findByText(missing ? /Plan the Create step/ : /Link a file/);
+    if (missing) expect(card.getByText('TC_Sample_04.xlsx')).toBeTruthy();
+    expect(card.queryByText('Burndown')).toBeNull();
+    expect(card.queryByText('Actual')).toBeNull();
+    expect(card.queryByRole('button')).toBeNull();
+  });
+
   it('lists the linked files missing a Create plan link', async () => {
     server.use(http.get(`${API}/PAY-1100/summary`, () => HttpResponse.json(summary)));
     renderApp('/testing?anken=PAY-1100');
@@ -3154,6 +3206,26 @@ describe('Testing review', () => {
     expect(button('JP (not counted)').getAttribute('aria-pressed')).toBe('false');
   });
 
+  it.each(['detail', 'file'])('marks the missing fields in %s, including future dates and derived Cancel', async (page) => {
+    const rows = [
+      { ...cases[0], case_no: 'Future', test_date: '2026-10-08', pic: ' ', missing_data: true },
+      { ...cases[0], row: 4, case_no: 'Blank', test_date: null, missing_data: true },
+      { ...cases[0], row: 5, case_no: 'Cancel', status: 'OOS', test_date: null, pic: '', in_scope: false,
+        ticket_id: '', note: '', missing_data: true },
+    ];
+    server.use(http.get(API + '/PAY-1100/cases', () => HttpResponse.json(rows)),
+      http.get(API + '/PAY-1100/files/7', () => HttpResponse.json({ ...fileView, cases: rows })));
+    renderApp('/testing/' + page + '?anken=PAY-1100&file=7&missing=data');
+    const table = within(await screen.findByRole('table', { name: 'Cases' }));
+    const future = within(await table.findByRole('row', { name: /Future/ }));
+    expect(future.getByRole('img', { name: 'Test date is in the future' })).toBeTruthy();
+    expect(future.getByRole('img', { name: 'Missing PIC' })).toBeTruthy();
+    expect(table.getAllByRole('img', { name: 'Missing test date' })).toHaveLength(1);
+    const cancel = within(table.getByRole('row', { name: /Cancel/ }));
+    expect(cancel.getByRole('img', { name: 'Missing Ticket ID or Note' })).toBeTruthy();
+    expect(cancel.queryByRole('img', { name: 'Missing PIC' })).toBeNull();
+  });
+
   it('shows open work marks and filters missing data across groups and statuses', async () => {
     reports();
     const { router } = renderApp('/testing/detail?anken=PAY-1100');
@@ -3246,7 +3318,7 @@ describe('Testing review', () => {
       : position === 'last' ? d.date <= '2026-10-07' : position === 'absent' && d.date > '2026-10-07');
     server.use(http.get(API + '/PAY-1100/burndown', () => HttpResponse.json({ ...burndownView, chart: { ...burndownView.chart, days } })));
     renderApp('/testing?anken=PAY-1100');
-    if (!days.length) await screen.findByText(/No linked function/);
+    if (!days.length) await screen.findByText(/Plan the Create step/);
     else {
       const chart = await screen.findByRole('img', { name: /Burndown:/ });
       if (position !== 'absent') {

@@ -74,7 +74,7 @@ final class PlanLines {
                 MatrixLine base = new MatrixLine(st.ref(), r.id(), null, r.phase(), r.functionName(), step,
                         names.getOrDefault(st.ref(), r.functionName()), PlanRows.assignee(st, r.baId(), r.balId(), w), reporter(st.kind(), r, w, pim), Numbers.hours(st.hours()), 0, 0, 0, null, null, cells, List.of(),
                         false, false, false, st.removed(), st.edit() != null && st.edit().effortH() != null, Numbers.hours(st.hours()), 0, 0,
-                        r.subphase(), picSlot(st.kind(), w), null, null, order.of(r.taskKey(), r.functionName()), false);
+                        r.subphase(), picSlot(st.kind(), w), null, null, order.of(r.taskKey(), r.functionName()), false, r.taskKey(), requiredSlots(st.kind(), w));
                 // a row with steps in Jira is ordered with them, in its function's chain there
                 DetailMatrix.Line line = new DetailMatrix.Line(st.ref(), links.chainOfRow().getOrDefault(r.id(), "row:" + r.id()),
                         st.kind() == null ? 0 : st.kind().ordinal(), false,
@@ -102,7 +102,7 @@ final class PlanLines {
                     b.closed() ? 0 : DetailMatrix.notYetH(l, ctx.today), start, end, b.cells(),
                     b.logged(), b.closed(), b.pending(), outOfOrder.contains(b.ref()), b.removed(), b.edited(), b.planEstimateH(),
                     planH(b.cells()), Numbers.hours(b.planEstimateH() - planH(b.cells())), b.subphase(), b.picSlot(), b.linkedRowId(),
-                    b.actualRemainingH(), b.functionOrder(), b.cancelled()));
+                    b.actualRemainingH(), b.functionOrder(), b.cancelled(), b.taskKey(), b.requiredSlots()));
             for (DayHours c : b.cells()) {
                 for (Effort.PlanShare sh : c.day().compareTo(ctx.today) < 0 ? d.pastShares() : d.shares()) {
                     parts.add(new DetailScheduler.Part(b.ref(), sh.memberId(), c.day(), c.hours() * sh.fraction()));
@@ -196,7 +196,7 @@ final class PlanLines {
                 logged.entrySet().stream().map(e -> new DayHours(e.getKey(), Numbers.hours(e.getValue()), false)).toList(), closed, pending,
                 false, false, false, Numbers.hours(i.estimateH()), 0, 0,
                 ctx.issue(Text.orElse(i.parentKey(), "")).map(t -> PhaseGroups.taskName(t.summary())).orElse(""), null, linkedRowId,
-                Numbers.hours(i.remainingH()), order.of(i.parentKey(), function), ctx.cancelled(i));
+                Numbers.hours(i.remainingH()), order.of(i.parentKey(), function), ctx.cancelled(i), i.parentKey(), List.of());
         DetailMatrix.Line line = new DetailMatrix.Line(i.key(), chain, PlanLines.order(i), true, total, spent, map(days),
                 logged.getOrDefault(ctx.today, 0.0));
         List<Effort.PlanShare> past = closed ? List.of() : ctx.planShares(i);
@@ -210,6 +210,16 @@ final class PlanLines {
         }
         int at = summary.lastIndexOf(from);
         return at < 0 ? null : summary.substring(0, at) + to + summary.substring(at + from.length());
+    }
+
+    /** Dependencies of this line alone for a picked push, including shares and the Jira assignee. */
+    static List<String> requiredSlots(@Nullable StepKind kind, StepWeights w) {
+        if (kind == null) return List.of("pic_ba");
+        List<String> fields = new ArrayList<>();
+        if (w.shareOf(kind).ba() > 0 || w.picOf(kind) == Role.BA || w.picRoleOf(kind) == Role.BA) fields.add("pic_ba");
+        if (w.shareOf(kind).bal() > 0 || w.picOf(kind) == Role.BAL) fields.add("pic_bal");
+        if (kind == StepKind.JM_REVIEW) fields.add("pic_jm");
+        return fields;
     }
 
     /** Whose person a row's step's PIC cell picks ({@link StepWeights#picRoleOf}); a ticket's BA. */

@@ -1,9 +1,43 @@
 import type { Schemas } from '../../../shared/api/types';
+import { STEPS } from '../../../shared/format/labels';
 import type { CellIn, DetailPlanView, MatrixLine } from './api';
 import { picIssues, rowSlots, sends } from './pushTable';
 
 type Slot = 'ba_id' | 'bal_id' | 'jm_id';
 const SLOT: Record<string, Slot> = { ba: 'ba_id', bal: 'bal_id', jm: 'jm_id' };
+
+function append<K, V>(map: Map<K, V[]>, key: K, value: V) {
+  const values = map.get(key);
+  if (values) values.push(value);
+  else map.set(key, [value]);
+}
+
+/** Where a line's step comes in its function (a ticket first). */
+const stepOrder = (l: MatrixLine) => (l.step ? STEPS.findIndex((x) => x.k === l.step) + 1 : 0);
+
+/** Local and linked steps share an open row. The other Jira steps keep their original order within each phase. */
+export function matrixIndex(v: DetailPlanView) {
+  const openById = new Map(v.rows.filter((r) => !r.pushed_at).map((r) => [r.id, r]));
+  const rowsByPhase = new Map<string, DetailPlanView['rows']>();
+  for (const row of openById.values()) append(rowsByPhase, row.phase, row);
+  const phases = new Set(rowsByPhase.keys());
+  const linesByRow = new Map<number, MatrixLine[]>();
+  const jiraByPhase = new Map<string, MatrixLine[]>();
+  const byRef = new Map<string, MatrixLine>();
+  for (const l of v.lines) {
+    phases.add(l.phase);
+    byRef.set(l.ref, l);
+    const id = l.row_id ?? l.linked_row_id;
+    if (id != null && openById.has(id)) append(linesByRow, id, l);
+    else if (l.issue_key != null) append(jiraByPhase, l.phase, l);
+  }
+  for (const lines of linesByRow.values()) lines.sort((a, b) => stepOrder(a) - stepOrder(b));
+  const taskIssues = new Map<number, string[]>();
+  for (const i of v.issues) {
+    if (i.field === 'task' && i.row_id != null) append(taskIssues, i.row_id, i.message);
+  }
+  return { phases: [...phases], openById, rowsByPhase, linesByRow, jiraByPhase, byRef, taskIssues };
+}
 
 const byDayOf = new WeakMap<MatrixLine['cells'], ReadonlyMap<string, number>>();
 
@@ -86,19 +120,27 @@ const JIRAS = " · Jira's plan: it does not stop the push, changing it here does
 export function lineMarks(v: DetailPlanView): Record<string, LineMarks> {
   const open = new Map(v.rows.filter((r) => !r.pushed_at).map((r) => [r.id, r]));
   const slots = rowSlots(v.lines);
+  const byRef = new Map<string, DetailPlanView['issues']>();
+  const byRow = new Map<number, DetailPlanView['issues']>();
+  for (const issue of v.issues) {
+    if (issue.ref != null) append(byRef, issue.ref, issue);
+    else if (issue.row_id != null) append(byRow, issue.row_id, issue);
+  }
+  const overByMember = new Map<string, DetailPlanView['over_day']>();
+  for (const day of v.over_day) append(overByMember, day.member_id, day);
   const out: Record<string, LineMarks> = {};
   for (const l of v.lines) {
     const slot = l.issue_key == null && l.pic_slot ? SLOT[l.pic_slot] ?? null : null;
     const row = l.row_id == null ? undefined : open.get(l.row_id);
     const pic = (slot && row ? row[slot] : l.pic_id) ?? '';
-    const on = (field: string) => v.issues.filter((i) => i.ref === l.ref && i.field === field).map((i) => i.message);
+    const on = (field: string) => (byRef.get(l.ref) ?? []).filter((i) => i.field === field).map((i) => i.message);
     out[l.ref] = {
-      pic: l.pic_slot && !l.removed ? picIssues(v.issues, l, slots).map((i) => i.message) : [],
+      pic: l.pic_slot && !l.removed && l.row_id != null ? picIssues(byRow.get(l.row_id) ?? [], l, slots).map((i) => i.message) : [],
       notYet: sends(l) ? on('not_yet') : [],
       notYetJira: sends(l) ? [] : on('not_yet').map((m) => m + JIRAS),
       order: sends(l) ? on('order') : [],
       orderJira: sends(l) ? [] : on('order').map((m) => m + JIRAS),
-      overDay: l.removed || l.closed ? [] : v.over_day.filter((o) => o.member_id === pic),
+      overDay: l.removed || l.closed ? [] : overByMember.get(pic) ?? [],
     };
   }
   return out;

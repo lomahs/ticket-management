@@ -65,6 +65,8 @@ export function AnkenSwitcher() {
   const path = useLocation({ select: (l) => l.pathname });
   const pick = (c: Choice) => {
     const clear: string[] = [];
+    // Stored anken to All can leave the URL's anken unchanged, bypassing dropOnAnkenChange.
+    if (path.replace(/\/$/, '') === '/daily' && c.key !== key) clear.push('date', 'phase');
     if (path === '/testing' || path.startsWith('/testing/')) {
       clear.push('group', 'epic', 'phase', 'pic', 'device', 'family', 'phased');
       const workbook = path.replace(/\/$/, '') === '/testing/file';

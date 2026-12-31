@@ -184,6 +184,54 @@ class ApiWritesTest extends ApiTestSupport {
     }
 
     @Test
+    void ganttPreviewKeepsValidMovesAndPushStaysInScope() throws Exception {
+        var valid = Map.of("key", "PAY-1262", "start", "2026-10-12", "member_id", "binh");
+        var gone = Map.of("key", "PAY-9", "start", "2026-10-12", "member_id", "binh");
+        JsonNode preview = call(json(post("/api/v1/planning/preview?anken=PAY-1100"),
+                Map.of("start", "2026-10-05", "changes", List.of(gone, valid), "allow_unavailable", true))).json();
+        assertThat(preview.at("/changes/0/key").asText()).isEqualTo("PAY-1262");
+        assertThat(preview.at("/unavailable/0/key").asText()).isEqualTo("PAY-9");
+        problem(call(json(post("/api/v1/planning/push?anken=PAY-1300"), Map.of("changes", List.of(valid)))), 404, "not_found");
+    }
+
+    @Test
+    void detailPushNeedsTheReviewedRevision() throws Exception {
+        String path = "/api/v1/planning/PAY-1100";
+        var row = Map.of("id", 0, "function_name", "Run", "effort_h", 8, "task_key", "PAY-1102");
+        long id = call(json(put(path + "/estimation"), Map.of("rows", List.of(row)))).json().at("/rows/0/id").asLong();
+        String plan = path + "/detail";
+        call(json(put(plan), Map.of("order", List.of(id), "assigns", List.of(Map.of("row_id", id, "ba_id", "an")))));
+        String push = plan + "/push";
+        var force = Map.of("force", true);
+        String rev = call(json(post(push + "/preview"), force)).json().path("revision").asText();
+        assertThat(rev).isNotBlank();
+        assertThat(call(json(post(push + "/preview"), force)).json().path("revision").asText()).isEqualTo(rev);
+        call(json(put(plan + "/cells"), Map.of("cells", List.of(Map.of("ref", String.valueOf(id), "day", "2026-10-12", "hours", 8)))));
+        problem(call(json(post(push), Map.of("force", true, "revision", rev))), 409, "conflict");
+        assertThat(call(get(plan)).json().at("/rows/0/pushed_at").isNull()).isTrue();
+        JsonNode review = call(json(post(push + "/preview"), force)).json();
+        JsonNode create = review.at("/creates/0");
+        assertThat(create.path("assignee_id").asText()).isEqualTo("an");
+        assertThat(create.path("estimate_h").asDouble()).isEqualTo(8);
+        assertThat(create.path("planned_start").asText()).isEqualTo("2026-10-12");
+        assertThat(create.path("planned_end").asText()).isEqualTo("2026-10-12");
+        String fresh = review.path("revision").asText();
+        assertThat(call(json(post(push), Map.of("force", true, "revision", fresh))).json().path("created").size()).isEqualTo(1);
+    }
+
+    @Test
+    void onePicPatchLeavesTheOtherSlotsAlone() throws Exception {
+        String path = "/api/v1/planning/PAY-1100";
+        long id = call(json(put(path + "/estimation"), Map.of("rows", List.of(Map.of("id", 0, "function_name", "Login",
+                "steps", 5, "effort_h", 8, "task_key", "PAY-1102"))))).json().at("/rows/0/id").asLong();
+        call(json(patch(path + "/detail/pic"), Map.of("row_id", id, "slot", "ba", "member_id", "an")));
+        var plan = call(json(patch(path + "/detail/pic"), Map.of("row_id", id, "slot", "bal", "member_id", "minh"))).json();
+        assertThat(plan.at("/rows/0/ba_id").asText()).isEqualTo("an");
+        assertThat(plan.at("/rows/0/bal_id").asText()).isEqualTo("minh");
+        assertThat(plan.at("/lines/0/task_key").asText()).isEqualTo("PAY-1102");
+    }
+
+    @Test
     void detailPlanDraftRoundTrip() throws Exception {
         Map<String, Object> row = new java.util.HashMap<>(Map.of("id", 0, "function_name", "Run", "effort_h", 16, "task_key", "PAY-1102"));
         JsonNode est = call(json(put("/api/v1/planning/PAY-1100/estimation"), Map.of("rows", List.of(row)))).json();

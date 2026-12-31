@@ -11,7 +11,7 @@ import tracker.domain.IssueSchedule;
  * @param planOwnerId who the plan belongs to by the step's role; null on JM Review
  */
 public record TaskCard(
-        String key, String summary, String project, String epicKey, String phase, @Nullable String functionId, @Nullable String functionName,
+        String key, String summary, String project, String epicKey, @Nullable String taskKey, String phase, @Nullable String functionId, @Nullable String functionName,
         @Nullable String step, String status, String jiraStatus, @Nullable String assigneeId, @Nullable String workerId,
         @Nullable String planOwnerId, @Nullable String plannedStart,
         @Nullable String plannedEnd, double estimateH, double loggedH, double remainingH, @Nullable String actualStart, @Nullable String actualEnd,

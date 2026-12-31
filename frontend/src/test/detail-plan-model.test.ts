@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { DetailPlanView, MatrixLine } from '../features/planning/detail/api';
-import { hoursByDay, inOrder, lineMarks, movedTo, withTyped } from '../features/planning/detail/matrixModel';
+import { hoursByDay, inOrder, lineMarks, matrixIndex, movedTo, withTyped } from '../features/planning/detail/matrixModel';
 
 type Cell = MatrixLine['cells'][number];
 
@@ -8,7 +8,7 @@ type Cell = MatrixLine['cells'][number];
 const line = (ref: string, est: number, cells: Cell[], over: Partial<MatrixLine> = {}): MatrixLine => {
   const planned = cells.reduce((a, c) => a + c.hours, 0);
   return {
-    ref, row_id: null, linked_row_id: null, issue_key: null, phase: 'ITA', subphase: 'Create test case', function: 'Login', step: 'create',
+    ref, row_id: null, task_key: 'PAY-1102', required_slots: [], linked_row_id: null, issue_key: null, phase: 'ITA', subphase: 'Create test case', function: 'Login', step: 'create',
     summary: ref, pic_id: null, pic_slot: null, reporter_id: null, total_h: est, spent_h: 0, planned_h: planned, not_yet_h: est - planned,
     plan_estimate_h: est, plan_h: planned, plan_not_yet_h: est - planned, actual_remaining_h: null, start: null, end: null, cells, logged: [],
     closed: false, pending: false, out_of_order: false, removed: false, edited: false, function_order: null, cancelled: false, ...over,
@@ -17,6 +17,25 @@ const line = (ref: string, est: number, cells: Cell[], over: Partial<MatrixLine>
 const view = (lines: MatrixLine[], over: Partial<DetailPlanView> = {}) => ({ lines, rows: [], issues: [], over_day: [], ...over }) as unknown as DetailPlanView;
 
 describe('matrix model', () => {
+  it('indexes linked and local steps together and keeps Jira steps of pushed rows separate', () => {
+    const local = line('1:balr', 1, [], { row_id: 1, step: 'balr' });
+    const linked = line('PAY-1', 2, [], { issue_key: 'PAY-1', linked_row_id: 1 });
+    const pushed = line('PAY-2', 3, [], { issue_key: 'PAY-2', linked_row_id: 2 });
+    const rows = [{ id: 1, phase: 'ITA' }, { id: 2, phase: 'ITA', pushed_at: '2026-10-01' }] as DetailPlanView['rows'];
+    const index = matrixIndex(view([local, linked, pushed], { rows }));
+    expect(index.linesByRow.get(1)).toEqual([linked, local]);
+    expect(index.jiraByPhase.get('ITA')).toEqual([pushed]);
+    expect(index.openById.has(2)).toBe(false);
+  });
+
+  it('shares each member’s day warnings across their open lines', () => {
+    const v = view(['a', 'b'].map((ref) => line(ref, 1, [], { pic_id: 'an' })), {
+      over_day: [{ member_id: 'an', date: 'd1', planned_h: 9, limit_h: 8 }],
+    });
+    const marks = lineMarks(v);
+    expect(marks.a.overDay).toBe(marks.b.overDay);
+  });
+
   it('orders functions as dragged, the ones never ordered last, an order not saved yet first', () => {
     const fn = (ref: string, at: number | null) => ({ lines: [line(ref, 1, [], { function_order: at })] });
     const names = (gs: { lines: MatrixLine[] }[]) => gs.map((g) => g.lines[0].ref).join('');

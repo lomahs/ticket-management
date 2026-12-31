@@ -33,6 +33,7 @@ import tracker.application.ports.TestWorkbooks.Operation;
 import tracker.domain.testing.ToolIssue;
 import tracker.domain.testing.ToolIssue.Code;
 import tracker.application.ports.TestingRepository;
+import tracker.application.service.AllocationService;
 import tracker.application.service.TestingRuns.State;
 import tracker.application.service.TestingService;
 import tracker.application.service.TestingWorkspace;
@@ -66,6 +67,8 @@ class TestingServiceTest {
     @Autowired TestingWorkspace workspace;
     @Autowired TestWorkbooks workbooks;
     @MockitoSpyBean TestingRepository repo;
+    @MockitoSpyBean AllocationService allocations;
+    @MockitoSpyBean TrackerContextLoader context;
     @Autowired SettingsStore store;
     @Autowired IssueRepository issues;
 
@@ -442,6 +445,83 @@ class TestingServiceTest {
         testing.remove(SCOPE, EPIC, gone.id());
         assertThat(testing.source(SCOPE, EPIC).files()).isEmpty();
         assertThat(testing.summary(SCOPE, EPIC).rows()).isEmpty();
+    }
+
+    @Test
+    void removalChecksDiskAgainEvenAfterAnEmptyLoad() throws IOException {
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        long a = repo.upload(EPIC, "A.xlsx", 1, List.of(), "Pia", "now");
+        long b = repo.upload(EPIC, "B.xlsx", 1, List.of(), "Pia", "now");
+        testing.load(SCOPE, EPIC);
+        Path restored = Files.writeString(Files.createDirectory(dir.resolve("new")).resolve("b.xlsx"), "unreadable workbook");
+        assertThatThrownBy(() -> testing.remove(SCOPE, EPIC, List.of(a, b))).isInstanceOf(Invalid.class).hasMessageContaining("B.xlsx");
+        assertThat(repo.files(EPIC)).hasSize(2);
+        Files.delete(restored);
+        Files.delete(restored.getParent());
+        Files.delete(dir);
+        assertThatThrownBy(() -> testing.remove(SCOPE, EPIC, a)).isInstanceOf(Invalid.class).hasMessageContaining(dir.toString());
+        assertThat(repo.files(EPIC)).hasSize(2);
+    }
+
+    @Test
+    void hiddenUnreadableDirectoryDoesNotBlockRemovalButUnreadableWorkbookStillExists() throws IOException {
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        Path hidden = Files.createDirectory(dir.resolve(".Trashes"));
+        Path workbook = file("Keep.xlsx", 1, 0);
+        long gone = repo.upload(EPIC, "Gone.xlsx", 1, List.of(), "Pia", "now");
+        long keep = repo.upload(EPIC, "Keep.xlsx", 1, List.of(), "Pia", "now");
+        var permissions = Files.getPosixFilePermissions(hidden);
+        var filePermissions = Files.getPosixFilePermissions(workbook);
+        try {
+            Files.setPosixFilePermissions(hidden, Set.of());
+            Files.setPosixFilePermissions(workbook, Set.of());
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(hidden));
+            assertThat(testing.load(SCOPE, EPIC).unreadableFolder()).isNull();
+            testing.remove(SCOPE, EPIC, gone);
+            assertThatThrownBy(() -> testing.remove(SCOPE, EPIC, keep)).isInstanceOf(Invalid.class).hasMessageContaining("Keep.xlsx");
+        } finally {
+            Files.setPosixFilePermissions(hidden, permissions);
+            Files.setPosixFilePermissions(workbook, filePermissions);
+        }
+    }
+
+    @Test
+    void unreadableRootKeepsTheLastGoodLoadAndRefusesRemoval() throws IOException {
+        long id = uploaded("Keep.xlsx", 1, 0);
+        var good = workspace.get(EPIC);
+        var permissions = Files.getPosixFilePermissions(dir);
+        try {
+            Files.setPosixFilePermissions(dir, Set.of());
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(dir));
+            assertThatThrownBy(() -> testing.load(SCOPE, EPIC)).isInstanceOf(Invalid.class).hasMessageContaining(dir.toString());
+            assertThat(workspace.get(EPIC)).isSameAs(good);
+            assertThatThrownBy(() -> testing.remove(SCOPE, EPIC, id)).isInstanceOf(Invalid.class).hasMessageContaining(dir.toString());
+        } finally {
+            Files.setPosixFilePermissions(dir, permissions);
+        }
+    }
+
+    @Test
+    void unreadableSubfolderPreventsRemoval() throws IOException {
+        testing.setFolder(SCOPE, EPIC, dir.toString());
+        long id = repo.upload(EPIC, "A.xlsx", 1, List.of(), "Pia", "now");
+        Path folder = Files.createDirectory(dir.resolve("private"));
+        var permissions = Files.getPosixFilePermissions(folder);
+        try {
+            Files.setPosixFilePermissions(folder, Set.of());
+            org.junit.jupiter.api.Assumptions.assumeFalse(Files.isReadable(folder));
+            var source = testing.load(SCOPE, EPIC);
+            assertThat(source.unreadableFolder()).isEqualTo(folder.toString());
+            assertThatThrownBy(() -> testing.remove(SCOPE, EPIC, id)).isInstanceOf(Invalid.class).hasMessageContaining("private");
+        } finally {
+            Files.setPosixFilePermissions(folder, permissions);
+        }
+    }
+
+    @Test
+    void removalWithoutConfiguredFolderStillWorks() {
+        long id = repo.upload(EPIC, "A.xlsx", 1, List.of(), "Pia", "now");
+        assertThat(testing.remove(SCOPE, EPIC, id).files()).isEmpty();
     }
 
     @Test
@@ -1021,7 +1101,10 @@ class TestingServiceTest {
         assertThat(testing.summary(SCOPE, EPIC, true).rows()).isEmpty();
         assertThat(testing.cases(SCOPE, EPIC, List.of("OK"), a)).hasSize(2);
         verify(repo).cases(EPIC, a);
+        clearInvocations(allocations, context);
         var view = testing.burndown(SCOPE, EPIC, a, "ITA");
+        verify(allocations, never()).counted(SCOPE);
+        verify(context).load(SCOPE);
         assertThat(view.chart().total()).isEqualTo(2);
         assertThat(view.linked()).singleElement().satisfies(o -> assertThat(o.counts().worked()).isOne());
         verify(repo).casesForFiles(EPIC, List.of(a));

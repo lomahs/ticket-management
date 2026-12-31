@@ -81,7 +81,7 @@ function Detail({ target, v: whole, owners }: { owners?: FileOwners; target: Rep
   const cases = useQuery({ ...casesQuery(target, asked, search.file), enabled: !unavailable });
   const set = (patch: Partial<typeof search>) => { setPage(0); void navigate({ search: (s) => ({ ...s, ...patch }) }); };
   const toggle = (list: string[], k: string) => (list.includes(k) ? list.filter((x) => x !== k) : [...list, k]);
-  const files = new Map(v.files.map((f) => [f.id, f.name]));
+  const files = useMemo(() => new Map(v.files.map((f) => [f.id, f.name])), [v.files]);
   const all = useMemo(() => (cases.data ?? []).filter((c) => ids == null || ids.has(c.file_id)), [cases.data, ids]);
   const options = useMemo(() => caseOptions(all), [all]);
   // A status can hide a valid selection. Only an unfiltered response can prove it is stale.
@@ -110,7 +110,7 @@ function Detail({ target, v: whole, owners }: { owners?: FileOwners; target: Rep
   const owing = useMemo(() => matched.filter((c) => lacksReason(c, needsReason)), [matched, needsReason]);
   const lacking = useMemo(() => matched.filter((c) => c.missing_data), [matched]);
   const filtered = search.missing === 'reason' ? owing : search.missing === 'data' ? lacking : matched;
-  const shown = useMemo(() => sortCases(filtered, (sort ?? BY_FILE).key, (sort ?? BY_FILE).dir), [filtered, sort]);
+  const shown = useMemo(() => sortCases(filtered, (sort ?? BY_FILE).key, (sort ?? BY_FILE).dir, files), [filtered, sort, files]);
   // Missing data opens all statuses and groups by default. A narrower response cannot give its count.
   const dataKnown = (search.status !== undefined || !asked.length) && (pickedScopes !== undefined || scopes.length === everyScope.length);
   const showReasonCount = search.missing !== 'data' || search.status !== undefined || reach === 'out' || !review.length;
@@ -195,7 +195,7 @@ function Detail({ target, v: whole, owners }: { owners?: FileOwners; target: Rep
           </div>
         </div>
         {cases.isError ? <QueryError error={cases.error} /> : cases.isPending ? <Loading /> : (
-          <CaseTable missing={(c) => lacksReason(c, needsReason)} rows={shown.slice(at * PAGE, (at + 1) * PAGE)} files={files} owners={owners} statuses={v.statuses} manageScope={v.manage_scope}
+          <CaseTable needsReason={needsReason} rows={shown.slice(at * PAGE, (at + 1) * PAGE)} files={files} owners={owners} statuses={v.statuses} manageScope={v.manage_scope}
             sort={sort} onSort={(x) => { setPage(0); setSort(x); }} empty="No case matches these filters." />
         )}
       </section>

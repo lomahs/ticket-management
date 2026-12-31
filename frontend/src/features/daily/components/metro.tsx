@@ -11,11 +11,6 @@ export const C = {
   line: 'var(--do-line)', lineStrong: 'var(--do-line-strong)',
 } as const;
 
-/** A soft halo of the stop's own colour: the stop where a line is now. */
-export const glow = (col: string): CSSProperties => ({
-  boxShadow: `0 0 0 4px color-mix(in oklch, ${col} 18%, transparent), 0 0 14px 2px color-mix(in oklch, ${col} 42%, transparent)`,
-});
-
 /** Done · On track · Late Nd · Not started · Cancel, each with its icon. */
 export function SchedPill({ s, late = 0 }: { s: Sched; late?: number }) {
   const v = {
@@ -29,11 +24,11 @@ export function SchedPill({ s, late = 0 }: { s: Sched; late?: number }) {
 }
 
 /** A small filled (or ringed) dot in the text colour. */
-export function Dot({ ring = false, color = 'currentColor', size = 7 }: { ring?: boolean; color?: string; size?: number }) {
+export function Dot({ ring = false, color = 'currentColor', size = 8 }: { ring?: boolean; color?: string; size?: number }) {
   return (
     <span aria-hidden="true" style={{
       width: size, height: size, borderRadius: '50%', flex: 'none',
-      ...(ring ? { boxShadow: `inset 0 0 0 1.5px ${color}` } : { background: color }),
+      ...(ring ? { border: `2px solid ${color}` } : { background: color }),
     }} />
   );
 }
@@ -43,7 +38,7 @@ export function Initial({ m, id, size = 28 }: { m: Member | undefined; id: strin
   return (
     <span aria-hidden="true" style={{
       display: 'inline-grid', placeItems: 'center', width: size, height: size, borderRadius: '50%', flex: 'none',
-      background: m?.color ?? 'var(--text-muted)', color: '#fff', font: `700 ${Math.round(size * 0.46)}px/1 var(--font-text)`,
+      background: m?.color ?? 'var(--do-nys)', color: m?.color ? 'var(--do-initial-fg)' : 'var(--text-inverse)', font: `700 ${Math.round(size * 0.46)}px/1 var(--font-text)`,
     }}>{(m?.name ?? id ?? '?').slice(0, 1)}</span>
   );
 }
@@ -52,8 +47,7 @@ export function Initial({ m, id, size = 28 }: { m: Member | undefined; id: strin
 export function CountChip({ tone, children, pressed, onClick }: { tone: 'late' | 'run'; children: ReactNode; pressed?: boolean; onClick?: () => void }) {
   const late = tone === 'late';
   const style: CSSProperties = {
-    height: 22, background: late ? 'var(--do-red-bg)' : 'var(--do-wip-bg)', color: late ? 'var(--do-red-strong)' : 'var(--do-wip-strong)', fontWeight: 800,
-    boxShadow: pressed ? '0 0 0 1.5px currentColor' : `inset 0 0 0 1px color-mix(in oklch, ${late ? 'var(--do-red)' : 'var(--st-wip)'} 35%, transparent)`,
+    background: late ? 'var(--do-red-bg)' : 'var(--do-wip-bg)', color: late ? 'var(--do-red-strong)' : 'var(--do-wip-strong)', fontWeight: 800,
   };
   const body = <>{late ? <Icon name="clock" size={11} strokeWidth={2.6} /> : <Dot />}{children}</>;
   if (!onClick) return <span className="do-pill" style={style}>{body}</span>;
@@ -70,9 +64,9 @@ export function StopDot({ kind, col = C.wip, initial }: { kind: StopKind; col?: 
   if (kind === 'done') {
     return <span className="do-dot" style={{ width: 20, height: 20, background: C.done }}><Icon name="check" size={11} strokeWidth={3.2} /></span>;
   }
-  const fg = col === C.due ? { color: 'var(--do-due-fg)' } : undefined;
-  if (kind === 'now') return <span className="do-dot do-now" style={{ width: 26, height: 26, background: col, ...fg, ...glow(col) }}>{initial}</span>;
-  if (kind === 'due') return <span className="do-dot" style={{ width: 16, height: 16, background: col }} />;
-  if (kind === 'open') return <span className="do-dot" style={{ width: 18, height: 18, background: 'var(--surface-card)', boxShadow: `inset 0 0 0 2.5px ${col}` }} />;
-  return <span className="do-dot" style={{ width: 16, height: 16, background: 'var(--surface-card)', boxShadow: `inset 0 0 0 2px ${col}` }} />;
+  const due = col === C.due ? { color: 'var(--do-due-fg)', border: '1px solid var(--do-res)' } : undefined;
+  if (kind === 'now') return <span className="do-dot do-now" style={{ width: 28, height: 28, background: col, ...due }}>{initial}</span>;
+  if (kind === 'due') return <span className="do-dot" style={{ width: 16, height: 16, background: col, ...due }} />;
+  if (kind === 'open') return <span className="do-dot" style={{ width: 20, height: 20, background: 'var(--surface-card)', border: `3px solid ${col}` }} />;
+  return <span className="do-dot" style={{ width: 16, height: 16, background: 'var(--surface-card)', border: `2px solid ${col}` }} />;
 }

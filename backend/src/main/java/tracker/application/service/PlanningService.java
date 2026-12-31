@@ -93,7 +93,9 @@ public class PlanningService {
                                 String toMember, List<DateReason> dayOff) {
     }
 
-    public record PlanningPreview(List<ChangePreview> changes, List<MemberCapacity> capacity) {
+    public record UnavailableMove(String key, String reason) {}
+
+    public record PlanningPreview(List<ChangePreview> changes, List<MemberCapacity> capacity, List<UnavailableMove> unavailable) {
     }
 
     private static DayCell dayCell(TrackerContext ctx, String mid, String day) {
@@ -172,19 +174,26 @@ public class PlanningService {
     }
 
     /** Every key must be in the scope (else not found); a new worker must be a member of the ticket's anken. */
-    private static List<ChangePreview> previews(TrackerContext ctx, List<PlanChange> changes) {
+    private static List<ChangePreview> previews(TrackerContext ctx, List<PlanChange> changes, @Nullable List<UnavailableMove> unavailable) {
         List<ChangePreview> out = new ArrayList<>();
         for (int n = 0; n < changes.size(); n++) {
             PlanChange ch = changes.get(n);
-            Issue i = ctx.issue(ch.key()).orElseThrow(() -> new NotFound("Ticket " + ch.key() + " was not found", "key"));
-            if (!Text.hasText(i.plannedStart()) || !Text.hasText(i.plannedEnd())) {
-                throw new Invalid(ch.key() + " has no plan to move", "key");
-            }
-            if (!ctx.members.containsKey(ch.memberId())) {
-                throw new Invalid("Unknown member " + ch.memberId(), "member_id");
-            }
-            if (!Objects.equals(ch.memberId(), ctx.worker(i)) && !ctx.isMember(i.epicKey(), ch.memberId())) {
-                throw new Invalid(ctx.notAMember(i.epicKey(), ch.memberId()), "changes." + n + ".member_id");
+            Issue i = ctx.issue(ch.key()).filter(ticket -> ticket.kind() == IssueKind.SUBTASK).orElse(null);
+            try {
+                if (i == null) throw new NotFound("Ticket " + ch.key() + " was not found", "key");
+                if (!Text.hasText(i.plannedStart()) || !Text.hasText(i.plannedEnd())) {
+                    throw new Invalid(ch.key() + " has no plan to move", "key");
+                }
+                if (!ctx.members.containsKey(ch.memberId())) {
+                    throw new Invalid("Unknown member " + ch.memberId(), "member_id");
+                }
+                if (!Objects.equals(ch.memberId(), ctx.worker(i)) && !ctx.isMember(i.epicKey(), ch.memberId())) {
+                    throw new Invalid(ctx.notAMember(i.epicKey(), ch.memberId()), "changes." + n + ".member_id");
+                }
+            } catch (NotFound | Invalid e) {
+                if (unavailable == null) throw e;
+                unavailable.add(new UnavailableMove(ch.key(), e.getMessage()));
+                continue;
             }
             String[] to = Scheduling.shiftPlan(i.plannedStart(), i.plannedEnd(), ch.start());
             List<DateReason> offs = Scheduling.daysOff(ctx.cal, ch.memberId(), to[0], to[1]);
@@ -194,11 +203,17 @@ public class PlanningService {
     }
 
     public PlanningPreview preview(AnkenScope scope, String start, List<PlanChange> changes) {
+        return preview(scope, start, changes, false);
+    }
+
+    /** The Gantt may recover a stored list with stale keys. Only echo keys the caller supplied, never hidden ticket details. */
+    public PlanningPreview preview(AnkenScope scope, String start, List<PlanChange> changes, boolean allowUnavailable) {
         TrackerContext ctx = context.load(scope);
-        List<ChangePreview> pv = previews(ctx, changes);
+        List<UnavailableMove> unavailable = new ArrayList<>();
+        List<ChangePreview> pv = previews(ctx, changes, allowUnavailable ? unavailable : null);
         Map<String, ChangePreview> moved = new HashMap<>();
         pv.forEach(c -> moved.put(c.key(), c));
-        return new PlanningPreview(pv, capacity(ctx, scope, start, moved));
+        return new PlanningPreview(pv, capacity(ctx, scope, start, moved), unavailable);
     }
 
     /** Writes the moves to Jira (only the fields that move, one logged request per issue) and reads the moved issues back. */
@@ -207,7 +222,7 @@ public class PlanningService {
             throw new CapabilityDisabled("Pushing a plan to Jira is not available yet");
         }
         TrackerContext ctx = context.load(scope);
-        List<ChangePreview> pv = previews(ctx, changes);
+        List<ChangePreview> pv = previews(ctx, changes, null);
         for (ChangePreview c : pv) {
             boolean reassigned = !Objects.equals(c.toMember(), c.fromMember());
             if (reassigned && !Text.hasText(ctx.members.get(c.toMember()).jiraAccountId())) {

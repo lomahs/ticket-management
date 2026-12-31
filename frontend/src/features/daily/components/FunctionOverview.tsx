@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { useMemberMap } from '../../../shared/api/queries';
 import type { Member, Schemas } from '../../../shared/api/types';
-import { Icon } from '../../../shared/ds';
+import { Button, Icon } from '../../../shared/ds';
 import { dm } from '../../../shared/format/dates';
 import { STEPS, statusOf } from '../../../shared/format/labels';
 import { useOpenTicket } from '../../../shared/state/ticket';
@@ -40,26 +40,25 @@ export function FunctionOverview({ groups, phase, none, today }: { groups: Group
   const tasks = shown.flatMap((g) => g.sub_phases);
   const setAll = (v: boolean) => setOpen(Object.fromEntries(tasks.map((t) => [t.key, v])));
   return (
-    <section aria-label="Function overview" style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 6, minWidth: 0 }}>
+    <section aria-label="Function overview" style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <h2 style={{ margin: 0, font: '700 22px/1.2 var(--font-display)', color: 'var(--text-heading)' }}>Function overview</h2>
+        <h2 className="do-title">Function overview</h2>
         <span className="spacer" />
         <Legend />
-        <span aria-hidden="true" style={{ width: 1, height: 22, background: 'var(--border-subtle)' }} />
-        <span style={{ display: 'inline-flex', gap: 2 }}>
-          <button type="button" className="do-mini" onClick={() => setAll(true)}><Icon name="chevrons-up-down" size={14} />Expand all</button>
-          <button type="button" className="do-mini" onClick={() => setAll(false)}><Icon name="chevrons-down-up" size={14} />Collapse all</button>
+        <span>
+          <Button size="sm" appearance="subtle" iconBefore="chevrons-up-down" onClick={() => setAll(true)}>Expand all</Button>
+          <Button size="sm" appearance="subtle" iconBefore="chevrons-down-up" onClick={() => setAll(false)}>Collapse all</Button>
         </span>
       </div>
       {none ? (
-        <div className="do-acc" style={{ padding: '22px 18px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>{none}</div>
+        <div className="do-acc" style={{ padding: '20px 16px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>{none}</div>
       ) : (
-        <div style={{ overflowX: 'auto', margin: '0 -4px', padding: '0 4px 6px' }}>
+        <div style={{ overflowX: 'auto', margin: '-4px', padding: '4px' }}>
           <div style={{ minWidth: 980, display: 'flex', flexDirection: 'column', gap: 12 }}>
             {shown.map((g) => (
               <div key={g.name} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {shown.length > 1 && (
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, padding: '10px 2px 0' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, padding: '8px 0 0' }}>
                     <b style={{ font: '800 14px/1 var(--font-text)', color: 'var(--text-heading)' }}>{g.name}</b>
                     <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{g.state === 'not_started' ? 'not started' : `${g.pct}% · ${doneText(g)}`}</span>
                   </div>
@@ -75,18 +74,18 @@ export function FunctionOverview({ groups, phase, none, today }: { groups: Group
 }
 
 function Legend() {
-  const item = (dot: ReactNode, label: string) => <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>{dot}{label}</span>;
-  const ring = (col: string) => <span style={{ width: 14, height: 14, borderRadius: '50%', boxShadow: `inset 0 0 0 2px ${col}` }} />;
-  const fill = (col: string) => <span style={{ width: 14, height: 14, borderRadius: '50%', background: col }} />;
+  const item = (dot: ReactNode, label: string) => <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>{dot}{label}</span>;
+  const ring = (col: string) => <span style={{ width: 14, height: 14, borderRadius: '50%', border: `2px solid ${col}`, boxSizing: 'border-box' }} />;
+  const fill = (col: string) => <span className="do-dot" style={{ width: 16, height: 16, background: col, border: col === C.due ? '1px solid var(--do-res)' : undefined }} />;
   return (
-    <span style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 11.5, color: 'var(--text-muted)' }}>
+    <span style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12, color: 'var(--text-muted)' }}>
       {item(<span className="do-dot" style={{ width: 14, height: 14, background: C.done }}><Icon name="check" size={9} strokeWidth={3.2} /></span>, 'Done')}
       {item(fill(C.wip), 'Now')}
       {item(fill(C.due), 'Due today')}
       {item(fill(C.late), 'Late')}
       {item(ring(C.jm), 'JM step')}
-      <span style={{ display: 'flex', alignItems: 'center', gap: 5 }} title="JM Review and Fix comment JM run side by side; who holds them: JM or FPT">
-        <span className="do-pair-r" style={{ background: C.jm, borderColor: C.jm, color: '#fff' }}>JM</span><span className="do-pair-r" style={{ background: C.jm, borderColor: C.jm, color: '#fff' }}>FPT</span>JM pair holder
+      <span style={{ display: 'flex', alignItems: 'center', gap: 4 }} title="JM Review and Fix comment JM run side by side; who holds them: JM or FPT">
+        <span className="do-pair-r active">JM</span><span className="do-pair-r active">FPT</span>JM pair holder
       </span>
     </span>
   );
@@ -97,7 +96,7 @@ function PhaseBody({ g, today, open, toggle, sort, onSort }: {
 }) {
   if (g.state === 'not_started' && !g.sub_phases.length) {
     return (
-      <div className="do-acc" style={{ padding: '22px 18px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
+      <div className="do-acc" style={{ padding: '20px 16px', textAlign: 'center', fontSize: 13, color: 'var(--text-muted)' }}>
         <b style={{ color: 'var(--text-heading)' }}>{g.name}</b> has not started: its Tasks and functions show here once they are planned.
       </div>
     );
@@ -106,9 +105,9 @@ function PhaseBody({ g, today, open, toggle, sort, onSort }: {
     // a group captured before Tasks were rolled up (an older snapshot): one summary card
     const s: Sched = g.state === 'done' ? 'done' : g.late ? 'late' : 'ok';
     return (
-      <div className="do-acc" style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 18px' }}>
+      <div className="do-acc" style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px' }}>
         <b style={{ font: '700 15px/1.2 var(--font-text)', color: 'var(--text-heading)' }}>{g.name}</b>
-        <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{g.closed}/{g.total} done</span>
+        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{g.closed}/{g.total} done</span>
         <span className="spacer" />
         <SchedPill s={s} late={0} />
       </div>
@@ -119,6 +118,7 @@ function PhaseBody({ g, today, open, toggle, sort, onSort }: {
 
 const isDone = (s: Step | Ticket) => s.status === 'C' || s.status === 'R';
 const isLate = (s: Step | Ticket) => s.late && !isDone(s);
+const isDue = (s: Step | Ticket, today: string) => !isDone(s) && !s.late && s.planned_end === today;
 
 /** Where a row stands: done, late (the most days late), not started, else on track. */
 function schedOf(items: (Step | Ticket)[]): [Sched, number] {
@@ -146,9 +146,10 @@ function TaskCard({ t, today, open, toggle, sort, onSort }: {
   const done = t.total > 0 ? t.closed >= t.total : t.state === 'done';
   const expanded = open ?? ((late > 0 || running > 0) && !done);
   // a chip filters the rows to its own (late / on track and started); a second click shows them all again
-  const [only, setOnly] = useState<RowFilter>(null);
+  const [selected, setSelected] = useState<RowFilter>(null);
+  const only = selected && rows.includes(selected) ? selected : null;
   const pick = (f: Exclude<RowFilter, null>) => {
-    setOnly(only === f ? null : f);
+    setSelected(only === f ? null : f);
     if (only !== f) toggle(true);
   };
   const filterable = rows.length > 0;
@@ -156,16 +157,16 @@ function TaskCard({ t, today, open, toggle, sort, onSort }: {
   const tickets = only ? t.tickets.filter((x) => schedOf([x])[0] === only) : t.tickets;
   return (
     <div className="do-acc">
-      <div className="do-acc-h split">
+      <div className="do-acc-h">
         <button type="button" className="do-acc-t" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
           <Icon name="chevron-right" size={16} style={{ color: 'var(--text-muted)', transition: 'transform var(--duration-fast) var(--easing-standard)', transform: expanded ? 'rotate(90deg)' : 'none' }} />
           <b style={{ font: '700 15px/1.2 var(--font-text)', color: 'var(--text-heading)' }}>{t.name}</b>
           <span style={{ font: '500 12px var(--font-mono)', color: 'var(--text-muted)' }}>{t.key}</span>
-          <span aria-hidden="true" style={{ width: 110, height: 6, borderRadius: 99, background: 'var(--border-subtle)', overflow: 'hidden', marginLeft: 6 }}>
-            <span style={{ display: 'block', height: 6, width: `${t.pct}%`, background: 'var(--text-heading)', borderRadius: 99 }} />
+          <span aria-hidden="true" style={{ width: 112, height: 8, borderRadius: 'var(--radius-pill)', background: 'var(--border-subtle)', overflow: 'hidden', marginLeft: 4 }}>
+            <span style={{ display: 'block', height: 8, width: `${t.pct}%`, background: 'var(--text-heading)', borderRadius: 'var(--radius-pill)' }} />
           </span>
           <span style={{ font: '700 13px/1 var(--font-text)', color: 'var(--text-heading)' }}>{t.pct}%</span>
-          <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>{doneText(t)}</span>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{doneText(t)}</span>
         </button>
         {late > 0 && (
           <CountChip tone="late" pressed={only === 'late'} onClick={filterable ? () => pick('late') : undefined}>{late} {unit}{late === 1 ? '' : 's'} late</CountChip>
@@ -181,7 +182,7 @@ function TaskCard({ t, today, open, toggle, sort, onSort }: {
           {tickets.length > 0 && <Tickets tickets={tickets} today={today} />}
           <Unmatched t={t} />
           {!t.functions.length && !t.tickets.length && !t.unmatched && (
-            <div style={{ padding: '12px 18px', fontSize: 12.5, color: 'var(--text-muted)' }}>No functions or tickets listed.</div>
+            <div style={{ padding: '12px 16px', fontSize: 12, color: 'var(--text-muted)' }}>No functions or tickets listed.</div>
           )}
         </div>
       )}
@@ -197,7 +198,7 @@ function Unmatched({ t }: { t: Task }) {
       <span style={{ display: 'flex', color: 'var(--do-warn-fg)' }}><Icon name="triangle-alert" size={16} /></span>
       <span><b style={{ color: 'var(--text-heading)' }}>{t.unmatched} sub-task{t.unmatched === 1 ? '' : 's'}</b> of {t.name} do not follow the name rule, so they are not listed here.</span>
       <span className="spacer" />
-      <Link to="/ticket-check" search={{ check: 'rule' }} style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Review in Ticket Check →</Link>
+      <Link to="/ticket-check" search={{ check: 'rule' }} style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Review in Ticket Check <Icon name="arrow-right" size={12} /></Link>
     </div>
   );
 }
@@ -231,13 +232,13 @@ function StepSummary({ fns, step, today }: { fns: Fn[]; step: string; today: str
   if (!steps.length) return <span role="group" aria-label={`${label}: no sub-tasks`}>–</span>;
   const done = steps.filter(isDone).length;
   const late = steps.filter(isLate).length;
-  const due = steps.filter((s) => !isDone(s) && !s.late && s.planned_end === today).length;
+  const due = steps.filter((s) => isDue(s, today)).length;
   const summary = `${label}: ${done} of ${steps.length} done` + (late ? `, ${late} late` : '') + (due ? `, ${due} due today` : '');
   return (
     <span role="group" aria-label={summary} style={{ fontSize: 11, fontWeight: 600, lineHeight: 1.35, whiteSpace: 'nowrap' }}>
       <span>Done {done}/{steps.length}</span>
       {(late > 0 || due > 0) && (
-        <span style={{ display: 'flex', justifyContent: 'center', gap: 6 }}>
+        <span style={{ display: 'flex', justifyContent: 'center', gap: 4 }}>
           {late > 0 && <span style={{ color: C.late }}>{late} late</span>}
           {due > 0 && <span style={{ color: 'var(--do-res)' }}>{due} due today</span>}
         </span>
@@ -258,13 +259,13 @@ function Functions({ all, fns, only, today, sort, onSort }: {
       <div className="do-head" style={{ gridTemplateColumns: COLS }}>
         <span>
           Function <span style={{ fontWeight: 500, color: 'var(--text-muted)' }}>· {by ? `sorted by ${by}` : 'sorted by Create start'}</span>
-          {only && <span style={{ display: 'block', marginTop: 6, fontWeight: 500, color: 'var(--text-muted)' }}>{rows.length} of {all.length} shown · {only === 'late' ? 'late' : 'in progress'} only</span>}
+          {only && <span style={{ display: 'block', marginTop: 4, fontWeight: 500, color: 'var(--text-muted)' }}>{rows.length} of {all.length} shown · {only === 'late' ? 'late' : 'in progress'} only</span>}
         </span>
         <span style={{ display: 'grid', gridTemplateColumns: `repeat(${STEPS.length},minmax(0,1fr))`, textAlign: 'center' }}>
           {STEPS.map((s, i) => {
             if (short && i >= 3) {
               return (
-                <span key={s.k} style={{ gridRow: 'span 2', color: 'var(--text-disabled)', background: 'var(--do-zone)', margin: '-10px 0 -8px', padding: '10px 0 8px' }}>
+                <span key={s.k} style={{ gridRow: 'span 2', color: 'var(--text-muted)', background: 'var(--do-zone)', margin: '-8px 0', padding: '8px 0' }}>
                   {s.short} <span className="do-tag" style={{ marginLeft: 4 }}>N/A</span>
                 </span>
               );
@@ -273,7 +274,7 @@ function Functions({ all, fns, only, today, sort, onSort }: {
             // first click: earliest first; then latest first; then back to the normal order
             const next: StepSort = !dir ? { step: s.k, dir: 'asc' } : dir === 'asc' ? { step: s.k, dir: 'desc' } : null;
             return (
-              <span key={s.k} style={{ display: 'grid', gridRow: 'span 2', gridTemplateRows: 'subgrid', rowGap: 6 }}>
+              <span key={s.k} style={{ display: 'grid', gridRow: 'span 2', gridTemplateRows: 'subgrid', rowGap: 4 }}>
                 <button type="button" className="do-sorth" style={JM_STEPS.has(s.k) ? { color: C.jm } : undefined}
                   aria-label={`${s.short} · sort by start, then end${dir ? (dir === 'asc' ? ', ascending' : ', descending') : ''}`}
                   title={dir === 'asc' ? 'Latest first' : dir === 'desc' ? 'Back to Create start order' : 'Earliest start first'}
@@ -288,7 +289,7 @@ function Functions({ all, fns, only, today, sort, onSort }: {
         </span>
         <span>Schedule</span>
       </div>
-      <div className="do-rows">{rows.map((f) => <FunctionLine key={f.id} f={f} today={today} />)}</div>
+      <div>{rows.map((f) => <FunctionLine key={f.id} f={f} today={today} />)}</div>
     </>
   );
 }
@@ -308,11 +309,11 @@ function jmRoundAt(steps: Fn['steps']): number {
 
 function NameCell({ who, title, sub, m }: { who: string | null | undefined; title: string; sub: ReactNode; m: Member | undefined }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
       <Initial m={m} id={who} />
       <div style={{ minWidth: 0 }}>
         <div className="ellipsis" style={{ font: '700 14px/1.35 var(--font-text)', color: 'var(--text-heading)' }} title={title}>{title}</div>
-        <div style={{ font: '500 12.5px/1.4 var(--font-text)', color: 'var(--text-body)', marginTop: 2 }}>{sub}</div>
+        <div style={{ font: '500 12px/1.4 var(--font-text)', color: 'var(--text-body)', marginTop: 4 }}>{sub}</div>
       </div>
     </div>
   );
@@ -349,7 +350,7 @@ function FunctionLine({ f, today }: { f: Fn; today: string }) {
     segs.push(<span key="flag" className="do-flag" title="Last step of this flow" style={{ left: `calc(${((have - 0.5) / n) * 100}% + 16px)` }}><Icon name="flag" size={14} /></span>);
   }
   return (
-    <div className={'do-row' + (sched === 'late' ? ' late' : f.cancelled ? ' cancel' : '')} style={{ gridTemplateColumns: COLS }}>
+    <div className={f.cancelled ? 'do-row cancel' : 'do-row'} style={{ gridTemplateColumns: COLS }}>
       <NameCell who={f.ba_id} m={members[f.ba_id ?? '']} title={f.name}
         sub={f.cancelled ? <span style={{ color: 'var(--text-muted)' }}>Closed with no hours logged</span> : !now ? 'All steps done' : round >= 0 && jmr ? (
           <><span style={{ color: 'var(--text-muted)' }}>Now</span> <b style={{ fontWeight: 600, color: C.jm }}>{jmr.with_jm ? 'With JM' : 'With FPT'}</b> · {jmr.with_jm ? 'reviewing' : 'fixing JM comments'} · {members[now.assignee_id ?? '']?.name ?? 'unassigned'}</>
@@ -363,7 +364,7 @@ function FunctionLine({ f, today }: { f: Fn; today: string }) {
             waits={s.step === 'fixj' && jmr != null && jmr.status !== 'C' && jmr.status !== 'N' ? s.status : null} />;
         })}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, alignItems: 'flex-start' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
         <SchedPill s={sched} late={late} />
         {!f.cancelled && <span style={{ font: '500 12px/1.3 var(--font-mono)', color: 'var(--text-body)' }}>finish {dm(fnSteps(f).at(-1)?.planned_end) || '–'}</span>}
       </div>
@@ -381,8 +382,8 @@ function StepStop({ s, cancelled, today, now, round, m, open, waits }: {
   waits?: string | null;
 }) {
   const jm = JM_STEPS.has(s.step);
-  const late = s.late && s.status !== 'C' ? s.late_days : 0;
-  const due = s.status !== 'C' && s.planned_end === today;
+  const late = isLate(s) ? s.late_days : 0;
+  const due = isDue(s, today);
   const started = s.status !== 'N';
   const col = late ? C.late : due ? C.due : jm ? C.jm : C.wip;
   // a cancelled function's steps are closed but nothing was done: an empty grey stop
@@ -397,8 +398,8 @@ function StepStop({ s, cancelled, today, now, round, m, open, waits }: {
     <button type="button" className="do-st" title={tip} aria-label={`${stepLabel(s.step)} · ${cancelled ? 'Cancel' : s.status === 'C' ? 'Done' : st.label}${late ? ` · ${late}d late` : ''}${due ? ' · due today' : ''}`} onClick={open}>
       <span className="do-node"><StopDot kind={kind} col={kind === 'todo' ? (cancelled ? C.lineStrong : late ? C.late : jm ? C.jm : C.lineStrong) : col} initial={(m?.name ?? '?').slice(0, 1)} /></span>
       <span className="do-dl">{plan(s)}</span>
-      {late > 0 && <span style={{ font: '800 10.5px/1 var(--font-text)', color: C.late }}>+{late}d</span>}
-      {!late && s.step !== 'jmr' && s.rounds > 1 && <span style={{ font: '700 10.5px/1 var(--font-text)', color: 'var(--text-muted)' }}>↻{s.rounds}</span>}
+      {late > 0 && <span style={{ font: '800 11px/1 var(--font-text)', color: C.late }}>+{late}d</span>}
+      {!late && s.step !== 'jmr' && s.rounds > 1 && <span className="do-rounds"><Icon name="refresh-cw" size={12} />{s.rounds}</span>}
     </button>
   );
 }
@@ -413,7 +414,7 @@ function Tickets({ tickets, today }: { tickets: Ticket[]; today: string }) {
         <span style={{ textAlign: 'center' }}>Plan</span>
         <span>Schedule</span>
       </div>
-      <div className="do-rows">{rows.map((x) => <TicketLine key={x.key} x={x} today={today} />)}</div>
+      <div>{rows.map((x) => <TicketLine key={x.key} x={x} today={today} />)}</div>
     </>
   );
 }
@@ -424,11 +425,11 @@ function TicketLine({ x, today }: { x: Ticket; today: string }) {
   const m = members[x.assignee_id ?? ''];
   const [sched, late] = schedOf([x]);
   const st = statusOf(x.status);
-  const due = x.status !== 'C' && x.planned_end === today;
+  const due = isDue(x, today);
   const col = late ? C.late : due ? C.due : C.wip;
   const kind: StopKind = x.status === 'C' ? 'done' : x.status !== 'N' ? 'now' : due ? 'due' : 'todo';
   return (
-    <div className={'do-row' + (sched === 'late' ? ' late' : '')} style={{ gridTemplateColumns: COLS }}>
+    <div className="do-row" style={{ gridTemplateColumns: COLS }}>
       <NameCell who={x.assignee_id} m={m} title={`${x.name} · ${x.key}`}
         sub={x.status === 'C' ? 'Done' : <><span style={{ color: 'var(--text-muted)' }}>Now</span> <b style={{ fontWeight: 600 }}>{st.label}</b> · {m?.name ?? 'unassigned'}</>} />
       <div className="do-track">
@@ -437,10 +438,10 @@ function TicketLine({ x, today }: { x: Ticket; today: string }) {
           aria-label={`${x.status === 'C' ? 'Done' : st.label}${late ? ` · ${late}d late` : ''}${due ? ' · due today' : ''}`}>
           <span className="do-node"><StopDot kind={kind} col={kind === 'todo' ? (late ? C.late : C.lineStrong) : col} initial={(m?.name ?? '?').slice(0, 1)} /></span>
           <span className="do-dl">{plan(x)}</span>
-          {late > 0 && <span style={{ font: '800 10.5px/1 var(--font-text)', color: C.late }}>+{late}d</span>}
+          {late > 0 && <span style={{ font: '800 11px/1 var(--font-text)', color: C.late }}>+{late}d</span>}
         </button>
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 5, alignItems: 'flex-start' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
         <SchedPill s={sched} late={late} />
         <span style={{ font: '500 12px/1.3 var(--font-mono)', color: 'var(--text-body)' }}>finish {dm(x.planned_end) || '–'}</span>
       </div>
@@ -451,21 +452,21 @@ function TicketLine({ x, today }: { x: Ticket; today: string }) {
 /**
  * JM Review and Fix comment JM side by side: a double line between the two stops (they run in parallel and close together)
  * with who holds them: JM while the JM reviews, FPT while FPT fixes the comments, OK once the JM Review is OK and Fix
- * comment JM can close, ✓ when both closed. The JM round count ({@code jmr.rounds}) is not shown for now.
+ * comment JM can close, a check when both closed. The JM round count ({@code jmr.rounds}) is not shown for now.
  */
 function JmPair({ jmr, fixj, at, n, who }: { jmr: Step; fixj: Step; at: number; n: number; who: string | undefined }) {
   const ok = jmr.status === 'C'; // JM Review OK: Fix comment JM can close
   const done = ok && fixj.status === 'C';
   const on = jmr.status === 'W' || jmr.status === 'R';
   const col = ok ? C.done : on ? C.jm : C.line;
-  const text = done ? '✓' : ok ? 'OK' : jmr.with_jm ? 'JM' : 'FPT';
+  const text = done ? <Icon name="check" size={12} strokeWidth={3} /> : ok ? 'OK' : jmr.with_jm ? 'JM' : 'FPT';
   const tip = done ? 'JM Review OK, both closed'
     : ok ? 'JM Review OK: Fix comment JM can close'
     : on ? `${jmr.with_jm ? 'With JM, reviewing' : 'With FPT, fixing the JM comments'}${who ? ` · ${who}` : ''}. JM Review and Fix comment JM run side by side and close together`
       : 'JM Review and Fix comment JM run side by side and close together';
   return (
     <span className="do-pair" style={{ left: `${((at + 0.5) / n) * 100}%`, width: `${100 / n}%`, color: col }} title={tip} aria-label={tip}>
-      {jmr.status !== 'N' && <span className="do-pair-r" style={on ? { background: col, borderColor: col, color: '#fff' } : undefined}>{text}</span>}
+      {jmr.status !== 'N' && <span className={on ? 'do-pair-r active' : 'do-pair-r'}>{text}</span>}
     </span>
   );
 }

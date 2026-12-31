@@ -1,9 +1,9 @@
-import type { CSSProperties } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Icon } from '../../../shared/ds';
 import { dm, f2 } from '../../../shared/format/dates';
 import { signedH } from '../../../shared/format/labels';
-import { C, glow } from './metro';
+import { InfoButton } from '../../../shared/ui/InfoButton';
+import { C } from './metro';
 
 type Group = Schemas['DailyGroup'];
 type Burndown = Schemas['DailyBurndown'];
@@ -19,40 +19,34 @@ export function Process({ groups, burndowns, pct, phase, pick }: {
   const all = burndowns.find((b) => b.phase == null);
   const n = groups.length;
   return (
-    <section className="card" aria-label="Process" style={{ padding: '16px 20px 8px', minWidth: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-        <span style={{ font: '700 18px/1.2 var(--font-display)', color: 'var(--text-heading)' }}>Process</span>
-        <button type="button" className="do-info" aria-label="About Process">
-          <Icon name="info" size={17} />
-          <span className="do-info-tip" role="tooltip">
-            Phases in the order of <b>Setting phase</b>. Pick a phase to filter the header, the burndown and the functions below.
-            <br /><br />
-            <b>Centre</b>: progress of the phase. <b>Ring</b>: effort spent, as a share of the estimate. <b>Black tick</b>: where the plan says the
-            phase should be today. The gap between the ring and the tick is <b style={{ color: C.late }}>red when behind</b>,{' '}
-            <b style={{ color: C.done }}>green when ahead</b>. Hover a phase for its dates and hours.
-          </span>
-        </button>
+    <section className="card" aria-label="Process" style={{ padding: '12px 16px', minWidth: 0 }}>
+      <div className="do-bar" style={{ marginBottom: 8 }}>
+        <h2 className="do-title">Process</h2>
+        <InfoButton label="About Process" className="do-help" tipClassName="do-tip">
+          Pick a phase to filter the burndown and functions. The centre shows progress.
+          The ring shows effort spent against the estimate. The tick marks the plan for the day shown.
+        </InfoButton>
         <span className="spacer" />
-        <span style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', fontSize: 12, color: 'var(--text-muted)' }}>
+        <span className="legend">
           <Swatch bg={C.wip} label="Effort spent" />
-          <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 3, height: 11, borderRadius: 1, background: 'var(--text-heading)' }} />Plan today</span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><span style={{ width: 3, height: 11, borderRadius: 1, background: 'var(--text-heading)' }} />Plan today</span>
           <Swatch bg={C.late} label="Behind" />
           <Swatch bg={C.done} label="Ahead" />
         </span>
       </div>
-      <div style={{ display: 'flex', alignItems: 'stretch', gap: 14, overflowX: 'auto', overflowY: 'hidden', padding: '4px 4px 18px', margin: '-4px -4px 0' }}>
-        <div style={{ flex: '1 1 0', minWidth: 150, display: 'flex' }}>
-          <Hub name="All phases" sigma state="run" pct={pct} b={all} on={phase == null} pick={() => pick(undefined)} />
+      <div style={{ display: 'flex', alignItems: 'stretch', gap: 12, overflowX: 'auto', overflowY: 'hidden', padding: 4, margin: -4 }}>
+        <div style={{ flex: '1 1 0', minWidth: 156, display: 'flex' }}>
+          <Hub name="All phases" state="run" pct={pct} b={all} on={phase == null} pick={() => pick(undefined)} />
         </div>
         {n > 0 && <span aria-hidden="true" style={{ flex: 'none', width: 1, background: 'var(--border-subtle)', margin: '8px 0' }} />}
         {n > 0 && (
-          <div style={{ flex: `${n} 1 0`, minWidth: n * 150, position: 'relative', display: 'grid', gridTemplateColumns: `repeat(${n},minmax(0,1fr))`, gap: 8 }}>
+          <div style={{ flex: `${n} 1 0`, minWidth: n * 156, position: 'relative', display: 'grid', gridTemplateColumns: `repeat(${n},minmax(0,1fr))`, gap: 8 }}>
             {groups.slice(0, -1).map((g, i) => {
               const next = groups[i + 1];
               const bg = g.state === 'done' ? C.done : next.state !== 'not_started' ? C.wip : C.line;
               return <span key={g.name} aria-hidden="true" style={{
-                position: 'absolute', top: 41.5, height: 3, borderRadius: 2, background: bg,
-                left: `calc(${((i + 0.5) / n) * 100}% + 35px)`, width: `calc(${100 / n}% - 70px)`,
+                position: 'absolute', top: 40, height: 2, borderRadius: 2, background: bg,
+                left: `calc(${((i + 0.5) / n) * 100}% + 32px)`, width: `calc(${100 / n}% - 64px)`,
               }} />;
             })}
             {groups.map((g) => (
@@ -67,29 +61,22 @@ export function Process({ groups, burndowns, pct, phase, pick }: {
 }
 
 function Swatch({ bg, label }: { bg: string; label: string }) {
-  return <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 14, height: 6, borderRadius: 3, background: bg }} />{label}</span>;
+  return <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><span style={{ width: 14, height: 6, borderRadius: 3, background: bg }} />{label}</span>;
 }
 
 /** One stop of the Process line. A phase that has not started is a plain grey circle with its name. */
-function Hub({ name, sigma = false, state, pct, b, on, pick }: {
-  name: string; sigma?: boolean; state: 'done' | 'run' | 'nys'; pct: number; b: Burndown | undefined; on: boolean; pick: () => void;
+function Hub({ name, state, pct, b, on, pick }: {
+  name: string; state: 'done' | 'run' | 'nys'; pct: number; b: Burndown | undefined; on: boolean; pick: () => void;
 }) {
-  const arrow = on && (
-    <span aria-hidden="true" style={{
-      position: 'absolute', bottom: -7, left: '50%', width: 12, height: 12, marginLeft: -6, transform: 'rotate(45deg)',
-      borderRadius: '0 0 3px 0', background: 'var(--surface-card)', boxShadow: '1px 1px 0 0 var(--st-wip)',
-    }} />
-  );
   const p = b?.progress ?? null;
   if (state === 'nys' && !p) {
     return (
       <button type="button" className="do-hub" aria-pressed={on} onClick={pick} title={`${name} · not started`}>
-        <span style={{ display: 'grid', placeItems: 'center', width: 66, height: 66 }}>
-          <span style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--surface-card)', boxShadow: `inset 0 0 0 2px ${C.lineStrong}` }} />
+        <span style={{ display: 'grid', placeItems: 'center', width: 64, height: 64 }}>
+          <span style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--surface-card)', border: `2px solid ${C.lineStrong}` }} />
         </span>
         <span style={{ font: '700 13px/1.2 var(--font-text)', color: 'var(--text-muted)' }}>{name}</span>
-        <span style={{ font: '500 11.5px/1 var(--font-text)', color: 'var(--text-muted)' }}>Not started</span>
-        {arrow}
+        <span style={{ font: '500 12px/1 var(--font-text)', color: 'var(--text-muted)' }}>Not started</span>
       </button>
     );
   }
@@ -108,37 +95,34 @@ function Hub({ name, sigma = false, state, pct, b, on, pick }: {
   const ahead = (p?.diff_h ?? 0) <= 0;
   // a phase not started with nothing to be ahead or behind on says NYS, not "+0.00h ahead"
   const nys = state === 'nys' && p != null && f2(p.diff_h) === '0.00';
-  const span = b ? `${dm(b.chart.start) || '?'} → ${dm(b.chart.end) || '?'}` : '';
+  const span = b ? `${dm(b.chart.start) || '?'} – ${dm(b.chart.end) || '?'}` : '';
   const tip = [name, span, p && est > 0 ? `${f2(p.actual_remain_h)}h left of ${f2(est)}h estimated · plan leaves ${f2(p.plan_remain_h)}h` : '',
     nys ? 'NYS' : p ? `${signedH(p.diff_h)} ${ahead ? 'ahead' : 'delay'}` : ''].filter(Boolean).join(' · ');
-  const donut: CSSProperties = { position: 'relative', display: 'grid', placeItems: 'center', width: 66, height: 66, borderRadius: '50%', background: ring,
-    ...(state === 'run' ? glow(C.wip) : {}) };
   return (
     <button type="button" className="do-hub" aria-pressed={on} onClick={pick} title={tip}>
-      <span className={state === 'run' ? 'do-now' : undefined} style={donut}>
+      <span style={{ position: 'relative', display: 'grid', placeItems: 'center', width: 64, height: 64, borderRadius: '50%', background: ring }}>
         <span style={{ display: 'grid', placeItems: 'center', width: 48, height: 48, borderRadius: '50%', background: 'var(--surface-card)', font: '800 15px/1 var(--font-text)', color: 'var(--text-heading)' }}>
           {pct}%
         </span>
         {tick != null && (
           <span aria-hidden="true" style={{ position: 'absolute', inset: 0, transform: `rotate(${tick * 3.6}deg)`, pointerEvents: 'none' }}>
-            <span style={{ position: 'absolute', left: '50%', top: 0, width: 3, height: 9, marginLeft: -1.5, background: 'var(--text-heading)', boxShadow: '0 0 0 1px var(--surface-card)' }} />
+            <span style={{ position: 'absolute', left: '50%', top: 0, width: 4, height: 8, marginLeft: -2, background: 'var(--text-heading)', outline: '1px solid var(--surface-card)' }} />
           </span>
         )}
       </span>
-      <span style={{ display: 'flex', alignItems: 'center', gap: 6, font: '800 14px/1.2 var(--font-text)', color: 'var(--text-heading)', textAlign: 'center' }}>
-        {name}{sigma && <span className="do-tag">Σ</span>}
+      <span style={{ display: 'flex', alignItems: 'center', gap: 4, font: '800 14px/1.2 var(--font-text)', color: 'var(--text-heading)', textAlign: 'center' }}>
+        {name}
       </span>
-      {nys && <span className="do-pill" style={{ height: 22, background: 'var(--do-nys-bg)', color: 'var(--do-nys)', fontWeight: 800 }}>NYS</span>}
+      {nys && <span className="do-pill" style={{ background: 'var(--do-nys-bg)', color: 'var(--do-nys)', fontWeight: 800 }}>NYS</span>}
       {p && !nys && (
-        <span className="do-pill" style={{ height: 22, background: ahead ? 'var(--do-clo-bg)' : 'var(--do-red-bg)', color: ahead ? 'var(--do-clo)' : 'var(--do-red)', fontWeight: 800 }}>
-          {ahead ? '▲' : '▼'} {signedH(p.diff_h)} {ahead ? 'ahead' : 'delay'}
+        <span className="do-pill" style={{ background: ahead ? 'var(--do-clo-bg)' : 'var(--do-red-bg)', color: ahead ? 'var(--do-clo)' : 'var(--do-red)', fontWeight: 800 }}>
+          <Icon name={ahead ? 'arrow-up' : 'arrow-down'} size={12} strokeWidth={2.5} />{signedH(p.diff_h)} {ahead ? 'ahead' : 'delay'}
         </span>
       )}
-      <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2, font: '500 11px/1.25 var(--font-mono)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+      <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, font: '500 11px/1.25 var(--font-mono)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
         {span && <span>{span}</span>}
         {p && est > 0 && <span>{f2(p.actual_remain_h)}h left / {f2(est)}h</span>}
       </span>
-      {arrow}
     </button>
   );
 }

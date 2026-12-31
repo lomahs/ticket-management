@@ -19,6 +19,21 @@ export function BurndownCard({ target, file, phase, files }: { target: ReportTar
   const byId = new Map(files.map((f) => [f.id, f]));
   // Linked files with no Create plan stay out of Plan and Actual (2026-12-20): they are listed so the link gets fixed.
   const unplanned = (q.data?.chart.without_plan ?? []).map((id) => byId.get(id)).filter((f): f is Schemas['FileInfo'] => !!f);
+  const names = unplanned.map((f, index) => (
+    <span key={f.id}>{index > 0 && ', '}
+      <span title={f.name}>{target.group && f.epic + ' · '}{fileName(f.name)}</span>{f.function && ' (' + f.function + ')'}
+    </span>
+  ));
+  if (q.isSuccess && !q.data.chart.days.length) {
+    return (
+      <section aria-label="Burndown chart" className={names.length ? 'tc-warn' : 'muted'}>
+        {names.length ? <>
+          <Icon name="triangle-alert" size={14} />
+          <span role="status">Plan the Create step in Detail plan for {names}.</span>
+        </> : 'Link a file with in-scope cases to a planned function to see the burndown.'}
+      </section>
+    );
+  }
   return (
     <section className="card" aria-label="Burndown chart" style={{ minWidth: 0 }}>
       <div className="tc-bar">
@@ -44,13 +59,7 @@ export function BurndownCard({ target, file, phase, files }: { target: ReportTar
         {unplanned.length > 0 && (
           <div className="tc-warn" role="status">
             <Icon name="triangle-alert" size={14} />
-            <span>
-              No Create plan, not in the chart: {unplanned.map((f, index) => (
-                <span key={f.id}>{index > 0 && ', '}
-                  <span title={f.name}>{target.group && f.epic + ' · '}{fileName(f.name)}</span>{f.function && ' (' + f.function + ')'}
-                </span>
-              ))}
-            </span>
+            <span>No Create plan, not in the chart: {names}</span>
           </div>
         )}
         {q.isPending || !today ? <Loading /> : q.isError ? <QueryError error={q.error} />

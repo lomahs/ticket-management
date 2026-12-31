@@ -4,7 +4,6 @@ import { http, unwrap } from '../../../shared/api/client';
 import type { Schemas } from '../../../shared/api/types';
 
 export type DetailPlanView = Schemas['DetailPlanView'];
-export type DraftIn = Schemas['DraftBody'];
 
 export const detailPlanQuery = (epic: string) => ({
   queryKey: ['planning', 'detail', epic] as const,
@@ -15,12 +14,12 @@ export const detailPlanQuery = (epic: string) => ({
 // one shown, and a write never goes out alongside a cell still being saved
 const planScope = (epic: string) => ({ id: `detail-plan:${epic}` });
 
-/** Saves the draft; the plan that follows comes back. */
-export function useSaveDraft(epic: string) {
+/** Sends one PIC change so a queued pick cannot replace an earlier selection. */
+export function usePickPic(epic: string) {
   const qc = useQueryClient();
   return useMutation({
     scope: planScope(epic),
-    mutationFn: (body: DraftIn) => unwrap(http.PUT('/api/v1/planning/{epic}/detail', { params: { path: { epic } }, body })),
+    mutationFn: (body: Schemas['PicBody']) => unwrap(http.PATCH('/api/v1/planning/{epic}/detail/pic', { params: { path: { epic } }, body })),
     onSuccess: (v) => qc.setQueryData(detailPlanQuery(epic).queryKey, v),
   });
 }
@@ -67,7 +66,7 @@ export function usePushPlan(epic: string) {
   return useMutation({
     mutationKey: ['write', 'detail-plan'],
     scope: planScope(epic),
-    mutationFn: (body: PushBody) => unwrap(http.POST('/api/v1/planning/{epic}/detail/push', { params: { path: { epic } }, body })),
+    mutationFn: (body: Schemas['ReviewedPushBody']) => unwrap(http.POST('/api/v1/planning/{epic}/detail/push', { params: { path: { epic } }, body })),
     onSettled: () => qc.invalidateQueries(),
   });
 }

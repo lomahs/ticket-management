@@ -248,7 +248,6 @@ function OpenWork({ view, scope, status, missing, reach, set }: {
 }) {
   const [sort, setSort] = useState<SortBy<CaseKey> | null>(null);
   const selected = useMemo(() => status ? [status] : view.statuses.filter((s) => s.review), [status, view.statuses]);
-  const owes = (c: Schemas['CaseRow']) => lacksReason(c, view.needs_reason);
   const { cases, owing, lacking } = useMemo(() => {
     const keys = new Set(selected.map((s) => s.key));
     const near = view.cases.filter((c) => (!scope || c.scope_group === scope) && inReach(c, reach));
@@ -274,7 +273,7 @@ function OpenWork({ view, scope, status, missing, reach, set }: {
         <FilterChip label={`Missing data · ${lacking.length}`} tone="warn" pressed={missing === 'data'} disabled={missing !== 'data' && !lacking.length}
           onClick={() => set({ missing: missing === 'data' ? undefined : 'data' })} />
       </div>
-      <CaseTable rows={list} statuses={view.statuses} manageScope={view.manage_scope} missing={owes}
+      <CaseTable rows={list} statuses={view.statuses} manageScope={view.manage_scope} needsReason={view.needs_reason}
         sort={sort} onSort={(next) => { setSort(next); reset(); }}
         empty={status || missing ? 'No cases match. Clear the filters to see open work.' : 'Nothing outstanding in this file.'} />
       {pager}

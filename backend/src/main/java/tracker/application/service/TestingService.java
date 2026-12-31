@@ -165,7 +165,8 @@ public class TestingService {
     }
 
     /** @param loadedAt when the folder was last loaded; null when it was not since the app started */
-    public record SourceView(boolean manageScope, @Nullable String path, @Nullable String loadedAt, List<FileRow> files, List<String> phases) {
+    public record SourceView(boolean manageScope, @Nullable String path, @Nullable String loadedAt, List<FileRow> files, List<String> phases,
+                             @Nullable String unreadableFolder) {
     }
 
     public record ClearResult(String file, List<ClearBlock> blocks, int rows, @Nullable String error, @Nullable String token) {
@@ -305,7 +306,7 @@ public class TestingService {
                     f == null ? null : f.uploadedAt(), f == null ? null : f.uploadedBy(), f == null ? null : j.phaseOf(f),
                     suggestion(name, f, free), others, counted));
         }
-        return new SourceView(c.manageScope(), path, p == null ? null : p.loadedAt(), rows, j.phaseOrder());
+        return new SourceView(c.manageScope(), path, p == null ? null : p.loadedAt(), rows, j.phaseOrder(), p == null ? null : p.unreadableFolder());
     }
 
     private static @Nullable Suggestion suggestion(String name, @Nullable TestFile f, List<TestLinks.Candidate> free) {
@@ -370,14 +371,14 @@ public class TestingService {
         Preview previous = workspace.get(epic);
         Map<String, Path> paths = new TreeMap<>(TestingWorkspace.NAME_ORDER);
         Map<String, FileTime> modified = new HashMap<>();
-        list(dir, paths, modified);
+        String unreadable = list(dir, paths, modified);
         Map<String, Loaded> files = new ConcurrentHashMap<>();
         return new Batch(Kind.LOAD, List.copyOf(paths.keySet()), name -> {
             Loaded loaded = read(paths.get(name), manageScope);
             files.put(name, loaded);
             return loaded.error() == null ? FileProgress.state(name, State.DONE)
                     : FileProgress.failed(name, ToolIssue.failure(Code.FILE_ERROR, loaded.error()));
-        }, () -> workspace.publish(epic, previous, new Preview(path, Instant.now(clock).toString(), files, modified, UUID.randomUUID())));
+        }, () -> workspace.publish(epic, previous, new Preview(path, Instant.now(clock).toString(), files, modified, UUID.randomUUID(), unreadable)));
     }
 
     /** Stores the loaded files named, every loaded one with TOOL_DATA when none is named (R3), all or none; a file's link is kept. */
@@ -441,9 +442,14 @@ public class TestingService {
     public SourceView remove(AnkenScope scope, String epic, List<Long> fileIds) {
         return runs.exclusive(epic, () -> {
             List<TestFile> targets = selectedFiles(repo.files(epic), fileIds);
-            Preview current = preview(epic, repo.folder(epic));
-            Set<String> present = current == null ? Set.of()
-                    : current.files().keySet().stream().map(TestFileNames::key).collect(Collectors.toSet());
+            // A workbook can return between Load and Remove. Check all names once, without reading Excel.
+            String path = repo.folder(epic);
+            Map<String, Path> paths = new HashMap<>();
+            if (path != null) {
+                String unreadable = list(directory(path), paths, null);
+                if (unreadable != null) throw new Invalid("Cannot remove files. Could not read " + unreadable, "path");
+            }
+            Set<String> present = paths.keySet().stream().map(TestFileNames::key).collect(Collectors.toSet());
             for (TestFile file : targets) {
                 if (present.contains(TestFileNames.key(file.name()))) {
                     throw new Invalid(file.name() + " is still in the loaded folder", "files");
@@ -585,7 +591,7 @@ public class TestingService {
 
     /** All parents name existing links; only tracked Tasks are selectable and plan a file's Create step (CLAUDE.md, tracked tickets). */
     private record Jira(Map<String, Issue> parents, List<Issue> tasks, Map<String, List<String>> functions,
-                        Map<List<String>, Issue> creates, Map<String, String> phases, List<String> phaseOrder, Map<String, String> parentKeys) {
+                        Map<List<String>, Issue> creates, Map<String, String> phases, List<String> phaseOrder) {
         @Nullable String taskName(TestFile f) {
             Issue task = f.taskKey() == null ? null : parents.get(f.taskKey());
             return task == null ? f.taskName() : PhaseGroups.taskName(task.summary());
@@ -617,20 +623,16 @@ public class TestingService {
                 .sorted(java.util.Comparator.comparing((Issue t) -> PhaseGroups.taskName(t.summary()), TestingWorkspace.NAME_ORDER)).toList();
         Map<String, Set<String>> fns = new HashMap<>();
         Map<List<String>, Issue> creates = new HashMap<>();
-        Map<String, String> parentKeys = new HashMap<>();
         for (Issue i : all) {
             if (i.kind() != IssueKind.SUBTASK || !parents.containsKey(i.parentKey()) || blank(i.functionName())) continue;
-            parentKeys.put(i.key(), i.parentKey());
             if (i.step() == StepKind.CREATE && phases.containsKey(i.parentKey())) {
                 fns.computeIfAbsent(i.parentKey(), k -> new java.util.TreeSet<>(TestingWorkspace.NAME_ORDER)).add(i.functionName());
-            }
-            if (i.step() == StepKind.CREATE && phases.containsKey(i.parentKey())) {
                 creates.putIfAbsent(List.of(i.parentKey(), i.functionName()), i);
             }
         }
         Map<String, List<String>> functions = new HashMap<>();
         fns.forEach((k, v) -> functions.put(k, List.copyOf(v)));
-        return new Jira(parents, tasks, functions, creates, phases, st.phases(), parentKeys);
+        return new Jira(parents, tasks, functions, creates, phases, st.phases());
     }
 
     // ---- Tool: TOOL_DATA and Clear results ----
@@ -745,7 +747,7 @@ public class TestingService {
         Jira j = jira(epic);
         TestingConfig c = config(epic);
         Map<Long, List<TestCase>> cases = linkedCases(epic, linked);
-        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic, j);
+        Map<List<String>, List<MatrixLine>> lines = functionLines(details.readLines(scope, epic).lines(), j);
         return linked.stream().map(f -> {
             var fn = createLines(lines, f);
             Issue create = j.creates().get(List.of(f.taskKey(), f.functionName()));
@@ -1025,37 +1027,56 @@ public class TestingService {
     }
 
     /** The .xlsx files of the folder and its subfolders, as {@code test-management} found them: lock files (~$) and hidden ones left out. */
-    private static void list(Path dir, Map<String, Path> paths, Map<String, FileTime> modified) {
+    private static @Nullable String list(Path dir, Map<String, Path> paths, @Nullable Map<String, FileTime> modified) {
+        var visitor = new SimpleFileVisitor<Path>() {
+            @Nullable String unreadable;
+
+            @Override
+            public FileVisitResult preVisitDirectory(Path folder, BasicFileAttributes attrs) throws IOException {
+                if (!folder.equals(dir) && (folder.getFileName().toString().startsWith(".") || Files.isHidden(folder))) {
+                    return FileVisitResult.SKIP_SUBTREE;
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFile(Path f, BasicFileAttributes attrs) throws IOException {
+                String n = f.getFileName().toString();
+                if (attrs.isRegularFile() && n.toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")
+                        && !n.startsWith("~$") && !n.startsWith(".") && !Files.isHidden(f)) {
+                    String name = nameOf(dir, f);
+                    paths.put(name, f);
+                    if (modified != null) modified.put(name, attrs.lastModifiedTime());
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult visitFileFailed(Path f, IOException e) throws IOException {
+                if (f.equals(dir)) throw e;
+                String name = f.getFileName().toString();
+                if (name.startsWith(".") || Files.isHidden(f)) return FileVisitResult.CONTINUE;
+                // A failed workbook read does not establish absence. An unknown path may hide a whole subtree.
+                if (Files.isRegularFile(f, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    if (!name.startsWith("~$") && name.toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")) {
+                        paths.put(nameOf(dir, f), f);
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+                if (unreadable == null) unreadable = f.toString();
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path folder, IOException e) throws IOException {
+                return e == null ? FileVisitResult.CONTINUE : visitFileFailed(folder, e);
+            }
+        };
         try {
-            Files.walkFileTree(dir, new SimpleFileVisitor<>() {
-                @Override
-                public FileVisitResult preVisitDirectory(Path folder, BasicFileAttributes attrs) throws IOException {
-                    if (!folder.equals(dir) && (folder.getFileName().toString().startsWith(".") || Files.isHidden(folder))) {
-                        return FileVisitResult.SKIP_SUBTREE;
-                    }
-                    return FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public FileVisitResult visitFile(Path f, BasicFileAttributes attrs) throws IOException {
-                    String n = f.getFileName().toString();
-                    if (attrs.isRegularFile() && n.toLowerCase(java.util.Locale.ROOT).endsWith(".xlsx")
-                            && !n.startsWith("~$") && !n.startsWith(".") && !Files.isHidden(f)) {
-                        String name = nameOf(dir, f);
-                        paths.put(name, f);
-                        modified.put(name, attrs.lastModifiedTime());
-                    }
-                    return FileVisitResult.CONTINUE;
-                }
-
-                @Override
-                public FileVisitResult visitFileFailed(Path f, IOException e) throws IOException {
-                    if (f.equals(dir)) throw e;
-                    return FileVisitResult.CONTINUE; // a subfolder that cannot be read is left out
-                }
-            });
+            Files.walkFileTree(dir, visitor);
+            return visitor.unreadable;
         } catch (IOException e) {
-            throw new Invalid("The folder cannot be read: " + e.getMessage(), "path");
+            throw new Invalid("Cannot read " + dir + ": " + e.getMessage(), "path");
         }
     }
 
@@ -1116,14 +1137,11 @@ public class TestingService {
     }
 
     /** Resolve both local and Jira lines by their actual parent, even when Task names coincide. */
-    private Map<List<String>, List<MatrixLine>> functionLines(AnkenScope scope, String epic, Jira jira) {
-        var view = details.view(scope, epic);
-        Map<Long, String> rowTasks = new HashMap<>();
-        view.rows().forEach(r -> rowTasks.put(r.id(), r.taskKey()));
+    private static Map<List<String>, List<MatrixLine>> functionLines(List<MatrixLine> lines, Jira jira) {
         Map<List<String>, List<MatrixLine>> out = new LinkedHashMap<>();
-        for (MatrixLine l : view.lines()) {
+        for (MatrixLine l : lines) {
             if (l.step() == null || l.removed() || blank(l.function())) continue;
-            String key = l.issueKey() == null ? rowTasks.get(l.rowId()) : jira.parentKeys().get(l.issueKey());
+            String key = l.taskKey();
             // only a tracked Task plans a file's Create step (CLAUDE.md, tracked tickets)
             if (key != null && jira.phases().containsKey(key)) out.computeIfAbsent(List.of(key, l.function()), k -> new ArrayList<>()).add(l);
         }
@@ -1149,9 +1167,10 @@ public class TestingService {
         Jira j = known != null ? known : jira(epic);
         List<TestFile> linked = candidates.stream().filter(f -> include.test(j, f)).toList();
         if (linked.isEmpty()) return new LinkedFigures(List.of(), List.of(), d -> true);
-        WorkCalendar cal = context.load(scope).cal;
+        var read = details.readLines(scope, epic);
+        WorkCalendar cal = read.calendar();
         var cases = all == null ? linkedCases(epic, linked) : all;
-        Map<List<String>, List<MatrixLine>> lines = functionLines(scope, epic, j);
+        Map<List<String>, List<MatrixLine>> lines = functionLines(read.lines(), j);
         List<FunctionTests> out = new ArrayList<>();
         List<FunctionOption> options = new ArrayList<>();
         for (TestFile f : linked) {

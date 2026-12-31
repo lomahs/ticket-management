@@ -1,4 +1,5 @@
 import type { Schemas } from '../../../shared/api/types';
+import { fileName } from './file';
 
 type Case = Schemas['CaseRow'];
 
@@ -31,8 +32,10 @@ export type CaseKey = 'file_id' | 'sheet' | 'device' | 'case_no' | 'scope' | 'st
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 /** Sorted on one column, numbers in number order ("2" before "10"); blanks last either way; ties keep their order. */
-export function sortCases(cases: Case[], key: CaseKey, dir: 'asc' | 'desc'): Case[] {
+export function sortCases(cases: Case[], key: CaseKey, dir: 'asc' | 'desc', files?: ReadonlyMap<number, string>): Case[] {
+  const names = key === 'file_id' && files ? new Map([...files].map(([id, path]) => [id, fileName(path)])) : null;
   const text = (c: Case) => {
+    if (names) return names.get(c.file_id) ?? String(c.file_id);
     const v = c[key];
     return v == null ? '' : String(v);
   };

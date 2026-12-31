@@ -1316,6 +1316,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/planning/{epic}/detail/pic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["pickPic"];
+        trace?: never;
+    };
     "/api/v1/planning/{epic}/detail/push": {
         parameters: {
             query?: never;
@@ -3847,6 +3863,7 @@ export interface components {
             ref: string;
             removed: boolean;
             reporter_id: string | null;
+            required_slots: string[];
             /** Format: int64 */
             row_id: number | null;
             /** Format: double */
@@ -3855,6 +3872,7 @@ export interface components {
             step: string | null;
             subphase: string;
             summary: string;
+            task_key: string | null;
             /** Format: double */
             total_h: number;
         };
@@ -4192,6 +4210,12 @@ export interface components {
             /** Format: int32 */
             total: number;
         };
+        PicBody: {
+            member_id: string | null;
+            /** Format: int64 */
+            row_id?: number;
+            slot: string;
+        };
         PlanBlock: {
             card: components["schemas"]["TaskCard"];
             color_step: string;
@@ -4208,6 +4232,18 @@ export interface components {
             member_id: string;
             start: string;
         };
+        PlanCreate: {
+            assignee_id: string;
+            /** Format: double */
+            estimate_h: number | null;
+            parent: string;
+            planned_end: string | null;
+            planned_start: string | null;
+            ref: string;
+            request: components["schemas"]["JiraRequest"];
+            subtask: boolean;
+            summary: string;
+        };
         PlanIssue: {
             detail: string;
             field: string;
@@ -4216,11 +4252,18 @@ export interface components {
             /** Format: int64 */
             row_id: number | null;
         };
+        PlanReview: {
+            creates: components["schemas"]["PlanCreate"][];
+            revision: string;
+            updates: components["schemas"]["TicketChangePreview"][];
+        };
         PlanningPreview: {
             capacity: components["schemas"]["MemberCapacity"][];
             changes: components["schemas"]["ChangePreview"][];
+            unavailable: components["schemas"]["UnavailableMove"][];
         };
         PlanningPreviewIn: {
+            allow_unavailable?: boolean;
             changes: components["schemas"]["PlanChangeIn"][];
             start: string;
         };
@@ -4295,6 +4338,11 @@ export interface components {
             key: string;
             prefix: string | null;
             title: string;
+        };
+        ReviewedPushBody: {
+            force?: boolean;
+            refs?: string[] | null;
+            revision: string;
         };
         Rework: {
             /** Format: double */
@@ -4431,6 +4479,7 @@ export interface components {
             manage_scope: boolean;
             path: string | null;
             phases: string[];
+            unreadable_folder: string | null;
         };
         StartIn: {
             key: string;
@@ -4608,6 +4657,7 @@ export interface components {
             status: string;
             step: string | null;
             summary: string;
+            task_key: string | null;
             tone: string;
             worker_id: string | null;
         };
@@ -4800,6 +4850,10 @@ export interface components {
             /** @enum {string} */
             kind: "ios" | "printer" | "other";
             name: string;
+        };
+        UnavailableMove: {
+            key: string;
+            reason: string;
         };
         UpdateIn: {
             assignee_id?: string | null;
@@ -6931,7 +6985,9 @@ export interface operations {
     };
     push: {
         parameters: {
-            query?: never;
+            query?: {
+                anken?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7282,6 +7338,32 @@ export interface operations {
             };
         };
     };
+    pickPic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PicBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DetailPlanView"];
+                };
+            };
+        };
+    };
     pushDetailPlan: {
         parameters: {
             query?: never;
@@ -7291,9 +7373,9 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: {
+        requestBody: {
             content: {
-                "application/json": components["schemas"]["PushBody"];
+                "application/json": components["schemas"]["ReviewedPushBody"];
             };
         };
         responses: {
@@ -7329,7 +7411,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BatchPreview"];
+                    "application/json": components["schemas"]["PlanReview"];
                 };
             };
         };

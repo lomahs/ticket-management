@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { pickAnken } from './ankenSwitcher';
+import meBa from './fixtures/me-ba.json';
 import { renderApp, server } from './renderApp';
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -60,6 +62,25 @@ const live = (daily: string[]) => ({
   content: content('2026-10-07', 'Waiting for the card team'), live: true, captured_at: null, captured_by: null, today: '2026-10-07', auto_capture: '18:00', snapshots, daily_phases: daily,
 });
 
+const saved = { date: '2026-10-07', captured_at: '2026-10-07T16:25:00+07:00', captured_by: 'minh' };
+const captureFields = { captured_at: saved.captured_at, captured_by: saved.captured_by, snapshots: [saved, ...snapshots] };
+
+/** Hold the POST response until the test has switched anken or finished a live refetch. */
+function pauseCapture() {
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  let anken: string | null = null;
+  server.use(http.post('*/api/v1/daily/snapshots', async ({ request }) => {
+    anken = new URL(request.url).searchParams.get('anken');
+    await pending;
+    return HttpResponse.json({ ...live([]), ...captureFields });
+  }));
+  return { release, start: async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Capture' }));
+    await waitFor(() => expect(anken).toBe('PAY-1100'));
+  } };
+}
+
 describe('Daily Overview', () => {
   it('marks a cancelled function and leaves it out of the counts of its Task; the burndown says what was cancelled', async () => {
     const v = live([]);
@@ -88,6 +109,67 @@ describe('Daily Overview', () => {
     expect(within(card).getByRole('group', { name: 'Create: 1 of 1 done' })).toBeTruthy(); // the other function only
   });
 
+  it('uses the captured view without fetching the live day again', async () => {
+    let reads = 0;
+    server.use(
+      http.get('*/api/v1/daily', () => { reads++; return HttpResponse.json(live([])); }),
+      http.post('*/api/v1/daily/snapshots', () => HttpResponse.json({ ...live([]), ...captureFields })),
+    );
+    renderApp('/daily?anken=PAY-1100');
+    fireEvent.click(await screen.findByRole('button', { name: 'Capture' }));
+    await screen.findByText(/Captured the Daily Overview/);
+    expect(reads).toBe(1);
+    expect(screen.getByText(/Live · captured 16:25/)).toBeTruthy();
+  });
+
+  it('updates the original anken after switching to a cached anken during Capture', async () => {
+    const b = live([]);
+    b.content.epic = 'PAY-1300';
+    b.content.typed[0].note = 'Only in the second anken';
+    server.use(http.get('*/api/v1/daily', ({ request }) =>
+      HttpResponse.json(new URL(request.url).searchParams.get('anken') === b.content.epic ? b : live([]))));
+    const capture = pauseCapture();
+    const { queryClient } = renderApp('/daily?anken=PAY-1100');
+    const keyB = ['daily', b.content.epic, null];
+    queryClient.setQueryDefaults(['daily'], { staleTime: Infinity });
+    queryClient.setQueryData(keyB, b);
+    try {
+      await capture.start();
+      await pickAnken(b.content.epic);
+      await screen.findByText('Only in the second anken');
+    } finally { capture.release(); }
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(queryClient.getQueryData(keyB)).toEqual(b);
+    expect(screen.getByText('Only in the second anken')).toBeTruthy();
+    expect(screen.getByText('Live · not captured yet')).toBeTruthy();
+    expect(queryClient.getQueryData(['daily', 'PAY-1100', null])).toMatchObject(captureFields);
+    await pickAnken('PAY-1100');
+    expect(await screen.findByText(/Live · captured 16:25/)).toBeTruthy();
+  });
+
+  it('preserves newer content when a live refetch finishes during Capture', async () => {
+    const current = live([]);
+    let reads = 0;
+    server.use(http.get('*/api/v1/daily', () => { reads++; return HttpResponse.json(current); }));
+    const capture = pauseCapture();
+    const { queryClient } = renderApp('/daily?anken=PAY-1100');
+    const key = ['daily', 'PAY-1100', null];
+    try {
+      await capture.start();
+      current.content.typed[0].note = 'Updated during capture';
+      current.auto_capture = '19:00';
+      await queryClient.refetchQueries({ queryKey: key });
+      await screen.findByText('Updated during capture');
+      queryClient.setQueryData(['daily', 'PAY-1100', current.today], current);
+    } finally { capture.release(); }
+    await screen.findByText(/Live · captured 16:25/);
+    const expected = { ...current, ...captureFields };
+    expect(queryClient.getQueryData(key)).toEqual(expected);
+    expect(queryClient.getQueryData(['daily', 'PAY-1100', current.today])).toEqual(expected);
+    expect(screen.getByText('Updated during capture')).toBeTruthy();
+    expect(reads).toBe(2);
+  });
+
   it('shows the live day: Process, burndown, the Tasks as cards, the issues; a phase filters them; a note is saved', async () => {
     const asked: (string | null)[] = [];
     let note: unknown;
@@ -102,18 +184,21 @@ describe('Daily Overview', () => {
       http.put('*/api/v1/daily/notes/:key', async ({ request }) => { note = await request.json(); return HttpResponse.json({ key: 'PAY-1173', note: 'Send today' }); }),
     );
     const { router } = renderApp('/daily?anken=PAY-1100');
-    expect(await screen.findByRole('heading', { name: 'Payment flow revision' })).toBeTruthy();
+    await screen.findByRole('region', { name: 'Process' });
+    expect(screen.getByRole('heading', { level: 1, name: 'Daily overview' }).classList.contains('sr-only')).toBe(true);
+    expect(screen.queryByRole('heading', { name: 'Payment flow revision' })).toBeNull();
     expect(screen.getAllByText('62%').length).toBeGreaterThan(0);
-    expect(screen.getByText('+6.00h')).toBeTruthy();
+    const burn = within(screen.getByRole('region', { name: 'Effort burndown' }));
+    expect(burn.getByText('+6.00h delay')).toBeTruthy();
     expect(screen.getByText(/Live · not captured yet/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Capture' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Capture' }).title).toContain('18:00');
 
     // Process: All phases, then each phase; All is picked
     const proc = screen.getByRole('region', { name: 'Process' });
     const hubs = within(proc).getAllByRole('button', { pressed: false }).concat(within(proc).getAllByRole('button', { pressed: true }));
     expect(hubs).toHaveLength(3);
     expect(within(proc).getByRole('button', { name: /All phases/ }).getAttribute('aria-pressed')).toBe('true');
-    expect(within(proc).getByRole('button', { name: /Implement_Coding/ }).textContent).toContain('▼ +2.50h delay');
+    expect(within(proc).getByRole('button', { name: /Implement_Coding/ }).textContent).toContain('+2.50h delay');
     expect(within(screen.getByRole('region', { name: 'Effort burndown' })).getByText('All phases')).toBeTruthy();
 
     // Function overview: every phase; a Task opens by itself when something in it is late or in progress
@@ -154,7 +239,7 @@ describe('Daily Overview', () => {
     expect((dueNow.querySelector('.do-dot') as HTMLElement).style.background).toBe('var(--do-due)');
     expect(within(fo).getByRole('button', { name: 'WIP · 1d late' })).toBeTruthy(); // a late single ticket
     expect(within(fo).getByText(/do not follow the name rule/).textContent).toContain('2 sub-tasks');
-    expect(within(fo).getByRole('link', { name: 'Review in Ticket Check →' }).getAttribute('href')).toBe('/ticket-check?check=rule');
+    expect(within(fo).getByRole('link', { name: 'Review in Ticket Check' }).getAttribute('href')).toBe('/ticket-check?check=rule');
     // functions are sorted by their Create start
     const rows = within(fo).getAllByText(/^(Domestic card payment|Refund|Installments|Execute test case)$/).map((e) => e.textContent);
     expect(rows).toHaveLength(4);
@@ -188,22 +273,122 @@ describe('Daily Overview', () => {
     // a phase picked in Process filters the header, the burndown and the Function overview
     fireEvent.click(within(proc).getByRole('button', { name: /Implement_Coding/ }));
     await waitFor(() => expect(router.state.location.search).toMatchObject({ phase: 'Implement_Coding' }));
-    expect(screen.getByText('Progress · Implement_Coding')).toBeTruthy();
-    expect(screen.getByText('+2.50h')).toBeTruthy();
-    expect(screen.getByText('40.00h')).toBeTruthy();
-    expect(screen.getByText('37.50h')).toBeTruthy();
+    expect(burn.getByText('48%')).toBeTruthy();
+    expect(burn.getByText('+2.50h delay')).toBeTruthy();
+    expect(burn.getByText('40.00h')).toBeTruthy();
+    expect(burn.getByText('37.50h')).toBeTruthy();
+    expect(burn.queryByText('62%')).toBeNull();
     expect(within(screen.getByRole('region', { name: 'Effort burndown' })).getByText('Implement_Coding')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Function overview' })).queryByText('Design review')).toBeTruthy();
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Day' }), { target: { value: '2026-10-06' } });
-    expect(await screen.findByText('Past snapshot')).toBeTruthy();
-    expect(screen.getByText('not captured for this phase')).toBeTruthy();
+    expect(await screen.findByText(/Captured 18:00/)).toBeTruthy();
+    expect(screen.getByText('Not captured for this phase')).toBeTruthy();
     expect(asked).toContain('2026-10-06');
     expect(screen.queryByRole('button', { name: 'Capture' })).toBeNull();
     const past = screen.getByRole('region', { name: 'Issues' });
     fireEvent.click(within(past).getByRole('tab', { name: /QnA/ }));
     expect(within(past).getByText('Asked the card team', { selector: '.do-note' })).toBeTruthy(); // read-only
     expect(within(past).queryByRole('button', { name: /Edit note/ })).toBeNull();
+  });
+
+  it('offers today after a failed snapshot', async () => {
+    server.use(http.get('*/api/v1/daily', ({ request }) => new URL(request.url).searchParams.has('date')
+      ? HttpResponse.json({ code: 'not_found', detail: 'No capture', errors: [] }, { status: 404 })
+      : HttpResponse.json(live([]))));
+    const { router } = renderApp('/daily?anken=PAY-1100&date=2026-10-06');
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Show today' }));
+    await screen.findByRole('button', { name: 'Capture' });
+    expect(router.state.location.search).not.toHaveProperty('date');
+  });
+
+  it.each(['day', 'anken'])('keeps a placeholder only for the same anken and blocks Capture while changing %s', async (change) => {
+    let release = () => {};
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    let waiting = false;
+    server.use(http.get('*/api/v1/daily', async ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      if (q.has('date') || q.get('anken') === 'PAY-1300') {
+        waiting = true;
+        await pending;
+      }
+      return HttpResponse.json(live([]));
+    }));
+    renderApp('/daily?anken=PAY-1100');
+    const capture = await screen.findByRole('button', { name: 'Capture' });
+    try {
+      if (change === 'day') fireEvent.change(screen.getByLabelText('Day'), { target: { value: '2026-10-06' } });
+      else await pickAnken('PAY-1300');
+      await waitFor(() => expect(waiting).toBe(true));
+      if (change === 'day') {
+        expect(screen.getByText('Domestic card payment')).toBeTruthy();
+        expect(capture).toHaveProperty('disabled', true);
+      } else {
+        expect(screen.queryByText('Domestic card payment')).toBeNull();
+        expect(screen.queryByRole('button', { name: 'Capture' })).toBeNull();
+      }
+    } finally { release(); }
+  });
+
+  it('falls back to all rows when the selected Task chip disappears and skips resolved ticket due dates', async () => {
+    const v = live([]);
+    server.use(http.get('*/api/v1/daily', () => HttpResponse.json(v)));
+    const { queryClient } = renderApp('/daily?anken=PAY-1100');
+    fireEvent.click(await screen.findByRole('button', { name: '1 sub-task late' }));
+    expect(screen.queryByText(/Requirement study · PAY-1161/)).toBeNull();
+    v.content.groups[1].sub_phases[2] = task('PAY-1160', 'Requirement study', {
+      tickets: [ticket('PAY-1161', 'an'), ticket('PAY-1163', 'an', 'Glossary', { status: 'R', planned_end: v.today })],
+    });
+    await queryClient.invalidateQueries({ queryKey: ['daily'] });
+    await waitFor(() => expect(screen.queryByRole('button', { name: '1 sub-task late' })).toBeNull());
+    expect(screen.getByText(/Requirement study · PAY-1161/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Resolved' }).title).not.toContain('due today');
+  });
+
+  it('resets issue filters on click and moves focus and selection with arrow keys', async () => {
+    const v = live([]);
+    v.content.typed.push({ ...v.content.typed[1], key: 'PAY-999', type: 'bug', summary: 'Card was rejected' });
+    server.use(http.get('*/api/v1/daily', () => HttpResponse.json(v)));
+    renderApp('/daily?anken=PAY-1100');
+    const issues = within(await screen.findByRole('region', { name: 'Issues' }));
+    fireEvent.click(issues.getByRole('button', { name: /^JM/ }));
+    const bugs = issues.getByRole('tab', { name: /Bugs/ });
+    fireEvent.click(bugs);
+    expect(issues.getByText('Card was rejected')).toBeTruthy();
+    fireEvent.click(issues.getByRole('button', { name: /^FPT/ }));
+    fireEvent.keyDown(bugs, { key: 'ArrowRight' });
+    const qna = issues.getByRole('tab', { name: /QnA/, selected: true });
+    expect(document.activeElement).toBe(qna);
+    expect(issues.getByText('PAY-1171')).toBeTruthy();
+    fireEvent.keyDown(qna, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(bugs);
+  });
+
+  it('lets read-only users expand a long note in place and discover the auto-capture time', async () => {
+    const v = live([]);
+    v.content.typed[0].note = 'Waiting for the card team. '.repeat(20).trim();
+    server.use(http.get('*/api/v1/daily', () => HttpResponse.json(v)), http.get('*/api/v1/me', () => HttpResponse.json(meBa)));
+    renderApp('/daily?anken=PAY-1100');
+    const issues = within(await screen.findByRole('region', { name: 'Issues' }));
+    const note = issues.getByRole('button', { name: /Waiting for the card team/, expanded: false });
+    fireEvent.click(note);
+    expect(note.getAttribute('aria-expanded')).toBe('true');
+    expect(issues.getAllByText(v.content.typed[0].note)).toHaveLength(1);
+    fireEvent.click(note);
+    expect(note.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('button', { name: 'Capture' })).toBeNull();
+    fireEvent.focus(screen.getByText(/Live · not captured yet/));
+    expect(screen.getByRole('tooltip').textContent).toContain('18:00');
+  });
+
+  it('closes a note editor with Escape at document level', async () => {
+    server.use(http.get('*/api/v1/daily', () => HttpResponse.json(live([]))));
+    renderApp('/daily?anken=PAY-1100');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit note on PAY-1173' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows only the Daily phases in Process, and an unknown phase falls back to all phases', async () => {
@@ -213,6 +398,28 @@ describe('Daily Overview', () => {
     expect(within(proc).queryByRole('button', { name: /Prepare/ })).toBeNull();
     expect(within(proc).getByRole('button', { name: /All phases/ }).getAttribute('aria-pressed')).toBe('true');
     expect(within(screen.getByRole('region', { name: 'Function overview' })).getByText('Domestic card payment')).toBeTruthy();
+  });
+
+  it('keeps zero hours ahead for a done phase and uses a Lucide arrow', async () => {
+    const v = live([]);
+    v.content.burndowns.push({ phase: 'Prepare', chart, progress: progress(100, 0, 0) });
+    server.use(http.get('*/api/v1/daily', () => HttpResponse.json(v)));
+    renderApp('/daily?anken=PAY-1100&phase=Prepare');
+    const proc = within(await screen.findByRole('region', { name: 'Process' }));
+    const done = proc.getByRole('button', { name: /Prepare/, pressed: true });
+    expect(within(done).getByText('+0.00h ahead').querySelector('svg')).toBeTruthy();
+    const burn = within(screen.getByRole('region', { name: 'Effort burndown' }));
+    expect(burn.getByText('+0.00h ahead')).toBeTruthy();
+    expect(burn.getByText('100%')).toBeTruthy();
+  });
+
+  it('never substitutes the anken totals for a phase without a chart', async () => {
+    server.use(http.get('*/api/v1/daily', () => HttpResponse.json(live([]))));
+    renderApp('/daily?anken=PAY-1100&phase=Prepare');
+    const burn = within(await screen.findByRole('region', { name: 'Effort burndown' }));
+    expect(burn.getByText('Prepare')).toBeTruthy();
+    expect(burn.queryByText('62%')).toBeNull();
+    expect(burn.queryByText(/106.00h/)).toBeNull();
   });
 
   it('says NYS for a phase not started with nothing ahead or behind', async () => {
@@ -231,7 +438,7 @@ describe('Daily Overview', () => {
     server.use(http.get('*/api/v1/daily', () => HttpResponse.json(live(['UAT']))));
     renderApp('/daily?anken=PAY-1100');
     const fo = await screen.findByRole('region', { name: 'Function overview' });
-    expect(within(fo).getByText('No phase to show. Pick the phases in Settings → Structure.')).toBeTruthy();
+    expect(within(fo).getByText('No phase to show. Pick the phases in Structure under Settings.')).toBeTruthy();
     expect(within(fo).queryByRole('button', { name: /^Payment flow revision/ })).toBeNull();
   });
 
@@ -272,7 +479,9 @@ describe('Daily Overview', () => {
     const alpha = within(fo.getByText('Alpha').closest<HTMLElement>('.do-row')!);
     expect(alpha.getByText('Done')).toBeTruthy();
     expect(alpha.getByLabelText(/^With JM, reviewing · Tanaka\./).textContent).toBe('JM');
-    expect(alpha.getByRole('button', { name: 'JM Review · Resolved · due today' })).toBeTruthy();
+    const resolved = alpha.getByRole('button', { name: 'JM Review · Resolved' });
+    expect(resolved.title).not.toContain('due today');
+    expect(resolved.querySelector('.do-now')?.textContent).toBe('T');
   });
 
   it('filters a Task card to its late functions, or to those in progress, from its chips; a second click shows all again', async () => {

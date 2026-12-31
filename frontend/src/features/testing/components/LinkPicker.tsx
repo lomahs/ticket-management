@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, IconButton, Select } from '../../../shared/ds';
 
@@ -80,20 +80,27 @@ export function UploadQuestion({ count, tasks, phases, busy, link, close }: Opti
 }) {
   const [phase, setPhase] = useState('');
   const [task, setTask] = useState('');
+  const phaseId = useId();
+  const taskId = useId();
+  const prompt = useRef<HTMLElement>(null);
+  useEffect(() => { prompt.current?.querySelector('select')?.focus(); }, []);
+  const available = tasks.filter((t) => t.phase === phase);
   return (
-    <section className="tc-tool-line tc-ask" aria-label="Link the files just uploaded" style={{ padding: '8px 12px' }}
+    <section ref={prompt} className="tc-tool-line tc-ask" aria-label="Link the files just uploaded" style={{ padding: 'var(--space-2) var(--space-3)' }}
       onKeyDown={(e) => { if (e.key === 'Escape' && !busy) close(); }}>
       <span>Link the {count === 1 ? 'file' : `${count} files`} just uploaded</span>
-      <select autoFocus className="tc-select" aria-label="Phase of the files just uploaded" disabled={busy} value={phase}
-        onChange={(e) => { setPhase(e.target.value); setTask(''); }}>
-        <option value="">Pick a Phase</option>
-        {phases.map((p) => <option key={p}>{p}</option>)}
-      </select>
-      <select className="tc-select" aria-label="Task of the files just uploaded" disabled={busy || !phase} value={task}
-        onChange={(e) => setTask(e.target.value)}>
-        <option value="">Task (optional)</option>
-        {taskOptions(tasks, phase)}
-      </select>
+      <div className="tc-link-pair">
+        <label htmlFor={phaseId}>Phase</label>
+        <Select size="sm" id={phaseId} aria-label="Phase of the files just uploaded" disabled={busy} value={phase}
+          style={{ width: 144 }} onChange={(value) => { setPhase(value); setTask(''); }}
+          options={[{ value: '', label: 'Pick a phase' }, ...phases.map((p) => ({ value: p, label: p }))]} />
+      </div>
+      <div className="tc-link-pair">
+        <label htmlFor={taskId}>Task</label>
+        <Select size="sm" id={taskId} aria-label="Task of the files just uploaded" disabled={busy || !phase} value={task}
+          style={{ width: 212 }} title={available.find((t) => t.key === task)?.summary} onChange={setTask}
+          options={[{ value: '', label: 'Task (optional)' }, ...available.map((t) => ({ value: t.key, label: taskLabel(t, available) }))]} />
+      </div>
       <Button size="sm" disabled={busy || !phases.includes(phase)} onClick={() => link(phase, task)}>Link</Button>
       <Button appearance="subtle" size="sm" disabled={busy} onClick={close}>Not now</Button>
       {!phases.length && <span className="eyebrow">Declare phases in Settings › Phase &amp; Task first.</span>}

@@ -46,7 +46,7 @@ public class PlanningApi {
     }
 
     public record PlanningPreviewIn(@NotNull @Pattern(regexp = Formats.DATE, message = Formats.DATE_MESSAGE) String start,
-                                    @NotNull List<@NotNull @Valid PlanChangeIn> changes) {
+                                    @NotNull List<@NotNull @Valid PlanChangeIn> changes, boolean allowUnavailable) {
     }
 
     public record PlanningPushIn(@NotNull List<@NotNull @Valid PlanChangeIn> changes) {
@@ -64,12 +64,12 @@ public class PlanningApi {
     @PostMapping("/preview")
     public PlanningPreview preview(@RequestBody @Valid PlanningPreviewIn body, @RequestParam(required = false) @Nullable String anken,
                                    Viewer viewer) {
-        return planning.preview(scopes.scope(viewer, anken), body.start(), body.changes().stream().map(PlanChangeIn::change).toList());
+        return planning.preview(scopes.scope(viewer, anken), body.start(), body.changes().stream().map(PlanChangeIn::change).toList(), body.allowUnavailable());
     }
 
     @Requires(feature = Feature.PLANNING, level = Level.WRITE)
     @PostMapping("/push")
-    public KeysOut push(@RequestBody @Valid PlanningPushIn body, Viewer viewer) {
-        return new KeysOut(planning.push(viewer, scopes.scope(viewer, null), body.changes().stream().map(PlanChangeIn::change).toList()));
+    public KeysOut push(@RequestBody @Valid PlanningPushIn body, @RequestParam(required = false) @Nullable String anken, Viewer viewer) {
+        return new KeysOut(planning.push(viewer, scopes.scope(viewer, anken), body.changes().stream().map(PlanChangeIn::change).toList()));
     }
 }

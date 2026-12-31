@@ -9,7 +9,7 @@ const line = (over: Partial<Line>): Line => ({
   ref: '1:create', row_id: 1, issue_key: null, phase: 'ITA', function: 'Login', step: 'create', summary: '[PAY] Login – Create', pic_id: 'an',
   reporter_id: 'minh', total_h: 8, spent_h: 0, planned_h: 8, not_yet_h: 0, start: '2026-10-12', end: '2026-10-13', cells: [], logged: [],
   closed: false, pending: false, out_of_order: false, removed: false, edited: false, function_order: null, cancelled: false, plan_estimate_h: 8, plan_h: 8, plan_not_yet_h: 0,
-  subphase: 'Create test case', pic_slot: 'ba', linked_row_id: null, actual_remaining_h: null, ...over,
+  task_key: 'PAY-1102', required_slots: ['pic_ba'], subphase: 'Create test case', pic_slot: 'ba', linked_row_id: null, actual_remaining_h: null, ...over,
 });
 /** A problem: `message` names its row or line ("{subject}: {detail}"), `detail` does not. */
 const issue = (over: Partial<Issue> & { message: string }): Issue => ({ row_id: null, ref: null, field: 'task',
@@ -17,7 +17,7 @@ const issue = (over: Partial<Issue> & { message: string }): Issue => ({ row_id: 
 const view = (lines: Line[], issues: Issue[]) => ({ lines, issues } as unknown as DetailPlanView);
 
 const create = line({});
-const balr = line({ ref: '1:balr', step: 'balr', summary: '[PAY] Login – BAL Review', pic_slot: 'bal' });
+const balr = line({ ref: '1:balr', step: 'balr', summary: '[PAY] Login – BAL Review', pic_slot: 'bal', required_slots: ['pic_ba', 'pic_bal'] });
 const jira = line({ ref: 'PAY-9001', row_id: null, issue_key: 'PAY-9001', step: null, function: 'Export', summary: '[PAY] Export', pending: true });
 const lines = [create, balr, jira,
   line({ ref: 'PAY-9002', row_id: null, issue_key: 'PAY-9002', summary: 'not pending' }),
@@ -55,9 +55,9 @@ describe('pushTable', () => {
     expect(t.rows[0].checks.task).toEqual(['choose a Task']);
   });
 
-  it('puts the problem of a slot whose step is not picked on the picked steps of its row', () => {
+  it('checks only slots required by the picked steps', () => {
     const t = pushTable(view(lines, [issue({ row_id: 1, field: 'pic_bal', message: 'Row 1 (Login): pick a BAL' })]), ['1:create']);
-    expect(t.rows[0].checks.pic).toEqual(['pick a BAL']); // the push of Create alone is refused for it
+    expect(t.rows[0].checks.pic).toEqual([]);
   });
 
   it('keeps to the picked lines and lists the problems about no line apart', () => {

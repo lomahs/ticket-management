@@ -451,6 +451,28 @@ class AnkenScopeApiTest extends ApiTestSupport {
     }
 
     @Test
+    void ganttPreviewReportsEachInvalidMoveAndStillPreviewsValidOnes() throws Exception {
+        String day = "2026-10-12";
+        Issue sample = issues.findByKey(PAY_1100_SUBTASK).orElseThrow();
+        issues.save(new Issue("PAY-9090", sample.project(), sample.epicKey(), sample.parentKey(), sample.kind(), "Undated",
+                sample.phase(), sample.status(), "an", null, null, 3, 3, day, sample.jiraStatus(), null, "Undated", null, List.of(), List.of()));
+        var missingDates = Map.of("key", "PAY-9090", "start", day, "member_id", "an");
+        var outsider = Map.of("key", "PAY-1262", "start", day, "member_id", OUTSIDER);
+        var unknown = Map.of("key", "PAY-1211", "start", day, "member_id", "unknown");
+        var valid = Map.of("key", PAY_1100_SUBTASK, "start", day, "member_id", "an");
+        var preview = call(json(post("/api/v1/planning/preview?anken=PAY-1100"), Map.of("start", day,
+                "allow_unavailable", true, "changes", List.of(missingDates, outsider, unknown, valid)))).json();
+        assertThat(preview.at("/changes/0/key").asText()).isEqualTo(PAY_1100_SUBTASK);
+        assertThat(preview.path("unavailable").findValuesAsText("key")).containsExactly("PAY-9090", "PAY-1262", "PAY-1211");
+        assertThat(preview.at("/unavailable/0/reason").asText()).contains("no plan");
+        assertThat(preview.at("/unavailable/1/reason").asText()).contains("not a member");
+        assertThat(preview.at("/unavailable/2/reason").asText()).contains("Unknown member");
+        for (var invalid : List.of(missingDates, outsider, unknown)) {
+            problem(call(json(post("/api/v1/planning/push?anken=PAY-1100"), Map.of("changes", List.of(valid, invalid)))), 422, "invalid");
+        }
+    }
+
+    @Test
     void planningAndNewFunctionsNeedMembersOfTheAnken() throws Exception {
         JsonNode e = problem(call(json(post("/api/v1/planning/preview"), Map.of("start", "2026-10-05",
                 "changes", List.of(Map.of("key", "PAY-1262", "start", "2026-10-11", "member_id", OUTSIDER))))), 422, "invalid");

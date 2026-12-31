@@ -29,7 +29,7 @@ const PEOPLE = [
 const TASK = { key: 'PAY-1102', summary: '[PAY][LocalTask] ITA Create test case', name: 'ITA Create test case', phase: 'ITA' };
 const LOGIN = { id: 1, epic_key: 'PAY-1100', position: 0, phase: 'ITA', subphase: 'Create test case', function_name: 'Login', steps: 5, effort_h: 8,
   ba_id: null, bal_id: null, jm_id: null, task_key: 'PAY-1102', pushed_at: null };
-const RUN = { ...LOGIN, id: 2, position: 1, subphase: 'Execute', function_name: 'Run', steps: null, effort_h: 16, ba_id: 'an' };
+const RUN = { ...LOGIN, task_key: 'PAY-1103', id: 2, position: 1, subphase: 'Execute', function_name: 'Run', steps: null, effort_h: 16, ba_id: 'an' };
 
 /** The onboarding record and its members, plus whatever the test adds; progress saves are recorded. */
 function onboarding(over: Partial<typeof ONB> = {}) {
@@ -57,7 +57,7 @@ function members() {
 describe('detail plan', () => {
   /** A line of the matrix: a step of a row not in Jira yet (row set) or a sub-task in Jira (key set). */
   const base = (ref: string, row: number | null, step: string | null, summary: string, total: number, over: Record<string, unknown> = {}) => ({
-    ref, row_id: row, issue_key: null as string | null, phase: 'ITA', function: row === 2 ? 'Run' : 'Login', step, summary, pic_id: null as string | null,
+    ref, row_id: row, issue_key: null as string | null, task_key: row === 2 ? 'PAY-1103' : 'PAY-1102', required_slots: ['pic_ba'], phase: 'ITA', function: row === 2 ? 'Run' : 'Login', step, summary, pic_id: null as string | null,
     reporter_id: null as string | null, total_h: total, spent_h: 0, planned_h: 0, not_yet_h: total, start: null as string | null, end: null as string | null,
     cells: [] as { day: string; hours: number; auto: boolean }[], logged: [] as { day: string; hours: number; auto: boolean }[], closed: false,
     pending: false, out_of_order: false, removed: false, edited: false, function_order: null, cancelled: false,
@@ -101,6 +101,48 @@ describe('detail plan', () => {
         { key: 'PAY-1300', title: 'Refund', subphase: null, function: null, hours: 3, other: true }] }],
   };
 
+  it('restores focus on Escape from action and filter menus', async () => {
+    onboarding();
+    members();
+    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView())));
+    renderApp('/planning/detail?anken=PAY-1100');
+    const more = await screen.findByRole('button', { name: 'More' });
+    fireEvent.click(more);
+    const menu = screen.getByRole('menu', { name: 'More' });
+    expect(menu.contains(document.activeElement)).toBe(true);
+    screen.getByRole('menuitem', { name: 'Clear all' }).focus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.activeElement).toBe(more);
+    const filter = screen.getByRole('button', { name: 'PIC' });
+    fireEvent.click(filter);
+    within(screen.getByRole('group', { name: 'PIC' })).getAllByRole('checkbox')[0].focus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.activeElement).toBe(filter);
+  });
+
+  it('groups new sub-tasks by Task and shows the Jira assignee, effort and dates', async () => {
+    onboarding();
+    members();
+    const lines = planned.lines.map((line) => ({ ...line, pic_id: 'an', start: '2026-10-12', end: '2026-10-14' }));
+    server.use(
+      http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ rows: [{ ...LOGIN, bal_id: 'minh' }, RUN], lines }))),
+      http.post('*/api/v1/planning/PAY-1100/detail/push/preview', () => HttpResponse.json({
+        revision: 'reviewed', updates: [], creates: lines.map((l) => ({ ref: l.ref, parent: l.task_key, summary: l.summary, subtask: true,
+          assignee_id: 'minh', estimate_h: 4, planned_start: '2026-10-19', planned_end: '2026-10-20' })),
+      })),
+    );
+    const { queryClient } = renderApp('/planning/detail?anken=PAY-1100');
+    fireEvent.click(await screen.findByRole('button', { name: 'Review push' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Push review' }));
+    await act(async () => {
+      queryClient.setQueryData(['planning', 'detail', 'PAY-1100'], detailView({ lines: lines.map((l) => ({ ...l, pic_id: null })) }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(dialog.getAllByRole('heading', { name: /PAY-110[23]/ })).toHaveLength(2);
+    const review = within(dialog.getByRole('row', { name: /Login – BAL Review/ }));
+    for (const text of ['Minh', '4.00h', '2026/10/19', '2026/10/20']) expect(review.getByText(text)).toBeTruthy();
+  });
+
   it('highlights the people picked by hand and clears the plan with or without them', async () => {
     const clears: string[] = [];
     onboarding({ step: 5 });
@@ -125,6 +167,7 @@ describe('detail plan', () => {
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Clear all' }));
     const dialog = await screen.findByRole('dialog', { name: 'Clear the plan' });
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
     fireEvent.click(within(dialog).getByRole('button', { name: 'Clear all' }));
     await waitFor(() => expect(clears).toEqual(['true', 'false']));
     expect(await screen.findByText('Plan cleared')).toBeTruthy();
@@ -162,14 +205,14 @@ describe('detail plan', () => {
   });
 
   it('assigns members and shows the plan with the effort per member per day above it', async () => {
-    let saved: { assigns: Record<string, unknown>[] } | null = null;
+    let saved: unknown;
     onboarding({ step: 5 });
     members();
     server.use(
       http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ problems: ['Row 1 (Login): pick a BA'],
         issues: [{ row_id: 1, ref: null, field: 'pic_ba', message: 'Row 1 (Login): pick a BA', detail: 'pick a BA' }] }))),
-      http.put('*/api/v1/planning/PAY-1100/detail', async ({ request }) => {
-        saved = await request.json() as typeof saved;
+      http.patch('*/api/v1/planning/PAY-1100/detail/pic', async ({ request }) => {
+        saved = await request.json();
         return HttpResponse.json(detailView({ rows: [{ ...LOGIN, ba_id: 'an' }, RUN], ...planned }));
       }),
     );
@@ -190,7 +233,7 @@ describe('detail plan', () => {
     fireEvent.click(within(table).getByRole('button', { name: 'Close' }));
     expect(screen.getByRole('row', { name: '[PAY] Login – BAL Review' })).toBeTruthy(); // one line per step, named by the name rules
     fireEvent.change(screen.getByLabelText('PIC, [PAY] Login – Create'), { target: { value: 'an' } });
-    await waitFor(() => expect(saved).toEqual({ order: [1, 2], assigns: [{ row_id: 1, ba_id: 'an', bal_id: null, jm_id: null }, { row_id: 2, ba_id: 'an', bal_id: null, jm_id: null }] }));
+    await waitFor(() => expect(saved).toEqual({ row_id: 1, slot: 'ba', member_id: 'an' }));
     const runRow = await screen.findByRole('row', { name: '[PAY] Run' });
     await waitFor(() => expect(within(runRow).getByLabelText('Start, [PAY] Run').textContent).toBe('10/12'));
     expect(within(runRow).getByLabelText('End, [PAY] Run').textContent).toBe('10/14');
@@ -330,6 +373,66 @@ describe('detail plan', () => {
     expect(screen.getByRole('columnheader', { name: 'Actual remaining' })).toBeTruthy();
   });
 
+  it('refreshes a stale push review and requires another confirmation', async () => {
+    onboarding();
+    members();
+    const sent: unknown[] = [];
+    let reviews = 0;
+    server.use(
+      http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView())),
+      http.post('*/api/v1/planning/PAY-1100/detail/push/preview', () => HttpResponse.json({
+        revision: String(++reviews), updates: [], creates: [{ ref: '2', summary: 'Run ' + reviews, subtask: true, parent: TASK.key }],
+      })),
+      http.post('*/api/v1/planning/PAY-1100/detail/push', async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json({ code: 'conflict', detail: 'Changed' }, { status: 409 });
+      }),
+    );
+    renderApp('/planning/detail?anken=PAY-1100');
+    fireEvent.click(await screen.findByRole('button', { name: 'Review push' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Push to Jira' }));
+    await waitFor(() => expect(reviews).toBe(2));
+    const dialog = within(screen.getByRole('dialog', { name: 'Push review' }));
+    expect(dialog.getByText(/plan changed/i)).toBeTruthy();
+    expect(dialog.getByText('Run 2')).toBeTruthy();
+    expect(sent).toEqual([{ refs: null, force: false, revision: '1' }]);
+  });
+
+  it('separates identical Task labels and function names by Task key', async () => {
+    onboarding();
+    members();
+    const lines = ['PAY-1102', 'PAY-1103'].map((task_key, i) => ({
+      ...REFUND, task_key, issue_key: 'PAY-' + (1201 + i), ref: 'PAY-' + (1201 + i),
+    }));
+    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ rows: [], lines }))));
+    renderApp('/planning/detail?anken=PAY-1100');
+    expect(await screen.findAllByRole('row', { name: 'Function Refund' })).toHaveLength(2);
+    fireEvent.click(screen.getAllByLabelText('Pick Refund')[0]);
+    expect(screen.getByText('1 function selected')).toBeTruthy();
+    expect(screen.getAllByLabelText('Pick Refund')[1]).toHaveProperty('checked', false);
+  });
+
+  it('queues rapid picks as independent slot changes', async () => {
+    onboarding();
+    members();
+    const sent: unknown[] = [];
+    server.use(
+      http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView())),
+      http.patch('*/api/v1/planning/PAY-1100/detail/pic', async ({ request }) => {
+        sent.push(await request.json());
+        if (sent.length === 1) return HttpResponse.json({ detail: 'First pick failed' }, { status: 422 });
+        return HttpResponse.json(detailView());
+      }),
+    );
+    renderApp('/planning/detail?anken=PAY-1100');
+    fireEvent.change(await screen.findByLabelText('PIC, [PAY] Login – Create'), { target: { value: 'an' } });
+    fireEvent.change(screen.getByLabelText('PIC, [PAY] Login – BAL Review'), { target: { value: 'minh' } });
+    await waitFor(() => expect(sent).toEqual([
+      { row_id: 1, slot: 'ba', member_id: 'an' }, { row_id: 1, slot: 'bal', member_id: 'minh' },
+    ]));
+    expect(screen.getByText('First pick failed')).toBeTruthy();
+  });
+
   it('force pushes past what stands before the push', async () => {
     const sent: unknown[] = [];
     onboarding({ step: 5 });
@@ -337,7 +440,7 @@ describe('detail plan', () => {
     server.use(
       http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ push_blockers: ['[PAY] Run: 16h not planned yet'],
         issues: [{ row_id: null, ref: '2', field: 'not_yet', message: '[PAY] Run: 16h not planned yet', detail: '16h not planned yet' }] }))),
-      http.post('*/api/v1/planning/PAY-1100/detail/push/preview', async ({ request }) => { sent.push(['preview', await request.json()]); return HttpResponse.json({ updates: [], creates: [] }); }),
+      http.post('*/api/v1/planning/PAY-1100/detail/push/preview', async ({ request }) => { sent.push(['preview', await request.json()]); return HttpResponse.json({ updates: [], creates: [], revision: 'reviewed' }); }),
       http.post('*/api/v1/planning/PAY-1100/detail/push', async ({ request }) => { sent.push(['push', await request.json()]); return HttpResponse.json({ updated: [], created: {} }); }),
     );
     renderApp('/planning/detail?anken=PAY-1100');
@@ -349,7 +452,7 @@ describe('detail plan', () => {
     const review = await screen.findByRole('dialog', { name: 'Push review' });
     expect(within(review).getByRole('note', { name: 'Forced' }).textContent).toContain('Run: 16h not planned yet');
     fireEvent.click(within(review).getByRole('button', { name: 'Push to Jira' }));
-    await waitFor(() => expect(sent).toEqual([['preview', { refs: null, force: true }], ['push', { refs: null, force: true }]]));
+    await waitFor(() => expect(sent).toEqual([['preview', { refs: null, force: true }], ['push', { refs: null, force: true, revision: 'reviewed' }]]));
   });
 
   it('picks every step of a function with its box, and shows when only some are', async () => {
@@ -457,7 +560,7 @@ describe('detail plan', () => {
     members();
     server.use(
       http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView())),
-      http.post('*/api/v1/planning/PAY-1100/detail/push/preview', async ({ request }) => { sent.push(await request.json()); return HttpResponse.json({ updates: [], creates: [] }); }),
+      http.post('*/api/v1/planning/PAY-1100/detail/push/preview', async ({ request }) => { sent.push(await request.json()); return HttpResponse.json({ updates: [], creates: [], revision: 'reviewed' }); }),
     );
     renderApp('/planning/detail?anken=PAY-1100');
     fireEvent.click(await screen.findByLabelText('Pick [PAY] Login – BAL Review'));
@@ -1144,7 +1247,7 @@ describe('detail plan', () => {
       }))),
       http.post('*/api/v1/planning/PAY-1100/detail/push/preview', ({ request }) => {
         allowed = new URL(request.url).searchParams.get('allow_over_day');
-        return HttpResponse.json({ updates: [], creates: [] });
+        return HttpResponse.json({ updates: [], creates: [], revision: 'reviewed' });
       }),
     );
     renderApp('/planning/detail?anken=PAY-1100');
@@ -1166,7 +1269,7 @@ describe('detail plan', () => {
       lines: [{ ...REFUND, pending: true }] });
     server.use(
       http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(view)),
-      http.post('*/api/v1/planning/PAY-1100/detail/push/preview', () => HttpResponse.json({ updates: [], creates: [] })),
+      http.post('*/api/v1/planning/PAY-1100/detail/push/preview', () => HttpResponse.json({ updates: [], creates: [], revision: 'reviewed' })),
       http.post('*/api/v1/planning/PAY-1100/detail/push', () => { pushes++; return HttpResponse.json({ updated: [], created: {} }); }),
     );
     renderApp('/planning/detail?anken=PAY-1100');
@@ -1196,7 +1299,7 @@ describe('detail plan', () => {
     onboarding({ step: 5 });
     members();
     const jira = (key: string, task: string, step: string) => mline(key, null, step, `[PAY][${task}]_Book-Search_${step}`, 4,
-      { issue_key: key, function: 'Book-Search', subphase: task });
+      { issue_key: key, function: 'Book-Search', task_key: task === 'ITA Prepare' ? 'PAY-1102' : 'PAY-1103', subphase: task });
     server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ rows: [], lines: [
       jira('PAY-1301', 'ITA Prepare', 'create'), jira('PAY-1302', 'ITA Execute', 'create'), jira('PAY-1303', 'ITA Prepare', 'balr')] }))));
     renderApp('/planning/detail?anken=PAY-1100');

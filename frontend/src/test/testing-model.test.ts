@@ -120,6 +120,13 @@ describe('Testing models', () => {
     expect(sortCases(cases, 'case_no', 'desc').map((x) => x.case_no)).toEqual(['10', '2', '1']);
   });
 
+  it('sorts File by the displayed filename and preserves ties across folders', () => {
+    const files = new Map([[1, 'a/Test10.xlsx'], [3, 'z/Test2.xlsx'], [2, 'b/Test2.xlsx']]);
+    const rows = [1, 3, 2].map((file_id) => c({ file_id }));
+    expect(sortCases(rows, 'file_id', 'asc', files).map((r) => r.file_id)).toEqual([3, 2, 1]);
+    expect(sortCases(rows, 'file_id', 'desc', files).map((r) => r.file_id)).toEqual([1, 3, 2]);
+  });
+
   const dr = (file_id: number, device: string, date: string, pic: string, executed: number): Schemas['DailyRow'] =>
     ({ file_id, device, date, pic, executed, counts: { OK: executed } });
   const daily = [dr(7, 'iPhone 15', '2026-10-05', 'Lan', 3), dr(7, 'iPad Air', '2026-10-05', 'Lan', 2), dr(7, 'iPhone 15', '2026-10-06', 'Huy', 4),

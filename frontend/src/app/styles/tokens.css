@@ -120,6 +120,8 @@
   --hl-manual: #ebe6fc; --hl-manual-fg: #5b3fc9;
   /* Detail plan (pm): today's column and its frame, the matrix's lines and bands (phase, function, folded sums), a problem that
      stops the push, and the edge the sticky columns cast over the days scrolling under them */
+  /* Gantt step labels and numbers stay white on the shared step colours in both themes. */
+  --pg-on-step: #ffffff;
   --pm-today: #2563eb; --pm-today-fg: #ffffff; --pm-today-line: #1d4ed8; --pm-today-bg: rgba(37, 99, 235, .08);
   --pm-line: #eceef1; --pm-group: #f6f7f9; --pm-story: #f9fafb; --pm-phase: #f1f4f9; --pm-phase-line: #d5dbe5;
   --pm-red: #fee2e2; --pm-red-fg: #b91c1c; --pm-accent: #c7ccd4; --pm-edge: 6px 0 8px -6px rgba(16, 18, 20, .18);
@@ -128,11 +130,13 @@
   --do-wip: #1858b8; --do-wip-bg: #e2ecfc;
   --do-res: #8a5a00; --do-res-bg: #fbefd0;
   --do-clo: #1f6b3a; --do-clo-bg: #dff1e5;
-  --do-jm: #5b3fc9; --do-jm-fg: #ffffff;
+  /* Member initials retain the same foreground on user colours in either theme. */
+  --do-initial-fg: #ffffff;
+  --do-jm: #5b3fc9; --do-jm-fg: var(--text-inverse);
   --do-team: #1c2b42; --do-team-bg: #e3ebf7;
   /* Daily Overview lines and zones: late in red, the path not yet run, the columns a flow does not have, a warning */
-  --do-red: #dc2626; --do-red-bg: #fee2e2; --do-red-strong: #b91c1c; --do-wip-strong: #1d4ed8;
-  --do-line: #e5e7eb; --do-line-strong: #c9ced6; --do-card: #f9fafb; --do-zone: #f3f4f6;
+  --do-red: #c92424; --do-red-bg: #fee2e2; --do-red-strong: #b91c1c; --do-wip-strong: #1d4ed8;
+  --do-line: #e5e7eb; --do-line-strong: #808995; --do-card: #f9fafb; --do-zone: #f3f4f6;
   --do-warn-bg: #fff7e6; --do-warn-bd: #f5d9a0; --do-warn-fg: #8a5a00;
   /* burndown: the band of the hours cancelled functions took out of the plan */
   --burn-cancel: rgba(68, 84, 111, .14);
@@ -177,14 +181,17 @@
   --hl-manual: #2a2347; --hl-manual-fg: #a993f5;
   --burn-cancel: rgba(159, 173, 188, .2);
   --shadow-overlay: 0 0 0 1px rgba(233, 235, 238, .1), 0 8px 24px rgba(0, 0, 0, .5);
+  /* Gantt step labels and numbers stay white on the shared step colours in both themes. */
+  --pg-on-step: #ffffff;
   --pm-today: #7aa2ff; --pm-today-fg: #101214; --pm-today-line: #7aa2ff; --pm-today-bg: rgba(122, 162, 255, .12);
   --pm-line: #2a2e34; --pm-group: #20242a; --pm-story: #20242a; --pm-phase: #1e2530; --pm-phase-line: #39414d;
   --pm-red: rgba(239, 68, 68, .16); --pm-red-fg: #fca5a5; --pm-accent: #3a4049; --pm-edge: 6px 0 8px -6px rgba(0, 0, 0, .5);
   --do-nys: #c3c8cf; --do-nys-bg: #2a2e34; --do-wip: #8db8ff; --do-wip-bg: #1c2c46;
   --do-res: #f2c66b; --do-res-bg: #3f3214; --do-clo: #7fd69a; --do-clo-bg: #1b3324;
-  --do-jm: #7a62e6; --do-jm-fg: #ffffff; --do-team: #d6e2f5; --do-team-bg: #24324a;
+  --do-initial-fg: #ffffff;
+  --do-jm: #bbaaff; --do-jm-fg: var(--text-inverse); --do-team: #d6e2f5; --do-team-bg: #24324a;
   --do-red: #ff9b92; --do-red-bg: #45211f; --do-red-strong: #ff9b92; --do-wip-strong: #8db8ff;
-  --do-line: rgba(233, 235, 238, .16); --do-line-strong: rgba(233, 235, 238, .34); --do-card: rgba(233, 235, 238, .035); --do-zone: rgba(233, 235, 238, .045);
+  --do-line: rgba(233, 235, 238, .16); --do-line-strong: #828b98; --do-card: rgba(233, 235, 238, .035); --do-zone: rgba(233, 235, 238, .045);
   --do-warn-bg: #3f3214; --do-warn-bd: rgba(242, 198, 107, .35); --do-warn-fg: #f2c66b;
   --do-due: #facc15; --do-due-fg: #422006;
 }

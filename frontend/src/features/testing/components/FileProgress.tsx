@@ -10,8 +10,8 @@ const titles = {
 };
 const operations = { load: 'Load', check: 'Check', create: 'Create', update: 'Update' };
 
-export function FileProgress({ run, inFolder, busy, dismiss, update, updates, viewFailures }: {
-  run: Run; inFolder: boolean; busy: boolean; dismiss: () => void; update: () => void; updates: number; viewFailures: () => void;
+export function FileProgress({ run, busy, dismiss, update, updates, viewFailures }: {
+  run: Run; busy: boolean; dismiss: () => void; update: () => void; updates: number; viewFailures: () => void;
 }) {
   const title = run.running ? titles[run.kind] : run.kind === 'load' ? 'Load' : `${operations[run.kind]} TOOL_DATA`;
   const failed = !!run.error || run.failed > 0;
@@ -22,7 +22,7 @@ export function FileProgress({ run, inFolder, busy, dismiss, update, updates, vi
         <b>{title}</b> · <span>{run.running || run.error || run.kind === 'load'
           ? `${run.completed} / ${run.total} files · ${run.failed} failed`
           : `${run.total} ${run.total === 1 ? 'file' : 'files'} · ${run.completed - run.failed} successful · ${run.failed} failed`}</span>
-        {run.error ? ` · ${run.error}` : !run.running && failed && inFolder && '. Each error is on its file below.'}
+        {run.error && ` · ${run.error}`}
       </div>
       {run.running && <progress aria-label={title} value={run.completed} max={Math.max(run.total, 1)} />}
       <span className="spacer" />
@@ -50,11 +50,14 @@ export function FileIssues({ result, error, kind, busy, canConfigure, onForce }:
   const noSheet = result?.issues.find((issue) => issue.code === 'NO_TEST_SHEET');
   if (result?.state === 'failed' && (sheets.length || noSheet)) {
     const errors = sheets.reduce((n, r) => n + sheetErrors(r), 0);
+    const first = result.issues[0];
+    const reason = noSheet ? 'No test case sheet found' : first && toolIssue(first, canConfigure).split('\n')[0];
     const onlyWrongOrder = result.issues.length > 0 && result.issues.every((issue) => issue.code === 'RESULT_COLUMNS_ORDER');
     const force = onlyWrongOrder && onForce && (kind === 'create' || kind === 'update')
       ? { operation: kind, busy, submit: () => onForce(kind) } as const : undefined;
     return (
-      <div className="tc-file-issue">
+      <div className="tc-file-issue tc-issue-summary">
+        {reason && <span className="ellipsis" title={reason}>{reason}</span>}
         {noSheet ? <span>1 workbook error</span> : (
           <span>{sheets.length} {sheets.length === 1 ? 'sheet' : 'sheets'} with errors · {errors} {errors === 1 ? 'error' : 'errors'}</span>
         )}{' '}
@@ -64,22 +67,21 @@ export function FileIssues({ result, error, kind, busy, canConfigure, onForce }:
       </div>
     );
   }
-  const messages = result?.issues.map((issue) => toolIssue(issue, canConfigure)).filter((message) => message !== error) ?? [];
+  const load = error ? [error] : [];
+  const issues = result?.issues.map((issue) => toolIssue(issue, canConfigure)) ?? [];
+  const messages = [...new Set(result?.state === 'failed' ? [...issues, ...load] : [...load, ...issues])];
   const first = messages[0];
   const truncated = first?.length > 90;
-  if (!error && !first) return null;
+  if (!first) return null;
   return (
-    <div className="tc-file-issue">
-      {error && <div>{error}</div>}
-      {first && <>
-        <span>{!open && truncated ? first.slice(0, 90) + '…' : first}</span>{' '}
-        {open && messages.length > 1 && <ul>{messages.slice(1).map((message, i) => <li key={i}>{message}</li>)}</ul>}
-        {(truncated || messages.length > 1) && (
-          <button type="button" className="tc-issue-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-            {open ? 'Hide details' : messages.length > 1 ? `Show all ${messages.length} issues` : 'Details'}
-          </button>
-        )}
-      </>}
+    <div className={open ? 'tc-file-issue' : 'tc-file-issue tc-issue-summary'}>
+      <span className={open ? undefined : 'ellipsis'} title={open ? undefined : first}>{!open && truncated ? first.slice(0, 90) + '…' : first}</span>{' '}
+      {open && messages.length > 1 && <ul>{messages.slice(1).map((message) => <li key={message}>{message}</li>)}</ul>}
+      {(truncated || messages.length > 1) && (
+        <button type="button" className="tc-issue-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Hide details' : messages.length > 1 ? `Show all ${messages.length} issues` : 'Details'}
+        </button>
+      )}
     </div>
   );
 }

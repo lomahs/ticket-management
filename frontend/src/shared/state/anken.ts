@@ -1,4 +1,4 @@
-import { getRouteApi, useNavigate, useParams } from '@tanstack/react-router';
+import { getRouteApi, useNavigate, useParams, useRouter } from '@tanstack/react-router';
 import { readPref, usePref, writePref } from './prefs';
 
 const root = getRouteApi('__root__');
@@ -34,11 +34,18 @@ export function useAnkenScope(): { anken: string | null; setAnken: (k: string | 
   const epic = useParams({ strict: false, select: (p) => (p as { epic?: string }).epic });
   // Not root.useNavigate(): that resolves '.' from '/' (see useOpenTicket).
   const navigate = useNavigate();
+  const router = useRouter();
   const setAnken = (k: string | null, clear: string[] = []) => {
-    writePref(KEY, k ?? '');
-    if (epic === undefined) void navigate({ to: '.', search: (prev) => ({ ...prev, ...Object.fromEntries(clear.map((key) => [key, undefined])), anken: k ?? undefined }) });
-    else if (k) void navigate({ to: '.', params: (p: Record<string, string>) => ({ ...p, epic: k }), search: { anken: k } });
-    else void navigate({ to: '/anken', search: {} });
+    // AnkenSwitcher follows explicit keys after navigation. All has no URL key, so
+    // clear the fallback when the router commits the new search, before rendering it.
+    const stop = k === null ? router.subscribe('onLoad', () => {
+      if (!router.state.location.search.anken) forgetAnken();
+    }) : undefined;
+    const navigation = epic === undefined
+      ? navigate({ to: '.', search: (prev) => ({ ...prev, ...Object.fromEntries(clear.map((key) => [key, undefined])), anken: k ?? undefined }) })
+      : k ? navigate({ to: '.', params: (p: Record<string, string>) => ({ ...p, epic: k }), search: { anken: k } })
+        : navigate({ to: '/anken', search: {} });
+    void navigation.finally(stop);
   };
   return { anken: inUrl || stored || null, setAnken };
 }

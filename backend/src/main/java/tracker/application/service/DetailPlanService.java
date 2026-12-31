@@ -1,11 +1,15 @@
 package tracker.application.service;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,17 +22,21 @@ import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import tracker.application.AppError.Conflict;
 import tracker.application.AppError.Invalid;
 import tracker.application.AppError.NotFound;
 import tracker.application.TrackerContext;
 import tracker.application.JiraValues;
 import tracker.application.TrackerContextLoader;
 import tracker.application.dto.IssueSnapshot;
+import tracker.application.dto.JiraRequest;
 import tracker.application.ports.EstimationRepository;
 import tracker.application.ports.JiraReader;
 import tracker.application.ports.MasterScheduleRepository;
@@ -72,6 +80,7 @@ import tracker.domain.StepKind;
 import tracker.domain.StepWeights;
 import tracker.domain.Text;
 import tracker.domain.Viewer;
+import tracker.domain.WorkCalendar;
 import tracker.application.service.AnkenService.ParentOption;
 import tracker.application.service.TicketService.BatchPreview;
 import tracker.application.service.TicketService.BatchResult;
@@ -176,7 +185,7 @@ public class DetailPlanService {
                              List<DayHours> cells, List<DayHours> logged, boolean closed, boolean pending, boolean outOfOrder,
                              boolean removed, boolean edited, double planEstimateH, double planH, double planNotYetH,
                              String subphase, @Nullable String picSlot, @Nullable Long linkedRowId,
-                             @Nullable Double actualRemainingH, @Nullable Integer functionOrder, boolean cancelled) {
+                             @Nullable Double actualRemainingH, @Nullable Integer functionOrder, boolean cancelled, @Nullable String taskKey, List<String> requiredSlots) {
     }
 
     /**
@@ -396,7 +405,15 @@ public class DetailPlanService {
     private List<String> differFromJira(TrackerContext ctx, String epic, List<Issue> subs) {
         FieldMapping fm = ctx.settings.fieldMapping;
         Map<String, IssueSnapshot> live = new HashMap<>();
-        reader.search(List.of(epic), null).forEach(s -> live.put(s.key(), s));
+        List<IssueSnapshot> snapshots = reader.search(List.of(epic), null);
+        var structure = ctx.settings.structureOf(epic);
+        Set<String> tracked = new HashSet<>();
+        for (IssueSnapshot ticket : snapshots) {
+            if (epic.equals(ticket.parentKey()) && structure.trackedPhase(ticket.summary()) != null) tracked.add(ticket.key());
+        }
+        for (IssueSnapshot ticket : snapshots) {
+            if (tracked.contains(ticket.key()) || tracked.contains(ticket.parentKey())) live.put(ticket.key(), ticket);
+        }
         List<String> out = new ArrayList<>();
         Set<String> known = new HashSet<>();
         ctx.parents().forEach(i -> known.add(i.key()));
@@ -422,6 +439,21 @@ public class DetailPlanService {
             }
         }
         return out;
+    }
+
+    /** Change only the chosen slot, reading the others inside the same transaction. */
+    @Transactional
+    public DetailPlanView pick(AnkenScope scope, String epic, long rowId, String slot, @Nullable String member) {
+        EstimationService.load(context, scope, epic);
+        EstimationRow row = estimation.findByEpic(epic).stream().filter(r -> r.id() == rowId && !r.pushed()).findFirst()
+                .orElseThrow(() -> new NotFound("Estimation row " + rowId + " is not in the plan", "row_id"));
+        RowAssign assign = switch (slot) {
+            case "ba" -> new RowAssign(rowId, member, row.balId(), row.jmId());
+            case "bal" -> new RowAssign(rowId, row.baId(), member, row.jmId());
+            case "jm" -> new RowAssign(rowId, row.baId(), row.balId(), member);
+            default -> throw new Invalid("Unknown PIC slot", "slot");
+        };
+        return saveDraft(scope, epic, new DraftIn(List.of(), List.of(assign)));
     }
 
     /** Saves the order of the unpushed rows and their people, picked by hand; returns the plan that follows. */
@@ -549,7 +581,7 @@ public class DetailPlanService {
     private void fill(AnkenScope scope, String epic, Basis basis, Allocations a, String phase, String start) {
         tx.executeWithoutResult(status -> {
             Computed c = compute(scope, epic, basis);
-            fill(epic, trim(epic, c, phase) ? compute(scope, epic, basis) : c, a, phase, start); // what was trimmed is free again
+            fill(epic, trim(epic, c, phase) ? compute(scope, epic, basis) : c, basis.links(), a, phase, start); // what was trimmed is free again
         });
     }
 
@@ -569,14 +601,14 @@ public class DetailPlanService {
         return !cut.isEmpty();
     }
 
-    private void fill(String epic, Computed c, Allocations a, String phase, String start) {
+    private void fill(String epic, Computed c, RowLinks links, Allocations a, String phase, String start) {
         TrackerContext ctx = c.ctx();
         List<MatrixLine> lines = c.view().lines();
         Map<String, MatrixLine> lineOf = new HashMap<>();
         lines.forEach(l -> lineOf.put(l.ref(), l));
         Map<String, List<Effort.PlanShare>> jiraShares = new HashMap<>();
         Map<String, String> jiraChains = new HashMap<>();
-        for (Issue i : openSubtasks(ctx, epic, Set.of())) {
+        for (Issue i : ctx.subtasks()) {
             MatrixLine l = lineOf.get(i.key());
             if (l != null) {
                 jiraShares.put(i.key(), PlanLines.shares(ctx.planShares(i), i.assigneeId(), l.picId()));
@@ -589,7 +621,7 @@ public class DetailPlanService {
         Map<String, Map<String, Double>> added;
         try {
             AutoAllocSettings auto = ctx.settings.autoAllocationOf(epic);
-            added = MatrixFill.fill(epic, lines, c.rows(), c.stepsOf(), phase, start, jiraShares, jiraChains, typed, c.parts(),
+            added = MatrixFill.fill(epic, lines, c.rows(), links.chainOfRow(), phase, start, jiraShares, jiraChains, typed, c.parts(),
                     auto.hours(DetailScheduler.hours(epic, a, ctx.cal), roles(ctx), ctx.cal), auto.limits(),
                     ctx.cal, ctx.today, ctx.settings.workingHours.hoursPerDay(), c.weights());
         } catch (RuleError e) {
@@ -650,7 +682,7 @@ public class DetailPlanService {
         Map<Long, List<PlanRows.RowStep>> stepsOf = new LinkedHashMap<>();
         rows.forEach(r -> stepsOf.put(r.id(), links.open(PlanRows.steps(r.id(), r.steps(), r.effortH(), edits, w))));
         List<EstimationService.TaskOption> tasks = EstimationService.tasks(ctx, epic);
-        return new Basis(ctx, all, rows, edits, w, stepsOf, tasks, problems(ctx, epic, rows, stepsOf, w, tasks, null), links, order);
+        return new Basis(ctx, all, rows, edits, w, stepsOf, tasks, problems(ctx, epic, rows, stepsOf, w, tasks), links, order);
     }
 
     /**
@@ -674,12 +706,28 @@ public class DetailPlanService {
     private record Drawn(Basis basis, Map<String, String> names, PlanLines.Built built, List<String> window, List<String> windowDone) {
     }
 
+    record PlanRead(List<MatrixLine> lines, WorkCalendar calendar) {}
+
+    /** Testing needs the same Create lines and calendar, without matrix windows, capacity or push checks. */
+    PlanRead readLines(AnkenScope scope, String epic) {
+        Basis b = basis(scope, epic);
+        return new PlanRead(buildLines(b, epic, lineNames(b, epic)).lines(), b.ctx().cal);
+    }
+
+    private Map<String, String> lineNames(Basis b, String epic) {
+        return summaries(b.ctx(), epic, JiraSettingsService.ankenPrefixOf(b.ctx().settings, onboarding, epic), b.rows(), b.stepsOf());
+    }
+
+    private PlanLines.Built buildLines(Basis b, String epic, Map<String, String> names) {
+        return PlanLines.build(b.ctx(), epic, b.rows(), b.stepsOf(), names, b.w(), cells.rowCells(epic), cells.jiraCells(epic),
+                cells.jiraEdits(epic), b.links(), b.order());
+    }
+
     /** The lines on a basis loaded once per request: the cells are read again, the rest is {@code b}'s. */
     private Drawn drawn(Basis b, String epic) {
         TrackerContext ctx = b.ctx();
-        Map<String, String> names = summaries(ctx, epic, JiraSettingsService.ankenPrefixOf(ctx.settings, onboarding, epic), b.rows(), b.stepsOf());
-        PlanLines.Built built = PlanLines.build(ctx, epic, b.rows(), b.stepsOf(), names, b.w(), cells.rowCells(epic), cells.jiraCells(epic),
-                cells.jiraEdits(epic), b.links(), b.order());
+        Map<String, String> names = lineNames(b, epic);
+        PlanLines.Built built = buildLines(b, epic, names);
         return new Drawn(b, names, built, window(ctx, built.lines(), false), window(ctx, built.lines(), true));
     }
 
@@ -955,17 +1003,12 @@ public class DetailPlanService {
 
     /**
      * What makes a sub-task of a row impossible to create: its Task, its people. The master schedule is not one of them.
-     *
-     * @param only the rows to check (all when null); the others keep their numbers
      */
     private static List<PlanIssue> problems(TrackerContext ctx, String epic, List<EstimationRow> rows, Map<Long, List<PlanRows.RowStep>> stepsOf,
-                                            StepWeights w, List<EstimationService.TaskOption> tasks, @Nullable Set<Long> only) {
+                                            StepWeights w, List<EstimationService.TaskOption> tasks) {
         List<PlanIssue> out = new ArrayList<>();
         for (int n = 0; n < rows.size(); n++) {
             EstimationRow r = rows.get(n);
-            if (only != null && !only.contains(r.id())) {
-                continue;
-            }
             String row = "Row " + (n + 1) + " (" + r.functionName() + ")";
             if (!Text.hasText(r.taskKey())) {
                 out.add(PlanIssue.of(r.id(), null, "task", row, "choose a Task"));
@@ -1020,18 +1063,58 @@ public class DetailPlanService {
     }
 
     /** The review of the push: every change to a sub-task in Jira, and every sub-task to create with the request that creates it. */
-    public BatchPreview pushPreview(AnkenScope scope, String epic) {
+    public PlanReview pushPreview(AnkenScope scope, String epic) {
         return pushPreview(scope, epic, PushIn.ALL);
     }
 
-    public BatchPreview pushPreview(AnkenScope scope, String epic, PushIn in) {
+    public PlanReview pushPreview(AnkenScope scope, String epic, PushIn in) {
         return pushPreview(scope, epic, in, null);
     }
 
     /** @param pusher the member who asks for the review: the reporter PIM when they are one of the anken's */
-    public BatchPreview pushPreview(AnkenScope scope, String epic, PushIn in, @Nullable String pusher) {
-        Pushable p = pushable(scope, epic, in);
-        return tickets.previewBatch(scope, epic, jiraUpdates(p.c(), epic, p.refs()), newTickets(p.c(), epic, labels(epic), p.refs(), pusher));
+    public PlanReview pushPreview(AnkenScope scope, String epic, PushIn in, @Nullable String pusher) {
+        return prepare(scope, epic, in, pusher).review();
+    }
+
+    public record PlanCreate(String ref, boolean subtask, String parent, String summary, JiraRequest request,
+                             String assigneeId, @Nullable Double estimateH, @Nullable String plannedStart, @Nullable String plannedEnd) {}
+
+    public record PlanReview(List<TicketService.TicketChangePreview> updates, List<PlanCreate> creates, String revision) {}
+
+    private record Prepared(Pushable selection, List<NewTicket> creates, List<TicketUpdate> wanted, PlanReview review) {}
+
+    private Prepared prepare(AnkenScope scope, String epic, PushIn in, @Nullable String pusher) {
+        Pushable selection = pushable(scope, epic, in);
+        Computed c = selection.c();
+        List<NewTicket> creates = newTickets(c, epic, labels(epic), selection.refs(), pusher);
+        List<TicketUpdate> wanted = jiraUpdates(c, epic, selection.refs());
+        BatchPreview batch = tickets.previewBatch(scope, epic, wanted, creates);
+        Map<String, NewTicket> byRef = new HashMap<>();
+        creates.forEach(ticket -> byRef.put(ticket.ref(), ticket));
+        List<PlanCreate> reviewed = batch.creates().stream().map(item -> {
+            NewTicket ticket = byRef.get(item.ref());
+            return new PlanCreate(item.ref(), item.subtask(), item.parent(), item.summary(), item.request(),
+                    ticket.assigneeId(), ticket.estimateH(), ticket.plannedStart(), ticket.plannedEnd());
+        }).toList();
+        return new Prepared(selection, creates, wanted, new PlanReview(batch.updates(), reviewed, revision(batch.updates(), reviewed, selection)));
+    }
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** Include the selected keys and local hours too: redistributing hours may leave Jira's dates unchanged. */
+    private static String revision(List<TicketService.TicketChangePreview> changes, List<PlanCreate> reviewed, Pushable selection) {
+        var updates = changes.stream().sorted(Comparator.comparing(TicketService.TicketChangePreview::key)).toList();
+        var creates = reviewed.stream().sorted(Comparator.comparing(PlanCreate::ref)).toList();
+        Map<String, Map<String, Double>> days = new TreeMap<>();
+        for (MatrixLine line : selection.c().view().lines()) {
+            if (selection.refs().contains(line.ref())) days.put(line.ref(), daysOf(line));
+        }
+        try {
+            byte[] bytes = JSON.writeValueAsBytes(List.of(updates, creates, days));
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (JsonProcessingException | NoSuchAlgorithmException e) {
+            throw new IllegalStateException("Could not identify the plan review", e);
+        }
     }
 
     /**
@@ -1047,11 +1130,28 @@ public class DetailPlanService {
 
     /** As {@link #push(Viewer, AnkenScope, String)}, for the picked lines only, or forced past what does not stop a create. */
     public BatchResult push(Viewer actor, AnkenScope scope, String epic, PushIn in) {
-        Pushable sel = pushable(scope, epic, in);
+        return apply(actor, scope, epic, in, prepare(scope, epic, in, actor.memberId()));
+    }
+
+    public BatchResult push(Viewer actor, AnkenScope scope, String epic, PushIn in, String revision) {
+        Prepared batch;
+        try {
+            batch = prepare(scope, epic, in, actor.memberId());
+        } catch (Invalid | NotFound changed) {
+            throw new Conflict("The plan changed. Review again.", "revision");
+        }
+        if (!batch.review().revision().equals(revision)) {
+            throw new Conflict("The plan changed. Review again.", "revision");
+        }
+        return apply(actor, scope, epic, in, batch);
+    }
+
+    private BatchResult apply(Viewer actor, AnkenScope scope, String epic, PushIn in, Prepared batch) {
+        Pushable sel = batch.selection();
         Computed c = sel.c();
-        List<NewTicket> creates = newTickets(c, epic, labels(epic), sel.refs(), actor.memberId());
-        List<TicketUpdate> wanted = jiraUpdates(c, epic, sel.refs());
-        BatchPreview review = tickets.previewBatch(scope, epic, wanted, List.of());
+        List<NewTicket> creates = batch.creates();
+        List<TicketUpdate> wanted = batch.wanted();
+        PlanReview review = batch.review();
         List<ExpectedUpdate> updates = review.updates().stream().map(p -> new ExpectedUpdate(p.key(),
                 p.changes().stream().map(f -> new ExpectedChange(f.field(), f.before(), f.after())).toList())).toList();
         Set<String> sendsNothing = new HashSet<>(wanted.stream().map(TicketUpdate::key).toList());
@@ -1134,10 +1234,6 @@ public class DetailPlanService {
         return onboarding.find(epic).map(Onboarding::labels).orElse(List.of());
     }
 
-    /**
-     * The plan as it shows, refused while it has input problems; over a budget or over the day's allocation are only warnings
-     * (on the screen).
-     */
     /** The plan to push and the lines it sends (all when nothing is picked). */
     private record Pushable(Computed c, Set<String> refs) {
     }
@@ -1154,10 +1250,15 @@ public class DetailPlanService {
         if (in.refs() == null ? c.rows().isEmpty() && refs.isEmpty() : refs.isEmpty()) {
             throw new Invalid(in.refs() == null ? "There is nothing to push" : "Nothing picked can be pushed", "plan");
         }
-        Set<Long> rowIds = new HashSet<>();
-        sendable.stream().filter(l -> refs.contains(l.ref()) && l.rowId() != null).forEach(l -> rowIds.add(l.rowId()));
-        List<String> problems = new ArrayList<>(messages(problems(c.ctx(), epic, c.rows(), c.stepsOf(), c.weights(), c.view().tasks(),
-                in.refs() == null ? null : rowIds)));
+        Map<Long, Set<String>> slots = new HashMap<>();
+        for (MatrixLine l : sendable) {
+            if (refs.contains(l.ref()) && l.rowId() != null) {
+                slots.computeIfAbsent(l.rowId(), k -> new HashSet<>()).addAll(l.requiredSlots());
+            }
+        }
+        List<String> problems = new ArrayList<>(messages(c.view().issues().stream()
+                .filter(i -> i.rowId() != null && i.ref() == null && (in.refs() == null || (slots.containsKey(i.rowId())
+                        && (i.field().equals("task") || slots.get(i.rowId()).contains(i.field()))))).toList()));
         if (DraftAnken.isKey(epic)) {
             problems.addFirst(LINK_EPIC);
         }
@@ -1180,11 +1281,11 @@ public class DetailPlanService {
         String pim = PlanLines.pim(c.ctx(), epic, pusher);
         List<NewTicket> out = new ArrayList<>();
         for (EstimationRow r : c.rows()) {
-            String parentKey = Objects.requireNonNull(r.taskKey());
             for (PlanRows.RowStep st : c.stepsOf().get(r.id())) {
                 if (st.removed() || !refs.contains(st.ref())) {
                     continue;
                 }
+                String parentKey = Objects.requireNonNull(r.taskKey());
                 MatrixLine shown = line(c, st.ref());
                 String start = shown.start();
                 String end = shown.end();
@@ -1547,8 +1648,8 @@ public class DetailPlanService {
             // a sub-task in Jira of a row shows in the row's function
             Long rowId = l.rowId() != null ? l.rowId() : l.linkedRowId();
             EstimationRow r = rowId == null ? null : b.rows().stream().filter(x -> x.id() == rowId).findFirst().orElse(null);
-            subphases.add(r == null ? List.of(l.phase(), l.subphase()) : List.of(r.phase(), r.subphase()));
-            String task = r != null ? r.taskKey() : b.ctx().issue(ref).orElseThrow().parentKey();
+            String task = r != null ? r.taskKey() : l.taskKey();
+            subphases.add(List.of(r == null ? l.phase() : r.phase(), Text.orElse(task, l.subphase())));
             places.add(new FunctionOrder.Place(Text.orElse(task, ""), r != null ? r.functionName() : l.function(), places.size()));
         }
         if (subphases.size() > 1) {

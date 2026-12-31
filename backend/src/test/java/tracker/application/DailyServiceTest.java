@@ -2,6 +2,8 @@ package tracker.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.verify;
 
 import java.util.List;
 import java.util.Objects;
@@ -10,6 +12,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import tracker.DemoTest;
 import tracker.adapters.fake.Dataset;
@@ -33,6 +36,8 @@ class DailyServiceTest {
 
     @Autowired
     DailyService daily;
+    @MockitoSpyBean
+    TrackerContextLoader context;
     @Autowired
     DailySnapshotRepository snapshots;
     @Autowired
@@ -131,7 +136,9 @@ class DailyServiceTest {
 
     @Test
     void aCaptureFreezesTheDayAndAPastDayIsReadBack() {
+        clearInvocations(context);
         DailyView captured = daily.capture(ALL, "PAY-1100", "minh");
+        verify(context).load(ALL);
         assertThat(captured.live()).isTrue();
         assertThat(captured.capturedAt()).startsWith("2026-10-07T");
         assertThat(captured.snapshots()).extracting(DailyService.SnapshotOption::date, DailyService.SnapshotOption::capturedBy)

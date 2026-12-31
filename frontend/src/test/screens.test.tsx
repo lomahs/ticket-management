@@ -986,6 +986,198 @@ describe('screens render API data at their URLs', () => {
     expect(cap.textContent).not.toContain('%');
   });
 
+  it('retains Gantt rows while paging within an anken and removes them on a scope change', async () => {
+    let release = () => {};
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    const requests: string[] = [];
+    server.use(http.get('*/api/v1/planning', async ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const start = params.get('start');
+      requests.push(params.get('anken') + '/' + start);
+      if (start !== '2026-10-05') await paused;
+      return HttpResponse.json({ start, end: '2026-10-11', projects: ['PAY'], days: [], capacity: [],
+        rows: [{ member_id: 'binh', days: [], items: [] }] });
+    }));
+    try {
+      renderApp('/planning?anken=PAY-1100&start=2026-10-05&weeks=1');
+      await screen.findByLabelText('Bình plan');
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      await waitFor(() => expect(requests).toContain('PAY-1100/2026-10-12'));
+      expect(screen.getByLabelText('Bình plan')).toBeTruthy();
+      await pickAnken('PAY-1300');
+      await waitFor(() => expect(requests).toContain('PAY-1300/2026-10-12'));
+      expect(screen.queryByLabelText('Bình plan')).toBeNull();
+    } finally { release(); }
+  });
+
+  it('keeps Gantt range controls available after a failed request', async () => {
+    server.use(http.get('*/api/v1/planning', () => HttpResponse.json({ detail: 'Range unavailable' }, { status: 422 })));
+    renderApp('/planning?start=2026-10-05&weeks=1');
+    await screen.findByText('Range unavailable');
+    expect(screen.getByRole('button', { name: 'Today' })).toBeTruthy();
+  });
+
+  it('opens the Gantt review automatically on preview errors', async () => {
+    const key = 'tt.planning.pending:PAY-1100';
+    sessionStorage.setItem(key, JSON.stringify([{ key: 'PAY-1211', start: '2026-10-07', member_id: 'binh' }]));
+    server.use(
+      http.get('*/api/v1/planning', () => HttpResponse.json({
+        start: '2026-10-05', end: '2026-10-11', projects: ['PAY'], days: [], rows: [], capacity: [],
+      })),
+      http.post('*/api/v1/planning/preview', () => HttpResponse.json({ detail: 'Plan unavailable' }, { status: 422 })),
+    );
+    try {
+      renderApp('/planning?anken=PAY-1100');
+      await screen.findByText('Plan unavailable');
+      expect(screen.getByRole('button', { name: 'Review' }).getAttribute('aria-expanded')).toBe('true');
+      expect(screen.getByRole('button', { name: 'Push to Jira' })).toHaveProperty('disabled', true);
+    } finally { sessionStorage.removeItem(key); }
+  });
+
+  it('keeps Gantt warnings visible while Review is folded and allows individual revert', async () => {
+    const key = 'tt.planning.pending:PAY-1100';
+    const move = { key: 'PAY-1211', start: '2026-10-07', member_id: 'binh' };
+    sessionStorage.setItem(key, JSON.stringify([move]));
+    server.use(
+      http.get('*/api/v1/planning', () => HttpResponse.json({
+        start: '2026-10-05', end: '2026-10-11', projects: ['PAY', 'CRM'], days: [], rows: [], capacity: [],
+      })),
+      http.post('*/api/v1/planning/preview', () => HttpResponse.json({
+        changes: [{ key: move.key, from_start: '2026-10-05', from_end: '2026-10-05', to_start: move.start, to_end: move.start,
+          from_member: 'binh', to_member: 'binh', day_off: [{ date: move.start, reason: 'Leave' }] }], unavailable: [], capacity: [],
+      })),
+    );
+    try {
+      renderApp('/planning?anken=PAY-1100');
+      const pending = within(await screen.findByRole('region', { name: 'Changes pending push to Jira' }));
+      expect(pending.getByText('1 change not in Jira')).toBeTruthy();
+      await pending.findByText('1 day-off warning');
+      expect(pending.queryByText(move.key)).toBeNull();
+      fireEvent.click(pending.getByRole('button', { name: 'Review' }));
+      expect(pending.getByText(move.key)).toBeTruthy();
+      fireEvent.click(pending.getByRole('button', { name: 'Revert PAY-1211' }));
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Review' })).toBeNull());
+    } finally { sessionStorage.removeItem(key); }
+  });
+
+  it('tracks a Gantt push across switches and clears only unchanged submitted moves', async () => {
+    const storage = 'tt.planning.pending:PAY-1100';
+    const other = 'tt.planning.pending:PAY-1300';
+    const move = { key: 'PAY-1211', start: '2026-10-07', member_id: 'binh' };
+    const second = { ...move, key: 'PAY-1212' };
+    const changed = { ...second, start: '2026-10-08' };
+    const foreign = { ...move, key: 'PAY-1342' };
+    sessionStorage.setItem(storage, JSON.stringify([move, second]));
+    sessionStorage.setItem(other, JSON.stringify([foreign]));
+    let release = () => {};
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    let pushed = false;
+    server.use(
+      http.get('*/api/v1/planning', () => HttpResponse.json({
+        start: '2026-10-05', end: '2026-10-11', projects: ['PAY'], days: [], rows: [], capacity: [],
+      })),
+      http.post('*/api/v1/planning/preview', async ({ request }) => {
+        const { changes } = await request.json() as { changes: typeof move[] };
+        return HttpResponse.json({ changes: changes.map((c) => ({ ...c, day_off: [] })), unavailable: [], capacity: [] });
+      }),
+      http.post('*/api/v1/planning/push', async () => {
+        pushed = true;
+        await paused;
+        return HttpResponse.json({ keys: [move.key, second.key] });
+      }),
+    );
+    try {
+      renderApp('/planning?anken=PAY-1100');
+      const push = () => screen.getByRole('button', { name: 'Push to Jira' });
+      await waitFor(() => expect(push()).toHaveProperty('disabled', false));
+      fireEvent.click(push());
+      await waitFor(() => expect(pushed).toBe(true));
+      await pickAnken('PAY-1300');
+      await screen.findByText('1 change not in Jira');
+      await waitFor(() => expect(push()).toHaveProperty('disabled', false));
+      await pickAnken('PAY-1100');
+      await screen.findByText('2 changes not in Jira');
+      expect(screen.getByRole('button', { name: 'Discard all' })).toHaveProperty('disabled', true);
+      expect(push()).toHaveProperty('disabled', true);
+      await pickAnken('PAY-1300');
+      await screen.findByText('1 change not in Jira');
+      sessionStorage.setItem(storage, JSON.stringify([move, changed]));
+      release();
+      await screen.findByText(/Written to Jira/);
+      expect(JSON.parse(sessionStorage.getItem(storage) ?? 'null')).toEqual([changed]);
+      expect(JSON.parse(sessionStorage.getItem(other) ?? 'null')).toEqual([foreign]);
+    } finally {
+      release();
+      sessionStorage.removeItem(storage);
+      sessionStorage.removeItem(other);
+    }
+  });
+
+  it('isolates pending Gantt moves by scope and waits for the exact preview', async () => {
+    const key = 'tt.planning.pending:PAY-1100';
+    const move = { key: 'PAY-1211', start: '2026-10-07', member_id: 'binh' };
+    sessionStorage.setItem(key, JSON.stringify([move, { ...move, key: 'PAY-9' }]));
+    const sent: string[] = [];
+    let release = () => {};
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    const view = { start: '2026-10-05', end: '2026-10-11', projects: ['PAY'], days: [], rows: [], capacity: [] };
+    server.use(
+      http.get('*/api/v1/planning', () => HttpResponse.json(view)),
+      http.post('*/api/v1/planning/preview', async ({ request }) => {
+        const { changes } = await request.json() as { changes: unknown[] };
+        if (changes.length === 1) await paused;
+        return HttpResponse.json({ changes: [{ ...move, from_start: '2026-10-05', from_end: '2026-10-05', to_start: move.start,
+          to_end: move.start, from_member: 'binh', to_member: 'binh', day_off: [] }], unavailable: changes.length === 1 ? [] : [{ key: 'PAY-9', reason: 'Unknown member Lan' }], capacity: [] });
+      }),
+      http.post('*/api/v1/planning/push', ({ request }) => { sent.push(request.url); return HttpResponse.json({ keys: [move.key] }); }),
+    );
+    try {
+      renderApp('/planning?anken=PAY-1100');
+      await screen.findByText('PAY-1211');
+      expect(screen.getByText('1 unavailable')).toBeTruthy();
+      expect(screen.getByText('Unknown member Lan')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Review' }).getAttribute('aria-expanded')).toBe('true');
+      await pickAnken('PAY-1300');
+      await waitFor(() => expect(screen.queryByText('PAY-1211')).toBeNull());
+      await pickAnken('');
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Push to Jira' })).toBeNull());
+      await pickAnken('PAY-1100');
+      const revert = await screen.findByRole('button', { name: 'Revert PAY-9' });
+      const push = screen.getByRole('button', { name: 'Push to Jira' });
+      expect(push).toHaveProperty('disabled', true);
+      fireEvent.click(revert);
+      expect(screen.getByText('PAY-1211')).toBeTruthy();
+      expect(push).toHaveProperty('disabled', true);
+      release();
+      await waitFor(() => expect(push).toHaveProperty('disabled', false));
+      fireEvent.click(push);
+      await waitFor(() => expect(sent[0]).toContain('anken=PAY-1100'));
+    } finally { release(); sessionStorage.removeItem(key); }
+  });
+
+  it('separates Gantt blocks of same-name functions under different Tasks', async () => {
+    const items = ['PAY-1102', 'PAY-1103'].map((task_key, i) => ({ color_step: 'create', card: {
+      ...fixtures.matrix.functions[2].cells[0], task_key, key: 'PAY-' + (1211 + i), planned_start: '2026-10-05', planned_end: '2026-10-05',
+    } }));
+    server.use(http.get('*/api/v1/me', () => HttpResponse.json({ ...fixtures.me, admin: false, role: 'PIM' })),
+      http.get('*/api/v1/planning', () => HttpResponse.json({
+      start: '2026-10-05', end: '2026-10-11', projects: ['PAY'], capacity: [],
+      days: [{ date: '2026-10-05' }], rows: [{ member_id: 'binh', items, days: [{ date: '2026-10-05' }] }],
+    })));
+    renderApp('/planning?anken=PAY-1100&hide=PAY');
+    const gantt = within(await screen.findByRole('region', { name: 'Gantt by member' }));
+    expect(gantt.getByRole('group', { name: 'Weeks shown' })).toBeTruthy();
+    expect(gantt.getByLabelText('Start date')).toBeTruthy();
+    expect(gantt.queryByRole('button', { name: 'PAY' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Changes pending push to Jira' })).toBeNull();
+    expect(gantt.queryByText('Actual past plan')).toBeNull();
+    fireEvent.focus(gantt.getByRole('button', { name: 'Legend' }));
+    expect(screen.getByRole('tooltip').textContent).toContain('Actual past plan');
+    const blocks = await screen.findAllByRole('button', { name: /^PAY-121[12] / });
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]).toHaveProperty('draggable', true);
+  });
+
   it('merges blocks of one function on Planning, lists its five steps and goes back from a step\'s ticket', async () => {
     const moved: Record<string, object> = { 'PAY-1211': { status: 'W', planned_start: '2026-10-06', planned_end: '2026-10-07' }, 'PAY-1213': { planned_end: '2026-10-08' } };
     const cells = fixtures.matrix.functions[2].cells.map((c) => (c && moved[c.key] ? { ...c, ...moved[c.key] } : c));
@@ -1011,9 +1203,19 @@ describe('screens render API data at their URLs', () => {
     expect(block.textContent).toBe('Domestic card payment');
     expect(screen.queryByRole('button', { name: 'PAY-1213 F03 Domestic card payment' })).toBeNull();
 
-    fireEvent.click(block);
+    expect(block.tagName).toBe('DIV');
+    expect(block.tabIndex).toBe(0);
+    expect(block.draggable).toBe(true);
+    block.focus();
+    fireEvent.keyDown(block, { key: 'Enter' });
+    const first = await screen.findByRole('dialog', { name: 'Function detail' });
+    expect(first.getAttribute('aria-modal')).toBe('true');
+    await waitFor(() => expect(first.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(block));
+    expect(fireEvent.keyDown(block, { key: ' ' })).toBe(false);
     await waitFor(() => expect(router.state.location.search).toMatchObject({ fn: 'PAY-1211' }));
-    const panel = await screen.findByRole('complementary', { name: 'Function detail' });
+    const panel = await screen.findByRole('dialog', { name: 'Function detail' });
     const steps = await within(panel).findByRole('list', { name: 'Steps' });
     expect(within(steps).getAllByRole('listitem')).toHaveLength(5);
     expect(within(steps).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
@@ -1024,9 +1226,9 @@ describe('screens render API data at their URLs', () => {
     fireEvent.click(within(steps).getByRole('button', { name: 'PAY-1213 Fix comment BAL · to do today' }));
     await waitFor(() => expect(router.state.location.search).toMatchObject({ ticket: 'PAY-1213', fn: 'PAY-1211' }));
     const ticket = await screen.findByRole('complementary', { name: 'Ticket PAY-1213' });
-    expect(screen.queryByRole('complementary', { name: 'Function detail' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: 'Function detail' })).toBeNull();
     fireEvent.click(within(ticket).getByRole('button', { name: 'Back to function' }));
-    expect(await screen.findByRole('complementary', { name: 'Function detail' })).toBeTruthy();
+    expect(await screen.findByRole('dialog', { name: 'Function detail' })).toBeTruthy();
     expect(router.state.location.search).not.toHaveProperty('ticket');
 
     fireEvent.click(within(await screen.findByRole('list', { name: 'Steps' })).getByRole('button', { name: 'PAY-1213 Fix comment BAL · to do today' }));

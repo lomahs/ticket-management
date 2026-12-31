@@ -33,6 +33,33 @@ describe('global anken switcher', () => {
     expect(localStorage.getItem('tt.anken')).toBe('PAY-1300');
   });
 
+  it.each(['PAY-1300', ''])('clears Daily search with a stored scope switch to "%s" before any new request', async (key) => {
+    localStorage.setItem('tt.anken', 'PAY-1100');
+    const asked: [string | null, string | null][] = [];
+    server.use(http.get('*/api/v1/daily', ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      asked.push([q.get('anken'), q.get('date')]);
+      return HttpResponse.json({ detail: 'Missing day', code: 'not_found', errors: [] }, { status: 404 });
+    }));
+    const { router } = renderApp('/daily?date=2026-10-06&phase=ITA');
+    await screen.findByRole('alert');
+    const storedBeforeNavigation: (string | null)[] = [];
+    const stop = router.subscribe('onBeforeNavigate', () => storedBeforeNavigation.push(localStorage.getItem('tt.anken')));
+    await pickAnken(key);
+    await waitFor(() => expect(router.state.location.search).not.toHaveProperty('date'));
+    stop();
+    expect(storedBeforeNavigation).toEqual(['PAY-1100']);
+    expect(router.state.location.search).not.toHaveProperty('phase');
+    if (!key) {
+      await screen.findByText('Pick an anken to see this view.');
+      expect(localStorage.getItem('tt.anken')).toBe('');
+      await pickAnken('PAY-1300');
+    }
+    await waitFor(() => expect(asked).toContainEqual(['PAY-1300', null]));
+    expect(asked).toEqual([['PAY-1100', '2026-10-06'], ['PAY-1300', null]]);
+    expect(localStorage.getItem('tt.anken')).toBe('PAY-1300');
+  });
+
   it('an explicit ?anken= wins over the stored one and is stored', async () => {
     localStorage.setItem('tt.anken', 'PAY-1100');
     const asked: (string | null)[] = [];

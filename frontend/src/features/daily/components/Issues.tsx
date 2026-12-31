@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { errorMessage } from '../../../shared/api/errors';
 import { useCan, useMemberMap } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
-import { Button, Icon } from '../../../shared/ds';
+import { Button, IconButton } from '../../../shared/ds';
 import { dm } from '../../../shared/format/dates';
 import { statusOf } from '../../../shared/format/labels';
 import { useOpenTicket } from '../../../shared/state/ticket';
 import { useToast } from '../../../shared/state/toast';
+import { InfoButton } from '../../../shared/ui/InfoButton';
+import { useEscape } from '../../../shared/ui/useEscape';
 import { useSaveNote } from '../api';
 import { Dot, Initial } from './metro';
 
@@ -38,51 +40,59 @@ const KEEP: Record<Filter, (t: Typed) => boolean> = {
  * are edited on the live day only; a past day shows the notes it was captured with.
  */
 export function Issues({ typed, anken, editable }: { typed: Typed[]; anken: string; editable: boolean }) {
-  const [tab, setTab] = useState<string>('qna');
+  const [tab, setTab] = useState(0);
+  const tabs = useRef<(HTMLButtonElement | null)[]>([]);
+  const id = useId();
   const [filter, setFilter] = useState<Filter>('all');
-  const ty = TYPES.find((t) => t.k === tab) ?? TYPES[0];
+  const ty = TYPES[tab];
+  const select = (index: number) => {
+    if (index !== tab) setFilter('all');
+    setTab(index);
+  };
   const all = typed.filter((t) => t.type === ty.k)
     .sort((a, b) => Number(!!a.closed_on) - Number(!!b.closed_on) || Number(b.with_jm) - Number(a.with_jm) || b.held_days - a.held_days);
   const rows = all.filter(KEEP[filter]);
   return (
     <section className="card" aria-label="Issues" style={{ overflow: 'hidden', minWidth: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 16, padding: '6px 20px 0', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 16px 0', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
         <div role="tablist" aria-label="Issue type" style={{ display: 'flex', gap: 4 }}>
-          {TYPES.map((t) => (
-            <button key={t.k} type="button" role="tab" className="do-itab" aria-selected={t.k === ty.k} onClick={() => setTab(t.k)}>
+          {TYPES.map((t, i) => (
+            <button key={t.k} ref={(el) => { tabs.current[i] = el; }} type="button" role="tab" className="do-itab"
+              id={`${id}-${t.k}`} aria-controls={id} aria-selected={i === tab} tabIndex={i === tab ? 0 : -1}
+              onClick={() => select(i)} onKeyDown={(e) => {
+                const n = TYPES.length;
+                const next = e.key === 'ArrowRight' ? (i + 1) % n : e.key === 'ArrowLeft' ? (i + n - 1) % n
+                  : e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : null;
+                if (next === null) return;
+                e.preventDefault();
+                select(next);
+                tabs.current[next]?.focus();
+              }}>
               {t.label}<span className="do-icount">{typed.filter((x) => x.type === t.k).length}</span>
             </button>
           ))}
         </div>
-        <span className="spacer" />
-        <span style={{ fontSize: 12.5, color: 'var(--text-muted)', paddingBottom: 12 }}>QnA, WorkRequest and Bug tickets of the anken; closed ones stay 7 days</span>
+        <InfoButton label="About issues" className="do-help" tipClassName="do-tip">
+          Questions, work requests and bugs stay here for 7 days after closing.
+        </InfoButton>
       </div>
-      <div role="tabpanel" aria-label={ty.label}>
+      <div role="tabpanel" id={id} aria-labelledby={`${id}-${ty.k}`}>
         <Totals rows={all} filter={filter} pick={(f) => setFilter(f === filter ? 'all' : f)} />
         {all.length && !rows.length ? (
-          <div style={{ margin: '4px 20px 18px', fontSize: 12.5, color: 'var(--text-muted)' }}>No {ty.what} match this filter.</div>
+          <div style={{ margin: '4px 16px 16px', fontSize: 12, color: 'var(--text-muted)' }}>No {ty.what} match this filter.</div>
         ) : rows.length ? (
           <div style={{ overflowX: 'auto' }}>
             <div style={{ minWidth: 1000 }}>
-              <div style={{ display: 'grid', gridTemplateColumns: COLS, gap: 14, padding: '10px 35px 8px', borderTop: '1px solid var(--border-subtle)', borderBottom: '1px solid var(--border-subtle)', font: '700 11.5px/1 var(--font-text)', color: 'var(--text-body)' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: COLS, gap: 12, padding: '8px 32px', borderTop: '1px solid var(--border-subtle)', borderBottom: '1px solid var(--border-subtle)', font: '700 12px/1 var(--font-text)', color: 'var(--text-body)' }}>
                 <span>Ticket</span><span>Content · assignee</span><span>Status · held by</span><span>Created</span><span>Note to share</span>
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 20px 18px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 16px 16px' }}>
                 {rows.map((t) => <Row key={t.key} t={t} anken={anken} editable={editable} />)}
               </div>
             </div>
           </div>
         ) : (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16, margin: '4px 20px 18px', padding: '22px 24px', borderRadius: 12,
-            background: 'color-mix(in oklch, var(--do-clo-bg) 55%, var(--surface-card))', border: '1px solid color-mix(in oklch, var(--do-clo) 22%, transparent)' }}>
-            <span style={{ display: 'grid', placeItems: 'center', width: 52, height: 52, borderRadius: 14, background: 'var(--surface-card)', color: 'var(--do-clo)' }}>
-              <Icon name="shield-check" size={30} />
-            </span>
-            <div>
-              <div style={{ font: '700 15px/1.3 var(--font-text)', color: 'var(--text-heading)' }}>No open {ty.what} right now</div>
-              <div style={{ fontSize: 12.5, color: 'var(--text-body)', marginTop: 2 }}>None open, and none closed in the last 7 days. New {ty.what} from Jira show here on the next sync.</div>
-            </div>
-          </div>
+          <div className="muted" style={{ padding: '4px 16px 16px' }}>No open {ty.what} right now</div>
         )}
       </div>
     </section>
@@ -93,21 +103,21 @@ export function Issues({ typed, anken, editable }: { typed: Typed[]; anken: stri
 function Totals({ rows, filter, pick }: { rows: Typed[]; filter: Filter; pick: (f: Filter) => void }) {
   const open = rows.filter((t) => !t.closed_on);
   const jm = open.filter((t) => t.with_jm).length;
-  const label = (t: string) => <span style={{ font: '600 11.5px/1 var(--font-text)', color: 'var(--text-muted)', letterSpacing: '.02em', textTransform: 'uppercase' }}>{t}</span>;
+  const label = (t: string) => <span style={{ font: '600 12px/1 var(--font-text)', color: 'var(--text-muted)' }}>{t}</span>;
   const big = (n: number) => <b style={{ font: '800 20px/1 var(--font-display)', color: 'var(--text-heading)' }}>{n}</b>;
   const sep = <span aria-hidden="true" style={{ width: 1, height: 28, background: 'var(--border-subtle)' }} />;
   const cell = (f: Filter, t: string, n: number) => (
     <button type="button" className="do-tot" aria-pressed={filter === f} onClick={() => pick(f)}>{label(t)}{big(n)}</button>
   );
   const sub = (f: Filter, n: number, t: string, bg: string, fg: string) => (
-    <button type="button" className="do-pill" aria-pressed={filter === f} onClick={() => pick(f)} style={{ height: 22, background: bg, color: fg, fontSize: 12 }}>
+    <button type="button" className="do-pill" aria-pressed={filter === f} onClick={() => pick(f)} style={{ background: bg, color: fg, fontSize: 12 }}>
       {t}<b style={{ fontWeight: 800 }}>{n}</b>
     </button>
   );
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap', padding: '14px 20px' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', padding: '12px 16px' }}>
       {cell('all', 'Total', rows.length)}{sep}
-      <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         {cell('open', 'Open', open.length)}
         {sub('jm', jm, 'JM', 'color-mix(in oklch, var(--do-jm) 14%, var(--surface-card))', 'var(--do-jm)')}
         {sub('team', open.length - jm, TEAM, 'var(--do-team-bg)', 'var(--do-team)')}
@@ -139,15 +149,15 @@ function Row({ t, anken, editable }: { t: Typed; anken: string; editable: boolea
   const openTicket = useOpenTicket();
   const m = members[t.assignee_id ?? ''];
   return (
-    <div className={'do-irow' + (t.closed_on ? ' closed' : '')} style={{ gridTemplateColumns: COLS }}>
+    <div className="do-irow" style={{ gridTemplateColumns: COLS }}>
       <button type="button" className="key hv-underline" onClick={() => openTicket(t.key)}
         style={{ justifySelf: 'start', padding: 0, border: 0, background: 'none', cursor: 'pointer', font: '600 12px/1 var(--font-mono)', color: 'var(--text-heading)' }}>
         {t.key}
       </button>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
         <Initial m={m} id={t.assignee_id} size={24} />
         <div style={{ minWidth: 0 }}>
-          <div style={{ font: '700 13.5px/1.35 var(--font-text)', color: 'var(--text-heading)' }}>{t.summary}</div>
+          <div style={{ font: '700 13px/1.35 var(--font-text)', color: 'var(--text-heading)' }}>{t.summary}</div>
           <div style={{ font: '500 12px/1.3 var(--font-text)', color: 'var(--text-muted)' }}>{m?.name ?? t.assignee_id ?? 'Unassigned'}</div>
         </div>
       </div>
@@ -158,23 +168,42 @@ function Row({ t, anken, editable }: { t: Typed; anken: string; editable: boolea
   );
 }
 
-/** The note, two lines at most (hover shows it all); on the live day the pencil opens an editor. */
+/** The note, two lines until expanded; on the live day the pencil opens an editor. */
 function Note({ t, anken, editable }: { t: Typed; anken: string; editable: boolean }) {
   const canWrite = useCan('overview', 'write');
+  const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
   const can = editable && canWrite;
+  const actions = useRef<HTMLDivElement>(null);
+  const restoreFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (editing) {
+      restoreFocus.current = true;
+    } else if (restoreFocus.current) {
+      // The refreshed note can replace Add with the pencil just after the editor closes.
+      actions.current?.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')?.focus({ preventScroll: true });
+    }
+  }, [editing, t.note]);
+  const label = `Edit note on ${t.key}`;
+  const trigger = {
+    'aria-haspopup': 'dialog',
+    onClick: () => setEditing(true),
+    onBlur: () => { restoreFocus.current = false; },
+  } as const;
   return (
-    <div className="do-note-wrap">
+    <div className="do-note-wrap" ref={actions}>
       {t.note ? (
         <>
-          <span className="do-note">{t.note}</span>
-          <span className="do-note-pop" role="tooltip">{t.note}</span>
+          <button type="button" className="do-note" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+            {t.note}
+          </button>
+          {can && <IconButton size="sm" icon="pencil" label={label} {...trigger} />}
         </>
-      ) : <span className="do-note" style={{ color: 'var(--text-disabled)' }}>{can ? 'Add a note…' : '—'}</span>}
-      {can && (
-        <button type="button" className="do-edit" aria-label={`Edit note on ${t.key}`} onClick={() => setEditing(true)}><Icon name="pencil" size={13} /></button>
-      )}
-      {/* outside the row: a row lifts on hover, which would carry a fixed dialog with it */}
+      ) : can ? (
+        <button type="button" className="do-note empty" aria-label={label} {...trigger}>
+          Add a note…
+        </button>
+      ) : <span className="do-note empty">—</span>}
       {editing && createPortal(<NoteEditor t={t} anken={anken} close={() => setEditing(false)} />, document.body)}
     </div>
   );
@@ -182,6 +211,7 @@ function Note({ t, anken, editable }: { t: Typed; anken: string; editable: boole
 
 function NoteEditor({ t, anken, close }: { t: Typed; anken: string; close: () => void }) {
   const save = useSaveNote(anken);
+  useEscape(close, !save.isPending);
   const toast = useToast();
   const [text, setText] = useState(t.note);
   const submit = () => {
@@ -189,15 +219,16 @@ function NoteEditor({ t, anken, close }: { t: Typed; anken: string; close: () =>
     save.mutate({ key: t.key, note: text }, { onSuccess: close, onError: (e) => toast(errorMessage(e), true) });
   };
   return (
-    <div className="scrim" onClick={close} onKeyDown={(e) => { if (e.key === 'Escape') close(); }}>
+    <div className="scrim" onClick={close}>
       <div className="dialog" role="dialog" aria-modal="true" aria-label={`Note on ${t.key}`} onClick={(e) => e.stopPropagation()} style={{ width: 'min(560px, calc(100vw - 32px))' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{ font: '600 12px var(--font-mono)', color: 'var(--text-muted)' }}>{t.key}</span>
           <span className="dialog-title">{t.summary}</span>
         </div>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 6, font: '600 12px/1 var(--font-text)', color: 'var(--text-muted)' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, font: '600 12px/1 var(--font-text)', color: 'var(--text-muted)' }}>
           Note to share with the client
           <textarea
+            className="do-note-input"
             aria-label={`Note on ${t.key}`}
             autoFocus
             rows={6}
@@ -205,7 +236,7 @@ function NoteEditor({ t, anken, close }: { t: Typed; anken: string; close: () =>
             placeholder="What the client should know about this ticket…"
             disabled={save.isPending}
             onChange={(e) => setText(e.target.value)}
-            style={{ boxSizing: 'border-box', width: '100%', padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border-strong)', background: 'var(--surface-card)',
+            style={{ boxSizing: 'border-box', width: '100%', padding: '8px 12px', border: '1px solid var(--border-strong)', background: 'var(--surface-card)',
               color: 'var(--text-heading)', font: '400 14px/1.5 var(--font-text)', resize: 'vertical' }}
           />
         </label>

@@ -6,12 +6,11 @@ import { useMeta } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, DateField, Icon, type IconName } from '../../../shared/ds';
 import { dm, f2, WDN } from '../../../shared/format/dates';
-import { STEPS } from '../../../shared/format/labels';
 import { useOpenTicket } from '../../../shared/state/ticket';
 import { useToast } from '../../../shared/state/toast';
 import { detailPlanQuery, useCellWriter, useEditJiraLine, useEditStep, useDeleteStep, useOrderFunctions, useRenameFunction, useShiftPlan, type DetailPlanView, type MatrixLine } from './api';
 import { EffortDays } from './EffortDays';
-import { inOrder, lineMarks, movedTo, withTyped } from './matrixModel';
+import { inOrder, lineMarks, matrixIndex, movedTo, withTyped } from './matrixModel';
 import { usePersonName, type Person } from './DetailPlan';
 import { PushFlow } from './PushControls';
 import { GO_TO_LINE, pushTable } from './pushTable';
@@ -26,9 +25,6 @@ export type { Slot };
 
 const weekday = (d: string) => WDN[new Date(`${d}T00:00:00Z`).getUTCDay()];
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
-
-/** Where a line's step comes in its function (a ticket first). */
-const stepOrder = (l: MatrixLine) => (l.step ? STEPS.findIndex((x) => x.k === l.step) + 1 : 0);
 
 /** A function of the plan: a row not in Jira yet with its steps, or a function of the sub-tasks already in Jira. */
 interface Group { key: string; name: string; row?: Row; lines: MatrixLine[] }
@@ -60,7 +56,12 @@ function FilterMenu({ label, icon, picked, options, toggle, clear, wide, right, 
     // the calendar of a date field in the menu opens outside it (on the page's body): a click or Escape there is the calendar's
     const inPicker = (t: EventTarget | null) => t instanceof Element && !!t.closest('.dp-pop');
     const out = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node) && !inPicker(e.target)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.dp-pop')) setOpen(false); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.dp-pop')) {
+        setOpen(false);
+        box.current?.querySelector('button')?.focus();
+      }
+    };
     document.addEventListener('mousedown', out);
     document.addEventListener('keydown', key);
     return () => { document.removeEventListener('mousedown', out); document.removeEventListener('keydown', key); };
@@ -159,7 +160,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
   const matrix = useRef<HTMLElement>(null);
   const personName = usePersonName(people);
   const name = (id?: string | null) => (id ? personName(id) : '');
-  const open = v.rows.filter((r) => !r.pushed_at);
+  const index = useMemo(() => matrixIndex(v), [v]);
   const fail = (e: unknown) => toast(errorMessage(e), true);
   const sendStep = (l: MatrixLine, p: { effort_h?: number | null; removed?: boolean }) => {
     if (l.row_id == null) return Promise.resolve();
@@ -178,27 +179,26 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
 
   // phases in the rows' order, then any other; in each, its Tasks; in each, its functions as they were dragged, else
   // the rows not in Jira yet, then the functions in Jira
-  const phases = [...new Set([...open.map((r) => r.phase), ...v.lines.map((l) => l.phase)])]
-    .filter((p) => open.some((r) => r.phase === p) || v.lines.some((l) => l.phase === p));
+  const phases = index.phases;
   const subsOf = (p: string): Sub[] => {
     // a row's steps already in Jira (linked_row_id) show in its function, in step order with the steps still to create
-    const groups: [string, Group][] = open.filter((r) => r.phase === p)
+    const groups: [string, Group][] = (index.rowsByPhase.get(p) ?? [])
       .map((r) => [r.subphase, { key: `row:${r.id}`, name: r.function_name, row: r,
-        lines: v.lines.filter((l) => l.row_id === r.id || l.linked_row_id === r.id).sort((a, b) => stepOrder(a) - stepOrder(b)) }]);
+        lines: index.linesByRow.get(r.id) ?? [] }]);
     // a function in Jira is its name under its Task, as in the Function Matrix: the same name under another Task is another one
     const inJira = new Map<string, [string, Group]>();
-    for (const l of v.lines) {
-      if (l.issue_key == null || l.phase !== p || open.some((r) => r.id === l.linked_row_id)) continue;
-      const id = `${l.subphase}\u0000${l.function}`;
-      const g = inJira.get(id) ?? [l.subphase, { key: `jira:${p}:${l.subphase}:${l.function}`, name: l.function, lines: [] }];
+    for (const l of index.jiraByPhase.get(p) ?? []) {
+      const id = `${l.task_key ?? l.subphase}\u0000${l.function}`;
+      const g = inJira.get(id) ?? [l.subphase, { key: `jira:${p}:${l.task_key ?? l.subphase}:${l.function}`, name: l.function, lines: [] }];
       g[1].lines.push(l);
       inJira.set(id, g);
     }
     const subs = new Map<string, Sub>();
     for (const [s, g] of [...groups, ...inJira.values()]) {
-      const sub = subs.get(s) ?? { key: `sub:${p}:${s}`, name: s || 'No Task', groups: [] };
+      const task = g.row?.task_key ?? g.lines[0]?.task_key ?? s;
+      const sub = subs.get(task) ?? { key: `sub:${p}:${task}`, name: s || 'No Task', groups: [] };
       sub.groups.push(g);
-      subs.set(s, sub);
+      subs.set(task, sub);
     }
     return [...subs.values()].map((s) => ({ ...s, groups: inOrder(s.groups, order.moved) }));
   };
@@ -206,11 +206,11 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
   const allGroups = tree.flatMap((t) => t.subs.flatMap((s) => s.groups));
 
   // a row's step picks the function's person in its slot; a sub-task in Jira its own PIC
-  const rowOf = (l: MatrixLine) => open.find((r) => r.id === l.row_id);
+  const rowOf = (l: MatrixLine) => l.row_id == null ? undefined : index.openById.get(l.row_id);
   const picOf = (l: MatrixLine) => { const s = slotOf(l); const r = rowOf(l); return (s && r ? r[s] : l.pic_id) ?? ''; };
 
   // what is wrong where: the problems on their row (the lines' own come with each line)
-  const rowIssues = (r: Row) => [...new Set(v.issues.filter((i) => i.row_id === r.id && i.field === 'task').map((i) => i.message))];
+  const rowIssues = (r: Row) => [...new Set(index.taskIssues.get(r.id))];
 
   // the filters
   // the filters that hide lines, then the days shown, which hide none
@@ -434,12 +434,14 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
   // then it scrolls into view
   const [goal, setGoal] = useState<string | null>(null);
   const foldsOf = (ref: string) => {
-    const l = v.lines.find((x) => x.ref === ref);
+    const l = index.byRef.get(ref);
     if (!l) return [];
     // a line of a row shows under the row's phase and Task, a sub-task linked to it too
-    const r = open.find((x) => x.id === l.row_id || x.id === l.linked_row_id);
+    const id = l.row_id ?? l.linked_row_id;
+    const r = id == null ? undefined : index.openById.get(id);
     const phase = r ? r.phase : l.phase;
-    return [`phase:${phase}`, `sub:${phase}:${r ? r.subphase : l.subphase}`, r ? `row:${r.id}` : `jira:${l.phase}:${l.subphase}:${l.function}`];
+    const task = r?.task_key ?? l.task_key ?? r?.subphase ?? l.subphase;
+    return [`phase:${phase}`, `sub:${phase}:${task}`, r ? `row:${r.id}` : `jira:${phase}:${task}:${l.function}`];
   };
   const goTo = useRef(foldsOf);
   useLayoutEffect(() => { goTo.current = foldsOf; });
