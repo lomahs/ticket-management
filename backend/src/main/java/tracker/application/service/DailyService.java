@@ -330,8 +330,7 @@ public class DailyService {
             for (Issue i : subsOf.getOrDefault(p.key(), List.of())) {
                 String closedOn = null;
                 if (i.status() == Status.CLOSED) {
-                    String[] span = Flags.actualSpan(i);
-                    closedOn = span != null && span[1] != null ? span[1] : i.created();
+                    closedOn = closedOn(i);
                     if (closedOn.compareTo(since) < 0) {
                         continue;
                     }
@@ -344,6 +343,16 @@ public class DailyService {
                 .thenComparing(t -> t.closedOn() != null)
                 .thenComparing(DailyTyped::created).thenComparing(DailyTyped::key));
         return out;
+    }
+
+    /** The day a Closed ticket was closed in Jira; without that change in its changelog its actual end, else the day it was created. */
+    private static String closedOn(Issue i) {
+        String closed = Flags.closedOn(i);
+        if (closed != null) {
+            return closed;
+        }
+        String[] span = Flags.actualSpan(i);
+        return span != null && span[1] != null ? span[1] : i.created();
     }
 
     private static BurndownChart burndown(TrackerContext ctx, List<Issue> subs) {

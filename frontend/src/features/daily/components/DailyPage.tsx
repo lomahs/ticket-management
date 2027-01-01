@@ -5,7 +5,7 @@ import { useCan, useMemberMap } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, Select } from '../../../shared/ds';
 import { D, dm, f2, WDN } from '../../../shared/format/dates';
-import { signedH } from '../../../shared/format/labels';
+import { diffText, onPlan } from '../../../shared/format/labels';
 import { useAnkenScope } from '../../../shared/state/anken';
 import { useToast } from '../../../shared/state/toast';
 import { BeforeCancelMark, BurndownChart, CancelledChip } from '../../../shared/ui/BurndownChart';
@@ -74,8 +74,8 @@ function DailyOf({ anken }: { anken: string }) {
           {progress ? (
             <>
               <b className="mono heading">{progress.pct}%</b>
-              <b className="mono" style={{ color: progress.diff_h <= 0 ? C.done : C.late }}>
-                {signedH(progress.diff_h)} {progress.diff_h <= 0 ? 'ahead' : 'delay'}
+              <b className="mono" style={{ color: onPlan(progress.diff_h) || progress.diff_h < 0 ? C.done : C.late }}>
+                {diffText(progress.diff_h)}
               </b>
             </>
           ) : chart && <span className="muted">Not captured for this phase</span>}

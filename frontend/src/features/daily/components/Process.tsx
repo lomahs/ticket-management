@@ -1,7 +1,7 @@
 import type { Schemas } from '../../../shared/api/types';
 import { Icon } from '../../../shared/ds';
 import { dm, f2 } from '../../../shared/format/dates';
-import { signedH } from '../../../shared/format/labels';
+import { diffText, onPlan } from '../../../shared/format/labels';
 import { InfoButton } from '../../../shared/ui/InfoButton';
 import { C } from './metro';
 
@@ -92,12 +92,13 @@ function Hub({ name, state, pct, b, on, pick }: {
       ? `conic-gradient(${C.wip} 0 ${a}%, ${C.late} ${a}% ${tick}%, var(--do-nys-bg) ${tick}%)`
       : `conic-gradient(${C.wip} 0 ${tick}%, ${C.done} ${tick}% ${a}%, var(--do-nys-bg) ${a}%)`;
   } else ring = `conic-gradient(${C.wip} ${pct}%, var(--do-nys-bg) 0)`;
-  const ahead = (p?.diff_h ?? 0) <= 0;
-  // a phase not started with nothing to be ahead or behind on says NYS, not "+0.00h ahead"
-  const nys = state === 'nys' && p != null && f2(p.diff_h) === '0.00';
+  const even = p != null && onPlan(p.diff_h);
+  const ahead = even || (p?.diff_h ?? 0) <= 0;
+  // a phase not started with nothing to be ahead or behind on says NYS, not "On plan"
+  const nys = state === 'nys' && even;
   const span = b ? `${dm(b.chart.start) || '?'} – ${dm(b.chart.end) || '?'}` : '';
   const tip = [name, span, p && est > 0 ? `${f2(p.actual_remain_h)}h left of ${f2(est)}h estimated · plan leaves ${f2(p.plan_remain_h)}h` : '',
-    nys ? 'NYS' : p ? `${signedH(p.diff_h)} ${ahead ? 'ahead' : 'delay'}` : ''].filter(Boolean).join(' · ');
+    nys ? 'NYS' : p ? diffText(p.diff_h) : ''].filter(Boolean).join(' · ');
   return (
     <button type="button" className="do-hub" aria-pressed={on} onClick={pick} title={tip}>
       <span style={{ position: 'relative', display: 'grid', placeItems: 'center', width: 64, height: 64, borderRadius: '50%', background: ring }}>
@@ -116,7 +117,7 @@ function Hub({ name, state, pct, b, on, pick }: {
       {nys && <span className="do-pill" style={{ background: 'var(--do-nys-bg)', color: 'var(--do-nys)', fontWeight: 800 }}>NYS</span>}
       {p && !nys && (
         <span className="do-pill" style={{ background: ahead ? 'var(--do-clo-bg)' : 'var(--do-red-bg)', color: ahead ? 'var(--do-clo)' : 'var(--do-red)', fontWeight: 800 }}>
-          <Icon name={ahead ? 'arrow-up' : 'arrow-down'} size={12} strokeWidth={2.5} />{signedH(p.diff_h)} {ahead ? 'ahead' : 'delay'}
+          {!even && <Icon name={ahead ? 'arrow-up' : 'arrow-down'} size={12} strokeWidth={2.5} />}{diffText(p.diff_h)}
         </span>
       )}
       <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, font: '500 11px/1.25 var(--font-mono)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>

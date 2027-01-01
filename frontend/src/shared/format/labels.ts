@@ -74,5 +74,11 @@ export const signedH = (n: number) => {
   return (r.startsWith('-') ? '−' : '+') + r.replace('-', '') + 'h';
 };
 
+/** Whether a difference to the plan shows as 0.00h. */
+export const onPlan = (n: number) => Math.abs(n) < 0.005;
+
+/** Actual remain − plan remain, in words: "+3.50h delay", "−2.00h ahead", "On plan" when it shows as 0.00h. */
+export const diffText = (n: number) => (onPlan(n) ? 'On plan' : `${signedH(n)} ${n < 0 ? 'ahead' : 'delay'}`);
+
 /** "1 working day", "3 working days". */
 export const days = (n: number) => `${n} working day${n === 1 ? '' : 's'}`;

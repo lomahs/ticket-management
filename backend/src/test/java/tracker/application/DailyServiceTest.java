@@ -18,6 +18,7 @@ import tracker.DemoTest;
 import tracker.adapters.fake.Dataset;
 import tracker.application.AppError.NotFound;
 import tracker.application.ports.DailySnapshotRepository;
+import tracker.application.ports.IssueRepository;
 import tracker.application.service.DailyService;
 import tracker.application.service.JiraSettingsService;
 import tracker.application.service.DailyService.DailyContent;
@@ -26,7 +27,12 @@ import tracker.application.service.DailyService.DailySubPhase;
 import tracker.application.service.DailyService.DailyTyped;
 import tracker.application.service.DailyService.DailyView;
 import tracker.domain.AnkenScope;
+import tracker.domain.EventField;
+import tracker.domain.Issue;
+import tracker.domain.IssueEvent;
+import tracker.domain.Status;
 import tracker.domain.WorkStructure;
+import tracker.domain.Worklog;
 
 /** The Daily Overview on the demo data; captures and notes write, so the context is dropped afterwards. */
 @DemoTest
@@ -42,6 +48,8 @@ class DailyServiceTest {
     DailySnapshotRepository snapshots;
     @Autowired
     JiraSettingsService jiraSettings;
+    @Autowired
+    IssueRepository issues;
 
     static DailyGroup group(DailyContent c, String name) {
         return c.groups().stream().filter(g -> g.name().equals(name)).findFirst().orElseThrow();
@@ -118,9 +126,29 @@ class DailyServiceTest {
                 .containsExactly("qna/PAY-1170/JM", "qna/PAY-1171/JM", "qna/PAY-1172/JM", "qna/PAY-1173/Team", "qna/PAY-1168/Team",
                         "work_request/PAY-1176/Team", "work_request/PAY-1177/JM");
         DailyTyped closed = typed.get(4);
-        assertThat(List.of(closed.status(), Objects.toString(closed.closedOn()))).containsExactly("C", "2026-09-30"); // its actual end: the last worklog
+        assertThat(List.of(closed.status(), Objects.toString(closed.closedOn()))).containsExactly("C", "2026-10-05"); // closed in Jira, days after its last worklog
         assertThat(typed.get(1).note()).isEqualTo(Dataset.NOTES.get("PAY-1171"));
         assertThat(typed.get(2).note()).isEmpty();
+    }
+
+    @Test
+    void aClosedTicketIsListedForSevenDaysFromTheDayItWasClosedNotItsLastWorklog() {
+        // worked on long ago, closed in Jira a week before today: still listed, with the day it was closed
+        closePay1168("2026-09-10", "2026-09-30");
+        assertThat(daily.view(ALL, "PAY-1100", null).content().typed()).filteredOn(t -> t.key().equals("PAY-1168"))
+                .extracting(DailyTyped::closedOn).containsExactly("2026-09-30");
+        // a worklog written after it was closed keeps it no longer
+        closePay1168("2026-10-06", "2026-09-29");
+        assertThat(daily.view(ALL, "PAY-1100", null).content().typed()).extracting(DailyTyped::key).doesNotContain("PAY-1168");
+    }
+
+    /** PAY-1168 (a QnA) with one worklog on {@code logged}, closed in Jira on {@code closed}. */
+    private void closePay1168(String logged, String closed) {
+        Issue i = issues.findByKey("PAY-1168").orElseThrow();
+        issues.save(new Issue(i.key(), i.project(), i.epicKey(), i.parentKey(), i.kind(), i.summary(), i.phase(), Status.CLOSED,
+                i.assigneeId(), i.plannedStart(), i.plannedEnd(), i.estimateH(), 0, "2026-09-01", i.jiraStatus(), i.functionId(),
+                i.functionName(), i.step(), List.of(new Worklog(logged, "an", 1, "")),
+                List.of(new IssueEvent(closed, EventField.STATUS, "W", "C")), i.reporterId(), i.labels()));
     }
 
     @Test

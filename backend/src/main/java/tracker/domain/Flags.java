@@ -133,8 +133,12 @@ public final class Flags {
 
     /** The day the last sub-task of a cancelled function was closed, by the changelog; null when it has no such change. */
     public static @Nullable String closedOn(Function fn) {
-        return fn.issues().stream().map(i -> lastEvent(i, EventField.STATUS, Status.CLOSED.value())).filter(Objects::nonNull)
-                .max(String::compareTo).orElse(null);
+        return fn.issues().stream().map(Flags::closedOn).filter(Objects::nonNull).max(String::compareTo).orElse(null);
+    }
+
+    /** The day an issue was last closed, by the changelog; null when it has no such change. */
+    public static @Nullable String closedOn(Issue i) {
+        return lastEvent(i, EventField.STATUS, Status.CLOSED.value());
     }
 
     /** Working days the issue has been with its current assignee (since it was resolved, when resolved). */

@@ -87,18 +87,18 @@ function NameInput({ name, done }: { name: string; done: (to: string | null) => 
  * A function: a row not in Jira yet (its Task problems, its warnings) or a function in Jira; folded, the sums of its
  * steps. Its box picks all its steps; its name can be changed, and every step's with it; it moves within its sub-phase.
  *
- * @param pick      how many of its steps that can be picked are
+ * @param lines     its steps that show: what it sums
+ * @param pick      how many of its steps that can be picked are, shown or not; {@code canPick} whether it has any
  * @param renamable its name can be changed: a row, or a function in Jira with a sub-task not Done
  * @param prev      the function shown above it in its sub-phase; {@code next} the one below
  */
-export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed, pick, renamable, admin, issues, warnings, prev, next, days, today, full = true }: {
-  k: string; name: string; row?: Row; lines: MatrixLine[]; closed: boolean; pick: 'all' | 'some' | 'none'; renamable: boolean; admin: boolean;
+export const GroupRow = memo(function GroupRow({ k, name, row: r, lines, closed, pick, canPick, renamable, admin, issues, warnings, prev, next, days, today, full = true }: {
+  k: string; name: string; row?: Row; lines: MatrixLine[]; closed: boolean; pick: 'all' | 'some' | 'none'; canPick: boolean; renamable: boolean; admin: boolean;
   issues: string[]; warnings: string[]; prev?: string; next?: string; days: string[]; today: string; full?: boolean;
 }) {
   const act = use(LineActionsContext);
   const [editing, setEditing] = useState(false);
   const live = lines.filter(counts);
-  const canPick = lines.some((l) => !l.removed && !l.closed);
   return (
     <tr className="pm-fn" aria-label={`Function ${name}`} data-fn={k}>
       {/* open, its name spans Step to Not yet plan; folded, it leaves the sums their columns */}

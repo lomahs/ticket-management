@@ -259,6 +259,43 @@ describe('detail plan', () => {
     expect(tip.textContent).toContain('Refund3.00h'); // another anken: its name and hours
   });
 
+  it('counts the hours on other anken in the check of a day', async () => {
+    onboarding({ step: 5 });
+    members();
+    const day = (date: string, planned_h: number, other_h: number) => ({ member_id: 'an', date, planned_h, working_h: 8, off: null, other_h,
+      items: [{ key: 'PAY-1300', title: 'Refund', subphase: null, function: null, hours: other_h, other: true }] });
+    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ ...planned,
+      days: [day('2026-10-12', 6, 3), day('2026-10-13', 5, 3), day('2026-10-14', 0, 9)] }))));
+    renderApp('/planning/detail?anken=PAY-1100');
+    const over = await screen.findByLabelText('An 2026-10-12, 6.00h planned, above the working hours, 3.00h on other anken');
+    expect(over.style.background).toBe('var(--hl-amber)');
+    fireEvent.mouseEnter(over);
+    expect(screen.getByRole('tooltip').textContent).toContain('9.00h planned of 8.00h working hours (3.00h on other anken): above the working hours');
+    expect(screen.getByLabelText('An 2026-10-13, 5.00h planned, 3.00h on other anken').style.background).toBe('var(--hl-ok)'); // a full day
+    expect(screen.getByLabelText('An 2026-10-14, 9.00h on other anken').style.background).toBe(''); // nothing planned here
+  });
+
+  it('sums only the steps the filters leave on a folded level', async () => {
+    onboarding({ step: 5 });
+    members();
+    const runs = [['3', 'Run A', 3], ['4', 'Run B', 5]].map(([ref, name, h]) => mline(String(ref), 2, null, `[PAY] ${name}`, Number(h), {
+      planned_h: h, plan_h: h, plan_estimate_h: h, not_yet_h: 0, pic_id: 'an', cells: [{ day: '2026-10-12', hours: h, auto: true }] }));
+    server.use(http.get('*/api/v1/planning/PAY-1100/detail', () => HttpResponse.json(detailView({ ...planned, lines: [...LINES.slice(0, 2), ...runs,
+      mline('PAY-1210', null, null, '[PAY] Run A before', 2, { issue_key: 'PAY-1210', task_key: 'PAY-1103', closed: true, function: 'Run', subphase: 'Execute' })] }))));
+    renderApp('/planning/detail?anken=PAY-1100');
+    const execute = () => screen.getByRole('row', { name: 'Sub-phase Execute' });
+    await screen.findByRole('row', { name: 'Sub-phase Execute' });
+    fireEvent.click(within(execute()).getByRole('button', { name: 'Hide the functions of Execute' }));
+    const sums = () => [...execute().querySelectorAll('td.pm-sum')].map((c) => c.textContent).filter((t) => t !== '–');
+    expect(sums()).toEqual(['8.00']);
+    expect(within(execute()).getByText('10.00h estimated')).toBeTruthy(); // with the Done step, which is hidden
+    fireEvent.change(screen.getByLabelText('Search steps or functions'), { target: { value: 'Run A' } });
+    expect(sums()).toEqual(['3.00']);
+    expect(within(execute()).getByText('3.00h estimated')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(sums()).toEqual(['8.00']);
+  });
+
   it('groups the plan by phase, Task and function; a folded level shows its hours per day', async () => {
     onboarding({ step: 5 });
     members();
@@ -674,7 +711,7 @@ describe('detail plan', () => {
     expect(within(screen.getByRole('row', { name: 'Function Login' })).getByRole('img', { name: 'Invalid: Row 1 (Login): choose a Task' })).toBeTruthy();
     const day = within(screen.getByRole('row', { name: '[PAY] Run' })).getByLabelText('[PAY] Run 2026-10-12').closest('td') as HTMLElement;
     expect(day.className).toContain('warn'); // An is over the day's allocation
-    expect(within(day).getByRole('img', { name: /^Warning: An: 9\.00h on 10\/12, above the/ })).toBeTruthy();
+    expect(within(day).getByRole('img', { name: /^Warning: An: 9\.00h on 10\/12 on every anken, above the/ })).toBeTruthy();
   });
 
   it('types hours into a day and sends them when the cell is left', async () => {
@@ -1257,7 +1294,7 @@ describe('detail plan', () => {
     // grouped by member, each day a chip: planned / allocated, the sentence on hover
     const inReview = within(within(dialog).getByRole('note', { name: 'Days above the working hours' })).getByRole('listitem');
     expect(inReview.textContent).toBe('An10/13 9.00 / 8.00h');
-    expect(within(inReview).getByTitle('An: 9.00h on 10/13, above the 8.00h working hours')).toBeTruthy();
+    expect(within(inReview).getByTitle('An: 9.00h on 10/13 on every anken, above the 8.00h working hours')).toBeTruthy();
     expect(screen.queryByRole('alert', { name: 'Before the push' })).toBeNull(); // a warning, not a block
   });
 

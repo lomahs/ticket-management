@@ -158,7 +158,7 @@ function PushDialog({ changed, epic, v, name, creates, updates, pushing, forced,
         )}
         {v.over_day.length > 0 && (
           <div role="note" aria-label="Days above the working hours" style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '10px 12px', borderRadius: 10, background: 'var(--hl-amber)', color: 'var(--hl-amber-fg)', fontSize: 13 }}>
-            <b style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="triangle-alert" size={14} />Some days are above the working hours (planned / working hours): the push keeps them</b>
+            <b style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Icon name="triangle-alert" size={14} />Some days are above the working hours (planned on every anken / working hours): the push keeps them</b>
             <OverDays v={v} name={name} />
           </div>
         )}

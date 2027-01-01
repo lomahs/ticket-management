@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dm, f2, hrs, longDate, parseYmd, relTime, ym, ymd, ymdSpan } from './dates';
-import { signedH } from './labels';
+import { diffText, signedH } from './labels';
 
 describe('relTime', () => {
   const now = Date.parse('2026-11-06T12:00:00Z');
@@ -52,5 +52,6 @@ describe('hours', () => {
     expect(signedH(1.5)).toBe('+1.50h');
     expect(signedH(-14)).toBe('−14.00h');
     expect(signedH(-0.001)).toBe('+0.00h');
+    expect([2, -2, 0, 0.004, -0.004].map(diffText)).toEqual(['+2.00h delay', '−2.00h ahead', 'On plan', 'On plan', 'On plan']);
   });
 });

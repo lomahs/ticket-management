@@ -138,8 +138,8 @@ function DailyTable({ owners, p, files, statuses, expanded, sort, setSort }: {
   const isOpen = (key: string) => allOpen !== exceptions.includes(key);
   const byId = new Map(files.map((f) => [f.id, f]));
   const nameOf = (id: number) => fileName(byId.get(id)?.name ?? `File ${id}`);
-  // A status left out of the total (Out Of Scope, Other) gets a column only when some row has it.
-  const cols = statuses.filter((s) => !s.excluded || (p.totals.counts[s.key] ?? 0) > 0);
+  // A status left out of the total (Out Of Scope, Other) and NYS get a column only when some row has it.
+  const cols = statuses.filter((s) => !(s.excluded || s.empty) || (p.totals.counts[s.key] ?? 0) > 0);
   const visible = p.dates.map((day) => ({
     ...day, files: day.files.filter((file) => Object.values(file.counts).some((n) => n > 0)),
   })).filter((day) => day.files.length);

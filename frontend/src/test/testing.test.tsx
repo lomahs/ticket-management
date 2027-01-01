@@ -2519,6 +2519,20 @@ describe('Testing › Daily', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('shows the NYS column of Daily only when a day has such a case', async () => {
+    const rows = (nys: number) => ({ plan: [], rows: [{ ...day(8, 'Web', '2026-10-05', 'Lan', 2), counts: { OK: 2, NYS: nys } }] });
+    let nys = 0;
+    server.use(http.get(API + '/PAY-1100/daily', () => HttpResponse.json(rows(nys))));
+    const first = renderApp('/testing/daily?anken=PAY-1100');
+    const heads = async () => within(await screen.findByRole('region', { name: 'Daily results' })).getAllByRole('columnheader').map((h) => h.textContent);
+    expect(await heads()).not.toContain('NYS');
+    expect(await heads()).toContain('Pending'); // the other counted statuses stay, zero or not
+    first.unmount();
+    nys = 1;
+    renderApp('/testing/daily?anken=PAY-1100');
+    expect(await heads()).toContain('NYS');
+  });
+
   it('keeps excluded-only cases and drops planned files from the table alone', async () => {
     server.use(http.get(API + '/PAY-1100/daily', () => HttpResponse.json({ plan: dailyView.plan,
       rows: [{ ...day(8, 'Web', '2026-10-05', 'Lan', 0), counts: { OOS: 2 } }] })));

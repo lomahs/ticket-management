@@ -400,16 +400,18 @@ describe('Daily Overview', () => {
     expect(within(screen.getByRole('region', { name: 'Function overview' })).getByText('Domestic card payment')).toBeTruthy();
   });
 
-  it('keeps zero hours ahead for a done phase and uses a Lucide arrow', async () => {
+  it('says On plan for a phase neither ahead nor behind', async () => {
     const v = live([]);
     v.content.burndowns.push({ phase: 'Prepare', chart, progress: progress(100, 0, 0) });
     server.use(http.get('*/api/v1/daily', () => HttpResponse.json(v)));
     renderApp('/daily?anken=PAY-1100&phase=Prepare');
     const proc = within(await screen.findByRole('region', { name: 'Process' }));
     const done = proc.getByRole('button', { name: /Prepare/, pressed: true });
-    expect(within(done).getByText('+0.00h ahead').querySelector('svg')).toBeTruthy();
+    expect(within(done).getByText('On plan')).toBeTruthy();
+    expect(done.title).toContain('On plan');
     const burn = within(screen.getByRole('region', { name: 'Effort burndown' }));
-    expect(burn.getByText('+0.00h ahead')).toBeTruthy();
+    expect(burn.getByText('On plan')).toBeTruthy();
+    expect(screen.queryByText(/0\.00h (ahead|delay)/)).toBeNull();
     expect(burn.getByText('100%')).toBeTruthy();
   });
 

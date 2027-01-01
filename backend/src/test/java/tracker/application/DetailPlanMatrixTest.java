@@ -578,7 +578,7 @@ class DetailPlanMatrixTest {
         List<EstimationRow> rows = scheduled();
         String run = String.valueOf(rows.get(1).id());
         assign(rows, new RowAssign(rows.get(1).id(), "an", null, null));
-        closeDemoSubtasks();
+        closeSubtasks(i -> true); // no hours on another anken either
         allocationRows.save(new tracker.domain.Allocation("an", EPIC, "2026-10-01", 4), "test", "2026-10-07T09:00:00Z");
         calendar.saveLeave(new Leave(0, "an", "2026-10-14", LeaveType.HALF, ""));
         cells.saveRowCells(List.of(new Cell(run, "2026-10-12", 8, false), new Cell(run, "2026-10-13", 9, false), new Cell(run, "2026-10-14", 5, false)));
@@ -590,6 +590,27 @@ class DetailPlanMatrixTest {
                 .extracting(DetailPlanService.DayLoad::workingH).containsExactly(8.0, 8.0, 4.0);
         store.update(x -> x.workingHours = new tracker.domain.WorkingHours(9, x.workingHours.days(), x.workingHours.timesheetToleranceH()));
         assertThat(detail.view(ALL, EPIC).overDay()).extracting(o -> o.date()).containsExactly("2026-10-14"); // over 4.5h
+    }
+
+    @Test
+    void aDayCountsTheHoursOnEveryAnken() {
+        List<EstimationRow> rows = scheduled();
+        String run = String.valueOf(rows.get(1).id());
+        assign(rows, new RowAssign(rows.get(1).id(), "an", null, null));
+        closeDemoSubtasks();
+        closeSubtasks(i -> !EPIC.equals(i.epicKey()));
+        Issue other = issues.findAll().stream().filter(i -> i.kind() == IssueKind.SUBTASK && i.epicKey().equals("PAY-1300")).findFirst().orElseThrow();
+        issues.save(new Issue(other.key(), other.project(), other.epicKey(), other.parentKey(), other.kind(), other.summary(), other.phase(),
+                Status.WIP, "an", "2026-10-12", "2026-10-14", 9, 9, other.created(), Status.WIP.value(), null, null, null, List.of(),
+                List.of(), other.reporterId(), other.labels())); // 3h a day
+        cells.saveRowCells(List.of(new Cell(run, "2026-10-12", 5, false), new Cell(run, "2026-10-13", 6, false)));
+        DetailPlanView v = detail.view(ALL, EPIC);
+        assertThat(v.days().stream().filter(d -> d.memberId().equals("an") && d.otherH() > 0))
+                .extracting(DetailPlanService.DayLoad::date, DetailPlanService.DayLoad::plannedH, DetailPlanService.DayLoad::otherH)
+                .contains(org.assertj.core.groups.Tuple.tuple("2026-10-12", 5.0, 3.0),
+                        org.assertj.core.groups.Tuple.tuple("2026-10-13", 6.0, 3.0), org.assertj.core.groups.Tuple.tuple("2026-10-14", 0.0, 3.0));
+        // 5 + 3 is a full day, 6 + 3 is over it; a day without hours on this anken is not this plan's to warn about
+        assertThat(v.overDay()).containsExactly(new tracker.domain.DetailScheduler.DayOverrun("an", "2026-10-13", 9, 8));
     }
 
     /** The functions of a sub-phase as their lines come, each once: those not in Jira yet, then those in Jira. */
@@ -1250,8 +1271,12 @@ class DetailPlanMatrixTest {
 
     /** Closes the demo's own open sub-tasks of the anken, so that only the lines a test makes can block Push. */
     void closeDemoSubtasks() {
+        closeSubtasks(i -> EPIC.equals(i.epicKey()));
+    }
+
+    void closeSubtasks(java.util.function.Predicate<Issue> which) {
         for (Issue i : issues.findAll()) {
-            if (i.kind() == IssueKind.SUBTASK && EPIC.equals(i.epicKey()) && i.status() != Status.CLOSED) {
+            if (i.kind() == IssueKind.SUBTASK && which.test(i) && i.status() != Status.CLOSED) {
                 issues.save(new Issue(i.key(), i.project(), i.epicKey(), i.parentKey(), i.kind(), i.summary(), i.phase(), Status.CLOSED,
                         i.assigneeId(), i.plannedStart(), i.plannedEnd(), i.estimateH(), 0, i.created(), Status.CLOSED.value(), i.functionId(),
                         i.functionName(), i.step(), i.worklogs(), i.events(), i.reporterId(), i.labels()));

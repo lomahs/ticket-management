@@ -754,11 +754,12 @@ public class DetailPlanService {
         List<Placed> placed = built.placed();
         List<DetailScheduler.Part> parts = built.parts();
         Map<String, Map<String, Double>> ledger = ledger(parts);
-        List<DayOverrun> overDay = overDay(ledger, parts, workingHours(ctx), ctx.today);
+        Elsewhere elsewhere = elsewhere(ctx, epic);
+        List<DayOverrun> overDay = overDay(ledger, elsewhere, parts, workingHours(ctx), ctx.today);
         List<String> window = dr.window();
         List<String> ahead = DetailMatrix.window(Dates.addDays(window.isEmpty() ? ctx.today : window.getLast(), 1),
                 Dates.addDays(ctx.today, MAX_DAYS_AHEAD), ctx.cal::visible);
-        List<DayLoad> days = days(ctx, epic, a, ledger, parts, lines, window, ahead);
+        List<DayLoad> days = days(ctx, epic, a, ledger, elsewhere, parts, lines, window, ahead);
         Map<Long, AutoPicks> auto = autoPicks(epic);
         List<HandPicks> byHand = new ArrayList<>();
         for (EstimationRow r : rows) {
@@ -873,20 +874,54 @@ public class DetailPlanService {
     }
 
     /**
-     * The days from {@code today} on that the plan gives a member hours on where the ledger has more than the member's working
-     * hours (the days before are locked).
+     * The open sub-tasks of the other tracked anken, as hours per member and day.
+     *
+     * @param all every tracked anken, whatever the viewer's scope (only their titles and hours are shown)
      */
-    private static List<DayOverrun> overDay(Map<String, Map<String, Double>> ledger, List<DetailScheduler.Part> parts, DetailScheduler.Hours hours,
-                                            String today) {
+    private record Elsewhere(TrackerContext all, Map<String, String> epicOf, Capacity.Plan plan) {
+        /** The member's hours of a day by anken. */
+        Map<String, Double> byEpic(String memberId, String date) {
+            Map<String, Double> out = new TreeMap<>();
+            Capacity.DayPlan day = plan.day(memberId, date);
+            if (day != null) {
+                day.byKey.forEach((key, h) -> out.merge(epicOf.get(key), h, Numbers::sum));
+            }
+            return out;
+        }
+
+        double hours(String memberId, String date) {
+            return Numbers.round(byEpic(memberId, date).values().stream().mapToDouble(Double::doubleValue).sum(), 2);
+        }
+    }
+
+    private Elsewhere elsewhere(TrackerContext ctx, String epic) {
+        TrackerContext all = context.load(new AnkenScope(Set.copyOf(ctx.settings.jira.epics)));
+        Map<String, String> epicOf = new HashMap<>();
+        List<Capacity.PlanItem> items = new ArrayList<>();
+        for (Issue i : all.subtasks()) {
+            if (!i.epicKey().equals(epic) && i.status() != Status.CLOSED) {
+                epicOf.put(i.key(), i.epicKey());
+                items.addAll(all.planItems(i));
+            }
+        }
+        return new Elsewhere(all, epicOf, Capacity.dailyPlan(items, all.cal));
+    }
+
+    /**
+     * The days from {@code today} on that the plan gives a member hours on where those and the member's hours on the other anken
+     * are more than the member's working hours (the days before are locked).
+     */
+    private static List<DayOverrun> overDay(Map<String, Map<String, Double>> ledger, Elsewhere elsewhere, List<DetailScheduler.Part> parts,
+                                            DetailScheduler.Hours hours, String today) {
         Map<String, Set<String>> touched = new TreeMap<>();
         parts.stream().filter(p -> p.date().compareTo(today) >= 0)
                 .forEach(p -> touched.computeIfAbsent(p.memberId(), k -> new TreeSet<>()).add(p.date()));
         List<DayOverrun> out = new ArrayList<>();
         touched.forEach((m, days) -> days.forEach(d -> {
-            double h = ledger.get(m).get(d);
+            double h = Numbers.round(Numbers.round(ledger.get(m).get(d), 2) + elsewhere.hours(m, d), 2);
             double cap = hours.on(m, d);
             if (h > cap + 1e-9) {
-                out.add(new DayOverrun(m, d, Numbers.round(h, 2), cap));
+                out.add(new DayOverrun(m, d, h, cap));
             }
         }));
         return out;
@@ -898,7 +933,7 @@ public class DetailPlanService {
      * Of the days {@code ahead} of the window, only those with something to show: a day off, or hours.
      */
     private List<DayLoad> days(TrackerContext ctx, String epic, Allocations a, Map<String, Map<String, Double>> ledger,
-                               List<DetailScheduler.Part> parts, List<MatrixLine> lines, List<String> window,
+                               Elsewhere elsewhere, List<DetailScheduler.Part> parts, List<MatrixLine> lines, List<String> window,
                                List<String> ahead) {
         if (window.isEmpty()) {
             return List.of();
@@ -911,17 +946,6 @@ public class DetailPlanService {
             mine.computeIfAbsent(p.memberId(), k -> new HashMap<>()).computeIfAbsent(p.date(), k -> new ArrayList<>())
                     .add(new DayItem(l.issueKey(), l.summary(), l.subphase(), l.function(), l.step(), Numbers.round(p.hours(), 2), false));
         }
-        // the other anken: every tracked one, whatever the viewer's scope (only their titles and hours are shown)
-        TrackerContext all = context.load(new AnkenScope(Set.copyOf(ctx.settings.jira.epics)));
-        Map<String, String> epicOf = new HashMap<>();
-        List<Capacity.PlanItem> elsewhere = new ArrayList<>();
-        for (Issue i : all.subtasks()) {
-            if (!i.epicKey().equals(epic) && i.status() != Status.CLOSED) {
-                epicOf.put(i.key(), i.epicKey());
-                elsewhere.addAll(all.planItems(i));
-            }
-        }
-        Capacity.Plan other = Capacity.dailyPlan(elsewhere, all.cal);
         AutoAllocSettings auto = ctx.settings.autoAllocationOf(epic);
         DetailScheduler.Limits limits = auto.limits();
         DetailScheduler.Hours may = auto.hours(DetailScheduler.hours(epic, a, ctx.cal), roles(ctx), ctx.cal);
@@ -934,13 +958,8 @@ public class DetailPlanService {
             }
             for (String d : Stream.concat(window.stream(), ahead.stream()).toList()) {
                 List<DayItem> items = new ArrayList<>(mine.getOrDefault(m, Map.of()).getOrDefault(d, List.of()));
-                Map<String, Double> byEpic = new TreeMap<>();
-                Capacity.DayPlan op = other.day(m, d);
-                if (op != null) {
-                    op.byKey.forEach((key, h) -> byEpic.merge(epicOf.get(key), h, Numbers::sum));
-                }
                 // an anken outside the viewer's scope shows by its title only
-                byEpic.forEach((e, h) -> items.add(new DayItem(ctx.anken(e).isPresent() ? e : null, all.anken(e).map(Anken::title).orElse(e),
+                elsewhere.byEpic(m, d).forEach((e, h) -> items.add(new DayItem(ctx.anken(e).isPresent() ? e : null, elsewhere.all().anken(e).map(Anken::title).orElse(e),
                         null, null, null, Numbers.round(h, 2), true)));
                 String off = ctx.cal.off(d, m);
                 double planned = Numbers.round(day.getOrDefault(d, 0.0), 2);
@@ -948,7 +967,7 @@ public class DetailPlanService {
                     continue;
                 }
                 out.add(new DayLoad(m, d, planned, Numbers.round(works.on(m, d), 2),
-                        Text.hasText(off) ? off : null, Numbers.round(byEpic.values().stream().mapToDouble(Double::doubleValue).sum(), 2), items,
+                        Text.hasText(off) ? off : null, elsewhere.hours(m, d), items,
                         underEffort(items, limits, planned, may.on(m, d), auto.underEffortH())));
             }
         }

@@ -496,10 +496,12 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
   const marks = useQuery({ ...detailPlanQuery(epic), select: lineMarks }).data;
 
 
-  // what a folded level sums: its lines, the Done ones only while they show
-  const linesOf = (gs: Group[]) => gs.flatMap((g) => g.lines).filter((l) => showDone || !l.closed);
+  // what a level sums: its lines that show; without a filter its estimate has the Done ones too
+  const linesOf = (gs: Group[]) => gs.flatMap(shownLines);
+  const estimateOf = (s: Sub) => s.groups.flatMap((g) => (hiding ? shownLines(g) : g.lines)).filter(counts)
+    .reduce((a, l) => a + l.plan_estimate_h, 0);
   const groupRow = (g: Group, prev?: string, next?: string) => (
-      <GroupRow key={g.key} k={g.key} name={g.name} row={g.row} lines={linesOf([g])} closed={folded.has(g.key)} pick={pickOf(g)} admin={admin}
+      <GroupRow key={g.key} k={g.key} name={g.name} row={g.row} lines={linesOf([g])} closed={folded.has(g.key)} pick={pickOf(g)} canPick={pickable(g).length > 0} admin={admin}
         renamable={!!g.row || g.lines.some((l) => l.issue_key != null && !l.closed)}
         issues={g.row ? rowIssues(g.row) : []} warnings={[]} prev={prev} next={next}
         days={days} today={today} full={full} />
@@ -529,7 +531,7 @@ export function PlanMatrix({ epic, v: plan, people, admin, assign, start, end, i
       const sClosed = folded.has(s.key);
       body.push(
         <LevelRow key={s.key} level="sub" k={s.key} name={s.name} count={plural(gs.length, 'function')}
-          meta={`${f2(s.groups.flatMap((g) => g.lines).filter(counts).reduce((a, l) => a + l.plan_estimate_h, 0))}h estimated`} late={false}
+          meta={`${f2(estimateOf(s))}h estimated`} late={false}
           warnings={[]} lines={linesOf(s.groups)} closed={sClosed} days={days} today={today} full={full} />,
       );
       if (sClosed) continue;
