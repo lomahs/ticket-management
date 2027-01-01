@@ -38,4 +38,14 @@ class PlanRowsTest {
         assertThat(c).isNotNull();
         assertThat(c.steps()).hasSize(2).allMatch(st -> st.fixedStart() == null && st.fixedEnd() == null);
     }
+
+    @Test
+    void chainOfOnePersonAsBaAndBalGivesThemTheReview() {
+        DetailScheduler.Chain c = PlanRows.chain("ITA", List.of(new RowStep(StepKind.CREATE, "1:create", 8, null),
+                new RowStep(StepKind.BAL_REVIEW, "1:balr", 2, null), new RowStep(StepKind.FIX_BAL, "1:fixb", 4, null)),
+                "an", "an", null, W, "2026-10-12");
+        assertThat(c).isNotNull();
+        assertThat(c.steps()).extracting(DetailScheduler.Step::shares).containsExactly(List.of(new DetailScheduler.Share("an", 8)),
+                List.of(new DetailScheduler.Share("an", 2, true)), List.of(new DetailScheduler.Share("an", 4)));
+    }
 }

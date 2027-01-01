@@ -135,7 +135,7 @@ public final class PlanRows {
                 shares.add(new Share(ba, h[0]));
             }
             if (bal != null && h[1] > 0) {
-                if (bal.equals(ba)) {
+                if (bal.equals(ba) && !shares.isEmpty()) {
                     shares.set(0, new Share(ba, Numbers.hours(h[0] + h[1])));
                 } else {
                     shares.add(new Share(bal, h[1], true));
