@@ -599,10 +599,7 @@ class DetailPlanMatrixTest {
         assign(rows, new RowAssign(rows.get(1).id(), "an", null, null));
         closeDemoSubtasks();
         closeSubtasks(i -> !EPIC.equals(i.epicKey()));
-        Issue other = issues.findAll().stream().filter(i -> i.kind() == IssueKind.SUBTASK && i.epicKey().equals("PAY-1300")).findFirst().orElseThrow();
-        issues.save(new Issue(other.key(), other.project(), other.epicKey(), other.parentKey(), other.kind(), other.summary(), other.phase(),
-                Status.WIP, "an", "2026-10-12", "2026-10-14", 9, 9, other.created(), Status.WIP.value(), null, null, null, List.of(),
-                List.of(), other.reporterId(), other.labels())); // 3h a day
+        onAnotherAnken(9); // 3h a day
         cells.saveRowCells(List.of(new Cell(run, "2026-10-12", 5, false), new Cell(run, "2026-10-13", 6, false)));
         DetailPlanView v = detail.view(ALL, EPIC);
         assertThat(v.days().stream().filter(d -> d.memberId().equals("an") && d.otherH() > 0))
@@ -611,6 +608,14 @@ class DetailPlanMatrixTest {
                         org.assertj.core.groups.Tuple.tuple("2026-10-13", 6.0, 3.0), org.assertj.core.groups.Tuple.tuple("2026-10-14", 0.0, 3.0));
         // 5 + 3 is a full day, 6 + 3 is over it; a day without hours on this anken is not this plan's to warn about
         assertThat(v.overDay()).containsExactly(new tracker.domain.DetailScheduler.DayOverrun("an", "2026-10-13", 9, 8));
+    }
+
+    /** An's only open sub-task on another anken: {@code hours} over Monday 12 to Wednesday 14. */
+    void onAnotherAnken(double hours) {
+        Issue other = issues.findAll().stream().filter(i -> i.kind() == IssueKind.SUBTASK && i.epicKey().equals("PAY-1300")).findFirst().orElseThrow();
+        issues.save(new Issue(other.key(), other.project(), other.epicKey(), other.parentKey(), other.kind(), other.summary(), other.phase(),
+                Status.WIP, "an", "2026-10-12", "2026-10-14", hours, hours, other.created(), Status.WIP.value(), null, null, null, List.of(),
+                List.of(), other.reporterId(), other.labels()));
     }
 
     /** The functions of a sub-phase as their lines come, each once: those not in Jira yet, then those in Jira. */
@@ -972,6 +977,55 @@ class DetailPlanMatrixTest {
         assertThat(l.notYetH()).isZero();
         assertThat(l.cells()).filteredOn(c -> !c.day().equals("2026-10-12")).isNotEmpty()
                 .allMatch(DayHours::auto).allMatch(c -> c.day().compareTo("2026-10-12") >= 0);
+    }
+
+    @Test
+    void autoAllocateLeavesTheHoursOnOtherAnkenFree(@Autowired AutoAllocSettingsService autoSettings,
+                                                    @Autowired tracker.application.ports.AllocationRepository allocationRows) {
+        closeSubtasks(i -> true);
+        String task = task("ITA Execute");
+        estimation.save(ALL, EPIC, List.of(row(0, "Run", null, 24, task)));
+        List<EstimationRow> rows = estimationRows.findByEpic(EPIC);
+        String run = String.valueOf(rows.getFirst().id());
+        assign(rows, new RowAssign(rows.getFirst().id(), "an", null, null));
+        calendar.saveLeave(new Leave(0, "an", "2026-10-14", LeaveType.HALF, ""));
+        allocationRows.save(new tracker.domain.Allocation("an", EPIC, "2026-10-01", 8), "test", "2026-10-07T09:00:00Z");
+
+        onAnotherAnken(9); // 3h a day
+        DetailPlanView v = detail.autoAllocate(ALL, EPIC, "ITA", "2026-10-12");
+        // 8h less the 3h of the other anken; the half day of Wednesday has 1h left
+        assertThat(line(v, run).cells()).extracting(DayHours::hours).startsWith(5.0, 5.0, 1.0, 8.0);
+        assertThat(line(v, run).notYetH()).isZero();
+        assertThat(v.overDay()).isEmpty();
+
+        // the max effort of a day stays when the day has room for it beside the other anken: it is not lowered by those hours
+        detail.clear(ALL, EPIC, false);
+        assign(estimationRows.findByEpic(EPIC), new RowAssign(rows.getFirst().id(), "an", null, null));
+        autoSettings.save(EPIC, 4.0, null, Map.of(), 2.0);
+        v = detail.autoAllocate(ALL, EPIC, "ITA", "2026-10-12");
+        assertThat(line(v, run).cells()).extracting(DayHours::hours).startsWith(4.0, 4.0, 1.0, 4.0);
+
+        // a day the other anken fills gets nothing
+        detail.clear(ALL, EPIC, false);
+        assign(estimationRows.findByEpic(EPIC), new RowAssign(rows.getFirst().id(), "an", null, null));
+        onAnotherAnken(30); // 10h a day
+        v = detail.autoAllocate(ALL, EPIC, "ITA", "2026-10-12");
+        assertThat(line(v, run).start()).isEqualTo("2026-10-15");
+    }
+
+    @Test
+    void aTaskCapLeavesADayUnderEffortOnlyBelowWhatOtherAnkenLeaveFree(@Autowired AutoAllocSettingsService autoSettings) {
+        closeSubtasks(i -> true);
+        estimation.save(ALL, EPIC, List.of(row(0, "Run", null, 24, task("ITA Execute"))));
+        List<EstimationRow> rows = estimationRows.findByEpic(EPIC);
+        assign(rows, new RowAssign(rows.getFirst().id(), "an", null, null));
+        autoSettings.save(EPIC, 8.0, null, Map.of("create", 1), 2.0);
+        cells.saveRowCells(List.of(new Cell(String.valueOf(rows.getFirst().id()), "2026-10-12", 5, false)));
+        java.util.function.Supplier<Boolean> monday = () -> detail.view(ALL, EPIC).days().stream()
+                .filter(d -> d.memberId().equals("an") && d.date().equals("2026-10-12")).findFirst().orElseThrow().underEffort();
+        assertThat(monday.get()).isTrue(); // 3h short of 8h
+        onAnotherAnken(9);
+        assertThat(monday.get()).isFalse(); // those 3h are on the other anken
     }
 
     @Test

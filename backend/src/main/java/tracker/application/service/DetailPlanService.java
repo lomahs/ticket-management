@@ -301,7 +301,8 @@ public class DetailPlanService {
 
     /** The computed plan of an anken's unpushed rows, with what it needs to be pushed. */
     record Computed(TrackerContext ctx, List<EstimationRow> rows, Map<Long, List<PlanRows.RowStep>> stepsOf,
-                    Map<String, String> names, List<Placed> placed, List<DetailScheduler.Part> parts, StepWeights weights, DetailPlanView view) {
+                    Map<String, String> names, List<Placed> placed, List<DetailScheduler.Part> parts, StepWeights weights, Elsewhere elsewhere,
+                    DetailPlanView view) {
     }
 
     /** The plan as it shows. */
@@ -622,7 +623,7 @@ public class DetailPlanService {
         try {
             AutoAllocSettings auto = ctx.settings.autoAllocationOf(epic);
             added = MatrixFill.fill(epic, lines, c.rows(), links.chainOfRow(), phase, start, jiraShares, jiraChains, typed, c.parts(),
-                    auto.hours(DetailScheduler.hours(epic, a, ctx.cal), roles(ctx), ctx.cal), auto.limits(),
+                    mayGive(ctx, epic, a, auto, c.elsewhere()), auto.limits(),
                     ctx.cal, ctx.today, ctx.settings.workingHours.hoursPerDay(), c.weights());
         } catch (RuleError e) {
             throw new Invalid(e.getMessage(), "plan");
@@ -778,7 +779,7 @@ public class DetailPlanService {
         DetailPlanView view = new DetailPlanView(b.all(), b.tasks(), window, lines, overDay, days,
                 messages(b.problems()), messages(all.stream().filter(i -> i.ref() == null || sent.contains(i.ref())).toList()), byHand,
                 planVersions.lastSavedAt(epic), issues, dr.windowDone(), ahead);
-        return new Computed(ctx, rows, stepsOf, names, placed, parts, w, view);
+        return new Computed(ctx, rows, stepsOf, names, placed, parts, w, elsewhere, view);
     }
 
     /** Working days shown ahead of today, whatever the plan holds: a late anken still has days to plan on. */
@@ -874,6 +875,16 @@ public class DetailPlanService {
     }
 
     /**
+     * The hours Auto allocate may give a member on a day: their max effort (else the allocation), and never more than what their
+     * hours on the other anken leave of their working hours.
+     */
+    private static DetailScheduler.Hours mayGive(TrackerContext ctx, String epic, Allocations a, AutoAllocSettings auto, Elsewhere elsewhere) {
+        DetailScheduler.Hours max = auto.hours(DetailScheduler.hours(epic, a, ctx.cal), roles(ctx), ctx.cal);
+        DetailScheduler.Hours works = workingHours(ctx);
+        return (m, d) -> Math.min(max.on(m, d), Math.max(0, works.on(m, d) - elsewhere.hours(m, d)));
+    }
+
+    /**
      * The open sub-tasks of the other tracked anken, as hours per member and day.
      *
      * @param all every tracked anken, whatever the viewer's scope (only their titles and hours are shown)
@@ -948,7 +959,7 @@ public class DetailPlanService {
         }
         AutoAllocSettings auto = ctx.settings.autoAllocationOf(epic);
         DetailScheduler.Limits limits = auto.limits();
-        DetailScheduler.Hours may = auto.hours(DetailScheduler.hours(epic, a, ctx.cal), roles(ctx), ctx.cal);
+        DetailScheduler.Hours may = mayGive(ctx, epic, a, auto, elsewhere);
         DetailScheduler.Hours works = workingHours(ctx);
         List<DayLoad> out = new ArrayList<>();
         for (String m : new TreeSet<>(ledger.keySet())) {

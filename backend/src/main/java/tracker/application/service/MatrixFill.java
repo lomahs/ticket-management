@@ -44,7 +44,8 @@ final class MatrixFill {
      * Each row and its linked Jira steps form one ordered chain, excluding Resolved and Closed steps.
      * The remaining Jira functions follow in their existing order.
      *
-     * @param hours      the hours a member may be given on a day (Auto allocate's max effort, else the allocation)
+     * @param hours      the hours a member may be given on a day (Auto allocate's max effort, else the allocation, within
+     *                   what the other anken leave of their working hours)
      * @param limits     the most tasks a member takes a day per group
      * @param phase      the phase planned: the lines of any other phase are left as they are
      * @param start        the day the user wants the phase to start

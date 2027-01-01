@@ -53,14 +53,14 @@ function Form({ epic, saved, close }: { epic: string; saved: AutoAllocSettings; 
   });
   return (
     <>
-      <span className="eyebrow">Auto allocate starts a step the day after the step before it ends. Empty fields keep the allocation.</span>
+      <span className="eyebrow">Auto allocate starts a step the day after the step before it ends. It leaves room for the hours planned on other anken. Empty fields keep the allocation.</span>
       <div className="title">Max plan effort a day (h)</div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: 10 }}>
         <TextField label="BA" type="number" value={d.ba} onChange={(v) => edit({ ba: v })} placeholder="Allocation" aria-invalid={!!err?.field('max_effort_ba')} />
         <TextField label="BAL" type="number" value={d.bal} onChange={(v) => edit({ bal: v })} placeholder="Allocation" aria-invalid={!!err?.field('max_effort_bal')} />
       </div>
       <div className="title">Max tasks a day, per member</div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 10 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,minmax(0,1fr))', gap: 10 }}>
         {GROUPS.map(([k, label]) => (
           <TextField key={k} label={label} type="number" value={d.tasks[k] ?? ''} placeholder="No cap"
             onChange={(v) => edit({ tasks: { ...d.tasks, [k]: v } })} aria-invalid={!!err?.field(`max_tasks.${k}`)} />
