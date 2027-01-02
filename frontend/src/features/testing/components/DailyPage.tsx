@@ -4,14 +4,17 @@ import { useQuery } from '@tanstack/react-query';
 import { getRouteApi } from '@tanstack/react-router';
 import { Fragment, useEffect, useState } from 'react';
 import type { Schemas } from '../../../shared/api/types';
-import { IconButton } from '../../../shared/ds';
+import { errorMessage } from '../../../shared/api/errors';
+import { copyText, excelText } from '../../../shared/clipboard';
+import { Button, IconButton } from '../../../shared/ds';
 import { D, dm, WDN, ymd } from '../../../shared/format/dates';
 import { CaseFilters, dateLabel, fileLabel, ReportBar, type AppliedFilter } from './ReportBar';
 import { Loading, QueryError } from '../../../shared/ui/states';
+import { useToast } from '../../../shared/state/toast';
 import { useMeta } from '../../../shared/api/queries';
 import { dailyQuery, testingMetadataQuery, type ReportTarget } from '../api';
 import { filesOfPhase } from '../model/summary';
-import { pivot, roundedPlan, sortDaily, type DailyCounts, type DailyFilter, type DailyKey } from '../model/daily';
+import { copyRows, pivot, roundedPlan, sortDaily, type DailyCounts, type DailyFilter, type DailyKey } from '../model/daily';
 import type { SortBy } from '../model/sort';
 import { countColor, SortTh } from './TableBits';
 import { TestingHead, WithReport, AnkenCell, fileOwners, type FileOwners } from './TestingTabs';
@@ -132,6 +135,7 @@ function DailyTable({ owners, p, files, statuses, expanded, sort, setSort }: {
   expanded: boolean; owners?: FileOwners; p: ReturnType<typeof pivot>; files: Schemas['FileInfo'][]; statuses: Schemas['Status'][];
   sort: SortBy<DailyKey> | null; setSort: (sort: SortBy<DailyKey> | null) => void;
 }) {
+  const toast = useToast();
   const [closedDays, setClosedDays] = useState<string[]>([]);
   const [allOpen, setAllOpen] = useState(expanded);
   const [exceptions, setExceptions] = useState<string[]>([]);
@@ -151,6 +155,12 @@ function DailyTable({ owners, p, files, statuses, expanded, sort, setSort }: {
     setAllOpen(expand);
     setExceptions([]);
   };
+  const copied = copyRows(dates, statuses, nameOf);
+  const copy = () => {
+    const n = copied.length - 1;
+    copyText(excelText(copied)).then(() => toast(`Copied ${n} row${n === 1 ? '' : 's'}. Paste into Excel.`, 'success'),
+      (e: unknown) => toast(errorMessage(e), true));
+  };
   const figures = (x: DailyCounts) => {
     return (
       <>
@@ -169,6 +179,8 @@ function DailyTable({ owners, p, files, statuses, expanded, sort, setSort }: {
         <span className="title">By day</span>
         <span className="eyebrow">{dates.length} day{dates.length === 1 ? '' : 's'}</span>
         <span className="spacer" />
+        <Button appearance="subtle" size="sm" iconBefore="copy" disabled={copied.length === 1} onClick={copy}
+          title="Copy a row per day, file and PIC, to paste into Excel">Copy</Button>
         <IconButton size="sm" icon={expand ? 'chevrons-up-down' : 'chevrons-down-up'}
           label={expand ? 'Expand all' : 'Collapse all'} onClick={toggleAll} />
       </div>

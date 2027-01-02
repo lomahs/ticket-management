@@ -1,4 +1,5 @@
 import type { Schemas } from '../../../shared/api/types';
+import { ymd } from '../../../shared/format/dates';
 import { sortBy, type SortBy } from './sort';
 
 /** Daily's filters; unset: no filter. Dates are ISO and inclusive. */
@@ -119,4 +120,32 @@ export function sortDaily(dates: DailyDate[], sort: SortBy<DailyKey>, nameOf: (f
       rows: text === 'device' ? sortBy(x.rows, (r) => r.device, dir) : text === 'pic' ? sortBy(x.rows, (r) => r.pic, dir) : text ? x.rows : sortBy(x.rows, num, dir),
     })),
   }));
+}
+
+/** The statuses Copy takes, in its column order. */
+const COPIED = ['OK', 'NG', 'NG-OK', 'Pending', 'Cancel'];
+
+/**
+ * Daily's table for Excel: a header, then a row per day, file and PIC in the table's order. Copy has no device column, so a
+ * PIC's devices are added up. A row with none of the copied figures (only Out Of Scope cases) is left out; a status the
+ * settings no longer have is blank.
+ */
+export function copyRows(dates: DailyDate[], statuses: Schemas['Status'][], nameOf: (fileId: number) => string): (string | number)[][] {
+  const keys = COPIED.map((c) => (statuses.find((s) => s.key === c) ?? statuses.find((s) => s.label === c))?.key);
+  const rows: (string | number)[][] = [['Date', 'File', 'PIC', 'Total', ...COPIED]];
+  for (const day of dates) {
+    for (const file of day.files) {
+      const byPic = new Map<string, DailyCounts>();
+      for (const leaf of file.rows) {
+        const sum = byPic.get(leaf.pic) ?? empty();
+        take(sum, leaf);
+        byPic.set(leaf.pic, sum);
+      }
+      for (const [pic, x] of byPic) {
+        const counts = keys.map((k) => (k == null ? '' : x.counts[k] ?? 0));
+        if (x.total || counts.some(Boolean)) rows.push([ymd(day.date), nameOf(file.fileId), pic, x.total, ...counts]);
+      }
+    }
+  }
+  return rows;
 }

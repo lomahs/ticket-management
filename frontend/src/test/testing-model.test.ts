@@ -1,10 +1,11 @@
 import { testingReloadUrl } from '../features/testing/search';
 import { describe, expect, it } from 'vitest';
 import { filterCases, sortCases } from '../features/testing/model/detail';
-import { pivot, sortDaily } from '../features/testing/model/daily';
+import { copyRows, pivot, sortDaily } from '../features/testing/model/daily';
 import { scopeSelection, executedOf, ofPhase, fileStates, groupRows, itemCount, sortSummary, statusTotals } from '../features/testing/model/summary';
 import { releaseSummary, statuses } from './fixtures/testing';
 import type { Schemas } from '../shared/api/types';
+import { excelText } from '../shared/clipboard';
 
 const sr = (file_id: number, device: string, family: string, counts: Record<string, number>, scope_group = 'FPT', items: number[] = []): Schemas['SummaryRow'] =>
   ({ scope_group, file_id, device, family, counts, total: Object.values(counts).reduce((a, b) => a + b, 0), items });
@@ -202,6 +203,26 @@ describe('Testing models', () => {
     expect(byPic.find((d) => d.date === '2026-10-05')!.files[0].rows.map((r) => r.device)).toEqual(['iPad Air', 'iPhone 15']);
     expect(sortDaily(p.dates, { key: 'device', dir: 'desc' }, name).find((d) => d.date === '2026-10-05')!.files[0].rows.map((r) => r.device))
       .toEqual(['iPhone 15', 'iPad Air']);
+  });
+
+  it('copies a row per day, file and PIC, with the devices of a PIC added up', () => {
+    const name = (id: number) => `F${id}.xlsx`;
+    const rows = [...daily, { ...dr(8, 'iPad Air', '2026-10-06', 'Lan', 0), counts: { NG: 1, 'NG-OK': 2, Pending: 3, Cancel: 4, OOS: 5 } },
+      { ...dr(8, 'iPad Air', '2026-10-06', '', 0), counts: { OOS: 2 } }];
+    const dates = sortDaily(pivot(rows, plan, {}, undefined, statuses).dates, { key: 'date', dir: 'desc' }, name);
+    expect(copyRows(dates, statuses, name)).toEqual([
+      ['Date', 'File', 'PIC', 'Total', 'OK', 'NG', 'NG-OK', 'Pending', 'Cancel'],
+      ['2026/10/06', 'F7.xlsx', 'Huy', 4, 4, 0, 0, 0, 0],
+      ['2026/10/06', 'F8.xlsx', 'Lan', 11, 1, 1, 2, 3, 4], // no row for the one with Out Of Scope cases only
+      ['2026/10/05', 'F7.xlsx', 'Lan', 5, 5, 0, 0, 0, 0],
+    ]);
+    const renamed = statuses.filter((s) => s.key !== 'Cancel').map((s) => (s.key === 'OK' ? { ...s, key: 'PASS', label: 'OK' } : s));
+    expect(copyRows(pivot([{ ...daily[0], counts: { PASS: 3 } }], [], {}).dates, renamed, name)[1])
+      .toEqual(['2026/10/05', 'F7.xlsx', 'Lan', 3, 3, 0, 0, 0, '']);
+  });
+
+  it('writes cells as Excel reads them from the clipboard', () => {
+    expect(excelText([['a', 1], ['b\tc', 'say "x"']])).toBe('a\t1\r\n"b\tc"\t"say ""x"""');
   });
 
   it('drops the plan for one PIC and keeps the days in the range', () => {

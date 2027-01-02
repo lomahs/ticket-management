@@ -2641,6 +2641,37 @@ describe('Testing › Daily', () => {
     expect(screen.getByText('0 executed · 15 planned')).toBeTruthy();
   });
 
+  it('copies the filtered days for Excel, with and without the clipboard API', async () => {
+    server.use(http.get(API + '/PAY-1100/daily', () => HttpResponse.json(dailyView)));
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    let typed = '';
+    const execCommand = vi.fn(() => { typed = (document.activeElement as HTMLTextAreaElement).value; return true; });
+    Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true });
+    try {
+      renderApp('/testing/daily?anken=PAY-1100&pic=Huy');
+      const copy = await screen.findByRole('button', { name: 'Copy' });
+      fireEvent.click(copy);
+      expect(await screen.findByText('Copied 2 rows. Paste into Excel.')).toBeTruthy();
+      const text = ['Date\tFile\tPIC\tTotal\tOK\tNG\tNG-OK\tPending\tCancel', '2026/10/06\tTC_Sample_02.xlsx\tHuy\t4\t4\t0\t0\t0\t0',
+        '2026/10/05\tTC_Sample_02.xlsx\tHuy\t2\t2\t0\t0\t0\t0'].join('\r\n');
+      expect(writeText).toHaveBeenCalledWith(text);
+
+      Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }); // as on plain http
+      copy.focus();
+      fireEvent.click(copy);
+      await waitFor(() => expect(execCommand).toHaveBeenCalledWith('copy'));
+      expect(typed.replace(/\r?\n/g, '\r\n')).toBe(text);
+      expect(document.activeElement).toBe(copy);
+      execCommand.mockReturnValue(false);
+      fireEvent.click(copy);
+      expect(await screen.findByText('The browser did not allow the copy.')).toBeTruthy();
+    } finally {
+      Reflect.deleteProperty(navigator, 'clipboard');
+      Reflect.deleteProperty(document, 'execCommand');
+    }
+  });
+
   it('offers only the files with a Phase, as Daily counts no other', async () => {
     server.use(
       http.get(`${API}/PAY-1100/daily`, () => HttpResponse.json(dailyView)),
