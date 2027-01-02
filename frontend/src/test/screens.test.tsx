@@ -828,6 +828,31 @@ describe('screens render API data at their URLs', () => {
     await waitFor(() => expect(body).toEqual({ key: 'PAY-1100', anken_prefix: 'BookUI' }));
   });
 
+  it('turns a tracked epic off on Settings › Jira and offers it nowhere else in Settings', async () => {
+    const off = { ...fixtures.jira, epics: fixtures.jira.epics.map((e) => (e.key === 'PAY-1100' ? { ...e, on: false } : e)) };
+    let now: typeof fixtures.jira = fixtures.jira;
+    let sent: unknown;
+    server.use(
+      http.get('*/api/v1/settings/jira', () => HttpResponse.json(now)),
+      http.put('*/api/v1/settings/epics/:key/on', async ({ request, params }) => {
+        sent = { key: params.key, ...(await request.json() as object) };
+        now = off;
+        return HttpResponse.json(now);
+      }),
+    );
+    renderApp('/settings/jira');
+    const track = await screen.findByRole('switch', { name: 'Track PAY-1100' });
+    expect(track.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(track);
+    await waitFor(() => expect(sent).toEqual({ key: 'PAY-1100', on: false }));
+    await waitFor(() => expect(screen.getByRole('switch', { name: 'Track PAY-1100' }).getAttribute('aria-checked')).toBe('false'));
+    expect(await screen.findByText('PAY-1100 turned off')).toBeTruthy();
+    cleanup();
+    renderApp('/settings/structure');
+    const target = await screen.findByLabelText<HTMLSelectElement>('Settings for');
+    expect([...target.options].map((o) => o.value)).not.toContain('PAY-1100');
+  });
+
   it('runs a full Jira sync from Settings › Jira, one sync at a time', async () => {
     let body: unknown;
     let finish = () => {};

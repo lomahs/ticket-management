@@ -140,6 +140,16 @@ public class SettingsApi {
         return jiraSettings.setAnkenPrefix(key, body.ankenPrefix());
     }
 
+    /** @param on false keeps the epic's data and leaves it out of the syncs and the other screens */
+    public record EpicOnIn(@NotNull Boolean on) {
+    }
+
+    @Open(Rule.ADMIN)
+    @PutMapping("/settings/epics/{key}/on")
+    public JiraSettingsView setEpicOn(@PathVariable("key") String key, @RequestBody @Valid EpicOnIn body) {
+        return jiraSettings.setEpicOn(key, body.on());
+    }
+
     @Open(Rule.ADMIN)
     @DeleteMapping("/settings/epics/{key}")
     public JiraSettingsView removeEpic(@PathVariable("key") String key) {

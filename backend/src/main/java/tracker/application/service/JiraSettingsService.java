@@ -91,8 +91,11 @@ public class JiraSettingsService {
 
     // --- Jira connection & epics ------------------------------------------------------------------------------------
 
-    /** @param ankenPrefix the anken's {anken_prefix} ({@link #ankenPrefixOf}); null when none is set */
-    public record EpicView(String key, String title, String project, @Nullable String ankenPrefix) {
+    /**
+     * @param ankenPrefix the anken's {anken_prefix} ({@link #ankenPrefixOf}); null when none is set
+     * @param on          false: turned off, so neither synced nor shown on any other screen; its data is kept
+     */
+    public record EpicView(String key, String title, String project, @Nullable String ankenPrefix, boolean on) {
     }
 
     /** The anken prefix of an epic: the one set in Settings › Jira, else the one entered at Onboarding; null when neither. */
@@ -104,9 +107,14 @@ public class JiraSettingsService {
         return onboarding.find(epic).map(Onboarding::ankenPrefix).filter(Text::hasText).orElse(null);
     }
 
+    /** Whether the epic is listed but turned off ({@link #setEpicOn}). */
+    boolean off(String epic) {
+        return settings.load().jira.off(epic);
+    }
+
     /** Sets the anken prefix of a tracked epic; blank clears it (back to the one entered at Onboarding). */
     public JiraSettingsView setAnkenPrefix(String epic, @Nullable String prefix) {
-        if (!settings.load().jira.epics.contains(epic)) {
+        if (!settings.load().jira.listed().contains(epic)) {
             throw new NotFound(epic + " is not tracked", "key");
         }
         keepAnkenPrefix(epic, prefix);
@@ -115,7 +123,7 @@ public class JiraSettingsService {
 
     /** Keeps {@code prefix} as a tracked epic's anken prefix (Onboarding keeps it here too); blank clears it. Untracked: nothing. */
     void keepAnkenPrefix(String epic, @Nullable String prefix) {
-        if (!settings.load().jira.epics.contains(epic)) {
+        if (!settings.load().jira.listed().contains(epic)) {
             return;
         }
         String p = prefix == null ? "" : prefix.strip();
@@ -141,9 +149,10 @@ public class JiraSettingsService {
         anken.findAll().forEach(a -> known.put(a.key(), a));
         String token = token(s);
         String masked = token.isEmpty() ? "" : token.substring(0, Math.min(12, token.length())) + "••••••••";
-        List<EpicView> epics = s.jira.epics.stream().map(k -> new EpicView(k,
+        List<EpicView> epics = s.jira.listed().stream().map(k -> new EpicView(k,
                 known.containsKey(k) ? known.get(k).title() : "",
-                known.containsKey(k) ? known.get(k).project() : k.split("-", -1)[0], ankenPrefixOf(s, onboarding, k))).toList();
+                known.containsKey(k) ? known.get(k).project() : k.split("-", -1)[0], ankenPrefixOf(s, onboarding, k),
+                s.jira.epics.contains(k))).toList();
         return new JiraSettingsView(s.jira.url, s.jira.email, masked, s.jira.interval, s.jira.status, epics,
                 runs.findLatestFullOk().map(SyncRun::finishedAt).orElse(null));
     }
@@ -191,6 +200,9 @@ public class JiraSettingsService {
         String k = key.strip().toUpperCase(Locale.ROOT);
         if (!EPIC_KEY.matcher(k).matches()) {
             throw new Invalid("Enter an Epic key such as PAY-1100", "key");
+        }
+        if (settings.load().jira.off(k)) {
+            throw new Conflict(k + " is turned off. Turn it on in Settings › Jira", "key");
         }
         EpicSnapshot e = reader.findEpic(k).orElseThrow(() -> new NotFound(k + " was not found or is not an Epic", "key"));
         return new EpicLookup(k, e.summary(), e.project(), settings.load().jira.epics.contains(k));
@@ -241,19 +253,55 @@ public class JiraSettingsService {
         }
     }
 
+    /**
+     * Turns a listed epic on or off. Off: no sync reads it and no other screen shows it, while everything stored for it stays. On: it
+     * shows again at once, and is read in full in the background, as the syncs meanwhile left it out.
+     */
+    public JiraSettingsView setEpicOn(String key, boolean on) {
+        TrackerSettings now = settings.load();
+        if (!now.jira.listed().contains(key)) {
+            throw new NotFound(key + " is not tracked", "key");
+        }
+        if (now.jira.epics.contains(key) == on) {
+            return jiraSettings();
+        }
+        if (on) {
+            coordinator.settingsChanged(settings.update(s -> {
+                s.jira.turnOn(key);
+                if (!s.pendingEpics.contains(key)) {
+                    s.pendingEpics.add(key);
+                }
+            }));
+        } else {
+            sync.localChange(() -> {
+                settings.update(s -> {
+                    s.jira.turnOff(key);
+                    notSynced(s, key);
+                });
+                sync.removed(key);
+            });
+        }
+        return jiraSettings();
+    }
+
+    /** The epic is no longer among those synced: nothing is left to read for it. */
+    private static void notSynced(TrackerSettings s, String key) {
+        s.pendingEpics.remove(key);
+        if (s.jira.epics.isEmpty()) {
+            s.pendingFull = false;
+        }
+    }
+
     public JiraSettingsView removeEpic(String key) {
-        if (!settings.load().jira.epics.contains(key)) {
+        if (!settings.load().jira.listed().contains(key)) {
             throw new NotFound(key + " is not tracked", "key");
         }
         sync.localChange(() -> {
             settings.update(s -> {
-                s.jira.epics.remove(key);
-                s.pendingEpics.remove(key);
-                if (s.jira.epics.isEmpty()) {
-                    s.pendingFull = false;
-                }
+                s.jira.remove(key);
+                notSynced(s, key);
                 issues.deleteAll(issues.findByEpics(List.of(key)).stream().map(Issue::key).toList());
-                anken.deleteAllExcept(s.jira.epics);
+                anken.deleteAllExcept(s.jira.listed());
             });
             sync.removed(key);
         });

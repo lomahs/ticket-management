@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
 import { useMe } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
-import { Button, Icon, IconButton, TextField, type IconName } from '../../../shared/ds';
+import { Button, Icon, IconButton, Switch, TextField, type IconName } from '../../../shared/ds';
 import { dateTime, relTime } from '../../../shared/format/dates';
 import { readPref, writePref } from '../../../shared/state/prefs';
 import { useToast } from '../../../shared/state/toast';
@@ -564,10 +564,7 @@ function SourceCard({ view, write, busy, load, toggleScope }: {
       </> : <span className="mono heading" style={{ overflowWrap: 'anywhere' }}>{view.path ?? 'Not set'}</span>}
       {view.loaded_at && <time className="eyebrow" dateTime={view.loaded_at} title={dateTime(view.loaded_at)}>Loaded {relTime(view.loaded_at)}</time>}
       <span className="spacer" />
-      <Button size="sm" role="switch" aria-checked={view.manage_scope} appearance="subtle" disabled={!write || busy} onClick={toggleScope}>
-        Manage scope
-        <span className="tc-switch" aria-hidden="true" />
-      </Button>
+      <Switch checked={view.manage_scope} disabled={!write || busy} onClick={toggleScope}>Manage scope</Switch>
     </section>
   );
 }

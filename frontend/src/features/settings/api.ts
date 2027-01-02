@@ -4,6 +4,8 @@ import type { Schemas } from '../../shared/api/types';
 import { ankenParam } from '../../shared/state/anken';
 
 export const jiraQuery = { queryKey: ['settings', 'jira'] as const, queryFn: () => unwrap(http.GET('/api/v1/settings/jira')) };
+/** The epics turned on: the anken the other Settings tabs offer. */
+export const epicsOn = (j?: Schemas['JiraSettingsView']) => j?.epics.filter((e) => e.on) ?? [];
 export const dailyCaptureQuery = { queryKey: ['settings', 'daily-capture'] as const, queryFn: () => unwrap(http.GET('/api/v1/settings/daily-capture')) };
 export const fieldMappingQuery = { queryKey: ['settings', 'field-mapping'] as const, queryFn: () => unwrap(http.GET('/api/v1/settings/field-mapping')) };
 export const statusMappingQuery = { queryKey: ['settings', 'status-mapping'] as const, queryFn: () => unwrap(http.GET('/api/v1/settings/status-mapping')) };
@@ -62,6 +64,9 @@ export const useAddEpic = () => useSettingsWrite((key: string) => unwrap(http.PO
 /** Sets the anken prefix of a tracked epic; blank clears it. */
 export const useSetAnkenPrefix = () => useSettingsWrite(({ key, prefix }: { key: string; prefix: string }) =>
   unwrap(http.PUT('/api/v1/settings/epics/{key}/anken-prefix', { params: { path: { key } }, body: { anken_prefix: prefix } })));
+/** Off: the epic is neither synced nor shown, and keeps its data. */
+export const useSetEpicOn = () => useSettingsWrite(({ key, on }: { key: string; on: boolean }) =>
+  unwrap(http.PUT('/api/v1/settings/epics/{key}/on', { params: { path: { key } }, body: { on } })));
 export const useRemoveEpic = () => useSettingsWrite((key: string) => unwrap(http.DELETE('/api/v1/settings/epics/{key}', { params: { path: { key } } })));
 export const useSaveFieldMapping = () => useSettingsWrite((b: Schemas['FieldMappingIn']) => unwrap(http.PUT('/api/v1/settings/field-mapping', { body: b })));
 export const useCheckFieldMapping = () => useMutation({ mutationFn: (b: Schemas['FieldCheckIn']) => unwrap(http.POST('/api/v1/settings/field-mapping/check', { body: b })) });

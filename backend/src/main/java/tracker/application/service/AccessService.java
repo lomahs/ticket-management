@@ -137,8 +137,13 @@ public class AccessService {
                 Permissions.effective(role, access.findOverrides(member.id())), allAnken, epicsOf(member.id()));
     }
 
+    /** The anken a member belongs to, without those turned off in Settings › Jira. */
     private Set<String> epicsOf(@Nullable String memberId) {
-        return memberId == null ? Set.of() : ankenMembers.findEpicsOf(memberId);
+        if (memberId == null) {
+            return Set.of();
+        }
+        var jira = settings.load().jira;
+        return ankenMembers.findEpicsOf(memberId).stream().filter(e -> !jira.off(e)).collect(Collectors.toSet());
     }
 
     /** A login succeeded: a bootstrap admin gets a member, ACTIVE and ADMIN; anyone else is looked up as they are. */
@@ -283,7 +288,7 @@ public class AccessService {
         AnkenScopeSetting scope = access.findAnkenScope(m.id());
         boolean admin = bootstrap || (m.permission() == Permission.ADMIN && status == AccessStatus.ACTIVE);
         return new UserRow(m, status, bootstrap, overrides, Permissions.effective(m.role(), overrides),
-                ankenMembers.findEpicsOf(m.id()).stream().sorted().toList(), scope, admin || Permissions.allAnken(m.role(), scope));
+                epicsOf(m.id()).stream().sorted().toList(), scope, admin || Permissions.allAnken(m.role(), scope));
     }
 
     public List<UserRow> users() {
@@ -384,7 +389,7 @@ public class AccessService {
         }
         if (p.anken() != null) {
             Set<String> wanted = new HashSet<>(p.anken());
-            Set<String> current = ankenMembers.findEpicsOf(memberId);
+            Set<String> current = epicsOf(memberId); // a membership of an epic turned off stays
             for (String epic : wanted) {
                 if (!current.contains(epic)) {
                     ankenMembers.add(epic, memberId, actor.email(), now());

@@ -1652,6 +1652,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/epics/{key}/on": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setEpicOn"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/field-mapping": {
         parameters: {
             query?: never;
@@ -3415,9 +3431,13 @@ export interface components {
             title: string;
             tracked: boolean;
         };
+        EpicOnIn: {
+            on: boolean;
+        };
         EpicView: {
             anken_prefix: string | null;
             key: string;
+            on: boolean;
             project: string;
             title: string;
         };
@@ -7984,6 +8004,32 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AnkenPrefixIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JiraSettingsView"];
+                };
+            };
+        };
+    };
+    setEpicOn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EpicOnIn"];
             };
         };
         responses: {

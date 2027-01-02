@@ -3933,6 +3933,42 @@
         "tags" : [ "settings-api" ]
       }
     },
+    "/api/v1/settings/epics/{key}/on" : {
+      "put" : {
+        "operationId" : "setEpicOn",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "key",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/EpicOnIn"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/JiraSettingsView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "settings-api" ]
+      }
+    },
     "/api/v1/settings/field-mapping" : {
       "get" : {
         "operationId" : "fieldMapping",
@@ -8720,6 +8756,15 @@
         },
         "required" : [ "key", "onboarding", "project", "title", "tracked" ]
       },
+      "EpicOnIn" : {
+        "type" : "object",
+        "properties" : {
+          "on" : {
+            "type" : "boolean"
+          }
+        },
+        "required" : [ "on" ]
+      },
       "EpicView" : {
         "type" : "object",
         "properties" : {
@@ -8729,6 +8774,9 @@
           "key" : {
             "type" : "string"
           },
+          "on" : {
+            "type" : "boolean"
+          },
           "project" : {
             "type" : "string"
           },
@@ -8736,7 +8784,7 @@
             "type" : "string"
           }
         },
-        "required" : [ "anken_prefix", "key", "project", "title" ]
+        "required" : [ "anken_prefix", "key", "on", "project", "title" ]
       },
       "EstimationImportRow" : {
         "type" : "object",

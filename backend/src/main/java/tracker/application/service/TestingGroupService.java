@@ -2,6 +2,7 @@ package tracker.application.service;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -74,8 +75,13 @@ public class TestingGroupService {
         if (epics.stream().anyMatch(k -> DraftAnken.isKey(k) || !visible.contains(k))) {
             throw new Invalid("Choose tracked anken only", "epics");
         }
+        List<String> members = new ArrayList<>(epics);
+        if (id != null) { // the anken turned off are not offered, so the group keeps them
+            var s = settings.load();
+            groups.find(id).ifPresent(g -> g.epics().stream().filter(s.jira::off).forEach(members::add));
+        }
         try {
-            return groups.save(new TestingReportGroup(id == null ? 0 : id, name, epics), viewer.name(), Instant.now(clock).toString());
+            return groups.save(new TestingReportGroup(id == null ? 0 : id, name, members), viewer.name(), Instant.now(clock).toString());
         } catch (RuleError e) {
             throw new Invalid(e.getMessage(), name.isBlank() ? "name" : "epics");
         }

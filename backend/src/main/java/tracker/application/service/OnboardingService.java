@@ -157,13 +157,14 @@ public class OnboardingService {
         }
     }
 
+    /** An anken turned off in Settings › Jira shows nowhere, so its onboarding waits until it is on again. */
     private Onboarding require(String epic) {
-        return repo.find(epic).orElseThrow(() -> new NotFound("Anken " + epic + " is not being onboarded", "epic"));
+        return repo.find(epic).filter(o -> !jira.off(epic)).orElseThrow(() -> new NotFound("Anken " + epic + " is not being onboarded", "epic"));
     }
 
     /** Most recently saved first. */
     public List<OnboardingView> list() {
-        return repo.findAll().stream().map(this::view).toList();
+        return repo.findAll().stream().filter(o -> !jira.off(o.epicKey())).map(this::view).toList();
     }
 
     public OnboardingView get(String epic) {

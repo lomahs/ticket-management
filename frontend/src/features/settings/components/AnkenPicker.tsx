@@ -3,7 +3,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Button, Select } from '../../../shared/ds';
 import { ankenLabel, useAnkenScope } from '../../../shared/state/anken';
-import { jiraQuery, useCopyAnkenSettings } from '../api';
+import { epicsOn, jiraQuery, useCopyAnkenSettings } from '../api';
 import { SaveButton, useDone } from './common';
 
 const DEFAULT = '';
@@ -13,7 +13,7 @@ type Target = { status: 'pending' } | { status: 'error'; error: Error } | { stat
 /**
  * The anken whose rules Settings edits: `?for=` (`default`: the template for new anken), else the switcher's anken, else the
  * default. It stays pending until the tracked epics are known, so a tab never loads or saves the wrong target; an anken that
- * is not tracked falls back to the default.
+ * is not tracked, or is turned off, falls back to the default.
  */
 export function useSettingsTarget(): Target {
   const { anken: scoped } = useAnkenScope();
@@ -22,14 +22,14 @@ export function useSettingsTarget(): Target {
   if (jira.isPending) return { status: 'pending' };
   if (jira.isError) return { status: 'error', error: jira.error };
   const want = forParam ? (forParam === 'default' ? null : forParam) : scoped;
-  const tracked = !!want && jira.data.epics.some((e) => e.key === want);
+  const tracked = !!want && epicsOn(jira.data).some((e) => e.key === want);
   return { status: 'ready', anken: tracked ? want : null, untracked: want && !tracked ? want : undefined };
 }
 
 /** Picks the anken (or the default) that Phases & tasks and Name rules show; for an anken it can copy another's rules in. */
 export function AnkenPicker({ anken, untracked, onCopied }: { anken: string | null; untracked?: string; onCopied: () => void }) {
   const navigate = useNavigate();
-  const epics = useQuery(jiraQuery).data?.epics ?? [];
+  const epics = epicsOn(useQuery(jiraQuery).data);
   const done = useDone();
   const copy = useCopyAnkenSettings(anken ?? '');
   const [copying, setCopying] = useState(false);

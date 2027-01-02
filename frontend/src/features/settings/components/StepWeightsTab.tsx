@@ -6,7 +6,7 @@ import { Select, TextField } from '../../../shared/ds';
 import { STEPS } from '../../../shared/format/labels';
 import { ankenLabel } from '../../../shared/state/anken';
 import { Loading, QueryError } from '../../../shared/ui/states';
-import { jiraQuery, stepWeightsQuery, useResetStepWeights, useSaveStepWeights } from '../api';
+import { epicsOn, jiraQuery, stepWeightsQuery, useResetStepWeights, useSaveStepWeights } from '../api';
 import { useSettingsTarget } from './AnkenPicker';
 import { ErrText, SaveButton, Section, useDone } from './common';
 
@@ -19,7 +19,7 @@ export function StepWeightsTab() {
   const anken = t.status === 'ready' ? t.anken : null;
   const q = useQuery({ ...stepWeightsQuery(anken), enabled: t.status === 'ready' });
   const navigate = useNavigate();
-  const epics = useQuery(jiraQuery).data?.epics ?? [];
+  const epics = epicsOn(useQuery(jiraQuery).data);
   if (t.status === 'pending') return <Loading />;
   if (t.status === 'error') return <QueryError error={t.error} />;
   return (

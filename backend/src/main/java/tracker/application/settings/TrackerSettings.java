@@ -2,8 +2,10 @@ package tracker.application.settings;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 
@@ -103,7 +105,10 @@ public class TrackerSettings {
         public String tokenEncrypted = "";
         /** Minutes, or "manual". */
         public String interval = "15";
+        /** The tracked epics that are on, in listed order: the only ones synced and shown. */
         public List<String> epics = new ArrayList<>();
+        /** Every epic of Settings › Jira, on or off, in the order added; empty until one is turned off (read {@link #listed()}). */
+        public List<String> allEpics = new ArrayList<>();
         /** Last connection test: ok | fail | null. */
         public String status = null;
 
@@ -117,6 +122,34 @@ public class TrackerSettings {
             this.interval = interval;
             this.epics = new ArrayList<>(epics);
             this.status = status;
+        }
+
+        /** The epics of Settings › Jira, on or off, in the order added. */
+        public List<String> listed() {
+            Set<String> out = new LinkedHashSet<>(allEpics);
+            out.addAll(epics);
+            return List.copyOf(out);
+        }
+
+        /** Whether the epic is listed but turned off: its data is kept, and neither synced nor shown. */
+        public boolean off(String epic) {
+            return allEpics.contains(epic) && !epics.contains(epic);
+        }
+
+        public void turnOff(String epic) {
+            allEpics = new ArrayList<>(listed());
+            epics.remove(epic);
+        }
+
+        /** Back to its place among the epics that are on. */
+        public void turnOn(String epic) {
+            epics = new ArrayList<>(listed().stream().filter(k -> k.equals(epic) || epics.contains(k)).toList());
+        }
+
+        /** Takes the epic off the list. */
+        public void remove(String epic) {
+            epics.remove(epic);
+            allEpics.remove(epic);
         }
     }
 
