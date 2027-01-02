@@ -6,12 +6,15 @@ import type { Schemas } from '../../shared/api/types';
 const key = (epic: string, ...rest: unknown[]) => ['testing', epic, ...rest] as const;
 const path = (epic: string) => ({ params: { path: { epic } } });
 
-/** The four settings, each the stored JSON text (or the default). */
-export const testingConfigQuery = {
-  queryKey: ['testing-config'] as const,
-  queryFn: () => unwrap(http.GET('/api/v1/testing/config')) as Promise<Record<string, string>>,
+export const testingConfigQuery = (epic: string | null) => ({
+  queryKey: ['testing-config', epic] as const,
+  queryFn: async (): Promise<Schemas['AnkenConfig']> => {
+    if (epic) return unwrap(http.GET('/api/v1/testing/{epic}/config', path(epic)));
+    const settings = await unwrap(http.GET('/api/v1/testing/config'));
+    return { settings, own: [], group: null };
+  },
   staleTime: 60_000,
-};
+});
 
 export const sourceQuery = (epic: string) => ({
   queryKey: key(epic, 'source'),
@@ -190,11 +193,17 @@ export function useAutoLink(epic: string) {
   });
 }
 
-export function useSaveConfig() {
+export function useSaveConfig(epic: string | null) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ name, json }: { name: string; json: unknown }) =>
-      unwrap(http.PUT('/api/v1/testing/config/{name}', { params: { path: { name } }, body: json as Schemas['JsonNode'] })),
+    mutationFn: async ({ name, json }: { name: string; json?: unknown }) => {
+      const body = json as Schemas['JsonNode'];
+      if (!epic) return unwrap(http.PUT('/api/v1/testing/config/{name}', { params: { path: { name } }, body }));
+      const params = { path: { epic, name } };
+      return json === undefined
+        ? unwrap(http.DELETE('/api/v1/testing/{epic}/config/{name}', { params }))
+        : unwrap(http.PUT('/api/v1/testing/{epic}/config/{name}', { params, body }));
+    },
     onSuccess: () => qc.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'testing' || q.queryKey[0] === 'testing-config' }),
   });
 }

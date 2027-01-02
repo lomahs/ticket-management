@@ -32,6 +32,7 @@ import tracker.application.ports.TestWorkbooks.Read;
 import tracker.application.ports.TestingRepository;
 import tracker.application.service.TestingRuns;
 import tracker.application.service.TestingRuns.State;
+import tracker.application.service.TestingConfigService;
 import tracker.application.service.TestingService;
 import tracker.application.service.TestingWorkspace;
 import tracker.application.service.TestingWorkspace.Preview;
@@ -45,7 +46,8 @@ class TestingRunsTest {
     private final TestWorkbooks books = mock(TestWorkbooks.class);
     private final TestingWorkspace workspace = spy(new TestingWorkspace());
     private final TestingRuns runs = new TestingRuns(2);
-    private final TestingService service = new TestingService(repo, books, workspace, null, null, null, Clock.systemUTC(), runs, null, null);
+    private final TestingService service = new TestingService(repo, books, workspace, null, null, null, Clock.systemUTC(), runs, null, null,
+            new TestingConfigService(repo, null, null, Clock.systemUTC()));
     private final Read empty = new Read(false, List.of(), List.of());
 
     @TempDir Path dir;

@@ -208,6 +208,47 @@ class ApiTestingTest extends ApiTestSupport {
     }
 
     @Test
+    void deviceFamiliesBelongToOneAnkenUntilReset() throws Exception {
+        String a = BASE + "/PAY-1100/config";
+        String b = BASE + "/PAY-1300/config";
+        String shared = BASE + "/config";
+        String name = "/device_groups";
+        var original = call(get(shared)).json().at(name);
+        var devices = Map.of("families", List.of(Map.of("key", "Mobile", "match", List.of("phone"))));
+        var saved = call(json(put(a + name), devices));
+        assertThat(saved.status()).as(saved.text()).isEqualTo(200);
+        assertThat(saved.json().at("/own/0").asText()).isEqualTo("device_groups");
+        assertThat(call(get(a)).json().at("/settings" + name).asText()).contains("Mobile");
+        assertThat(call(get(b)).json().at("/settings" + name)).isEqualTo(original);
+        assertThat(call(get(shared)).json().at(name)).isEqualTo(original);
+        var reset = call(delete(a + name)).json();
+        assertThat(reset.path("own")).isEmpty();
+        assertThat(reset.at("/settings" + name)).isEqualTo(original);
+        var edited = call(json(put(shared + name), devices)).json().at(name);
+        assertThat(edited.asText()).contains("Mobile");
+        assertThat(call(get(a)).json().at("/settings" + name)).isEqualTo(edited);
+    }
+
+    @Test
+    void configAccessAndGroupPreview() throws Exception {
+        String path = BASE + "/PAY-1100/config";
+        String preview = GROUPS + "/settings-preview?epics=PAY-1300&epics=PAY-1100";
+        var devices = Map.of("families", List.of());
+        problem(call(json(put(path + "/device_groups"), devices).with(as(PIM))), 403, "forbidden");
+        problem(call(delete(path + "/device_groups").with(as(PIM))), 403, "forbidden");
+        problem(call(get(BASE + "/PAY-1300/config").with(as(PIM))), 404, "not_found");
+        problem(call(delete(BASE + "/draft-1/config/device_groups")), 404, "not_found");
+        problem(call(get(preview).with(as(PIM))), 403, "forbidden");
+        assertThat(call(json(put(path + "/device_groups"), devices)).status()).isEqualTo(200);
+        var impact = call(get(preview)).json();
+        assertThat(impact.path("source").asText()).isEqualTo("PAY-1300");
+        assertThat(impact.at("/changed/0").asText()).isEqualTo("PAY-1100");
+        call(json(post(GROUPS), Map.of("name", "Release", "epics", List.of("PAY-1100", "PAY-1300"))));
+        assertThat(call(get(path)).json().at("/group/name").asText()).isEqualTo("Release");
+        assertThat(call(get(path).with(as(PIM))).json().path("group").isNull()).isTrue();
+    }
+
+    @Test
     void onlyAdminsSaveTheConfig() throws Exception {
         String statuses = call(get(BASE + "/config").with(as(PIM))).json().get("result_status").asText();
         JsonNode body = JSON.readTree(statuses);

@@ -70,6 +70,12 @@ export const useSetEpicOn = () => useSettingsWrite(({ key, on }: { key: string; 
 export const useRemoveEpic = () => useSettingsWrite((key: string) => unwrap(http.DELETE('/api/v1/settings/epics/{key}', { params: { path: { key } } })));
 /** The report groups of Testing and the Daily Overview, with those left without a visible anken. */
 export const reportGroupsQuery = { queryKey: ['settings', 'report-groups'], queryFn: () => unwrap(http.GET('/api/v1/testing-groups')) };
+export const groupSettingsPreviewQuery = (id: number, epics: string[]) => ({
+  queryKey: ['testing-config', 'preview', id, epics],
+  enabled: epics.length >= 2,
+  queryFn: () => unwrap(http.GET('/api/v1/testing-groups/settings-preview', { params: { query: { id: id || undefined, epics } } })),
+});
+
 export const useSaveReportGroup = () => useSettingsWrite(({ id, body }: { id?: number; body: Schemas['ReportGroupIn'] }) => id
   ? unwrap(http.PUT('/api/v1/testing-groups/{id}', { params: { path: { id } }, body }))
   : unwrap(http.POST('/api/v1/testing-groups', { body })));

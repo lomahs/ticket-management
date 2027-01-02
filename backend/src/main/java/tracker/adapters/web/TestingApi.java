@@ -28,6 +28,8 @@ import tracker.adapters.web.auth.Open;
 import tracker.adapters.web.auth.Open.Rule;
 import tracker.adapters.web.auth.Requires;
 import tracker.application.service.ScopeService;
+import tracker.application.service.TestingConfigService;
+import tracker.application.service.TestingConfigService.AnkenConfig;
 import tracker.application.service.TestingService;
 import tracker.application.service.TestingRuns.RunView;
 import tracker.application.service.TestingService.AutoLinkView;
@@ -53,8 +55,10 @@ import tracker.domain.Viewer;
 public class TestingApi {
     private final TestingService testing;
     private final ScopeService scopes;
+    private final TestingConfigService configs;
 
-    public TestingApi(TestingService testing, ScopeService scopes) {
+    public TestingApi(TestingService testing, ScopeService scopes, TestingConfigService configs) {
+        this.configs = configs;
         this.testing = testing;
         this.scopes = scopes;
     }
@@ -110,13 +114,34 @@ public class TestingApi {
     @Requires(feature = Feature.TESTING, level = Level.READ)
     @GetMapping("/config")
     public Map<String, String> config() {
-        return testing.config();
+        return configs.shared();
     }
 
     @Open(Rule.ADMIN)
     @PutMapping("/config/{name}")
     public Map<String, String> saveConfig(@PathVariable String name, @RequestBody JsonNode body, Viewer viewer) {
-        return testing.saveConfig(name, body.toString(), viewer);
+        return configs.saveShared(name, body.toString(), viewer);
+    }
+
+    @Requires(feature = Feature.TESTING, level = Level.READ)
+    @GetMapping("/{epic}/config")
+    public AnkenConfig ankenConfig(@PathVariable String epic, Viewer viewer) {
+        scope(viewer, epic);
+        return configs.read(epic, viewer);
+    }
+
+    @Open(Rule.ADMIN)
+    @PutMapping("/{epic}/config/{name}")
+    public AnkenConfig saveAnkenConfig(@PathVariable String epic, @PathVariable String name, @RequestBody JsonNode body, Viewer viewer) {
+        scope(viewer, epic);
+        return configs.save(epic, name, body.toString(), viewer);
+    }
+
+    @Open(Rule.ADMIN)
+    @DeleteMapping("/{epic}/config/{name}")
+    public AnkenConfig resetAnkenConfig(@PathVariable String epic, @PathVariable String name, Viewer viewer) {
+        scope(viewer, epic);
+        return configs.save(epic, name, null, viewer);
     }
 
     /** Opens the folder dialog on the machine that runs Team Tracker. */

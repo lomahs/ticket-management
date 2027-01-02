@@ -15,6 +15,7 @@ afterEach(() => { cleanup(); server.resetHandlers(); localStorage.clear(); sessi
 afterAll(() => server.close());
 
 const API = '*/api/v1/testing';
+const ankenConfig = (settings = testingConfig) => ({ settings, own: [], group: null });
 const reader = { ...meBa, permissions: { ...meBa.permissions, testing: 'read' } };
 const pim = { ...reader, role: 'PIM', permissions: { ...reader.permissions, testing: 'write' } };
 /** The requests the screen sent, as "METHOD path" plus the JSON body. */
@@ -80,6 +81,7 @@ beforeEach(() => {
   server.use(
     http.get('*/api/v1/testing-groups', () => HttpResponse.json([])),
     http.get(`${API}/config`, () => HttpResponse.json(testingConfig)),
+    http.get(`${API}/:epic/config`, () => HttpResponse.json(ankenConfig())),
     http.get(`${API}/PAY-1100/source`, () => { sourceReads++; return HttpResponse.json(source); }),
     http.get(`${API}/PAY-1100/runs/current`, () => current ? HttpResponse.json(current) : new HttpResponse(null, { status: 204 })),
     http.post(`${API}/PAY-1100/runs/load`, async ({ request }) => { await log(request); return accepted('load'); }),
@@ -240,10 +242,20 @@ describe('Testing › Tool', () => {
     expect(sourceReads).toBe(1);
   });
 
+  it('uses the selected anken’s result statuses for Clear', async () => {
+    const settings = { ...testingConfig, result_status: JSON.stringify({ statuses: [{ key: 'X', label: 'Custom result' }] }) };
+    server.use(http.get(`${API}/PAY-1100/config`, () => HttpResponse.json(ankenConfig(settings))));
+    renderApp('/testing/tool?anken=PAY-1100');
+    fireEvent.click(within(await row('TC_Sample_01.xlsx')).getByRole('checkbox'));
+    await ready();
+    openClear();
+    expect(await screen.findByRole('checkbox', { name: 'Custom result' })).toBeTruthy();
+  });
+
   it('keeps both Clear actions unavailable until configuration succeeds', async () => {
     let fail!: () => void;
     const config = new Promise<Response>((resolve) => { fail = () => resolve(HttpResponse.error()); });
-    server.use(http.get('*/api/v1/testing/config', () => config));
+    server.use(http.get('*/api/v1/testing/PAY-1100/config', () => config));
     renderApp('/testing/tool?anken=PAY-1100');
     await ready();
     expect(button('More actions').disabled).toBe(true);
@@ -1624,11 +1636,11 @@ describe('Testing › Tool', () => {
   });
 
   it('keeps Tool and its config data for a PIM with write and directs device fixes to an admin', async () => {
-    const config = vi.fn(() => HttpResponse.json(testingConfig));
+    const config = vi.fn(() => HttpResponse.json(ankenConfig()));
     const issues = [issue('DEVICE_MISSING', { sheet: 'Login' }), issue('DEVICE_INVALID', { sheet: 'Login' })];
     server.use(
       http.get('*/api/v1/me', () => HttpResponse.json(pim)),
-      http.get(`${API}/config`, config),
+      http.get(`${API}/PAY-1100/config`, config),
       http.post(`${API}/PAY-1100/runs/load`, () => accepted('load', [progress(source.files[0].name, 'failed', { issues })])),
     );
     renderApp('/testing/tool?anken=PAY-1100');
@@ -1651,6 +1663,88 @@ describe('Testing › Tool', () => {
 });
 
 describe('Testing › Config', () => {
+  it('drops drafts on switch and uses the shared endpoint under All my anken', async () => {
+    const other = vi.fn(() => HttpResponse.json(ankenConfig()));
+    server.use(http.get(`${API}/PAY-1300/config`, other),
+      http.put(`${API}/config/result_status`, async ({ request }) => { await log(request); return HttpResponse.json(testingConfig); }));
+    renderApp('/testing/config?anken=PAY-1100&group=12');
+    await screen.findByText('Settings of PAY-1100 · Payment flow revision');
+    fireEvent.change(await screen.findByLabelText('Label of NG'), { target: { value: 'Edited' } });
+    await pickAnken('PAY-1300');
+    await screen.findByText(/^Settings of PAY-1300/);
+    expect((await screen.findByLabelText('Label of NG') as HTMLInputElement).value).toBe('NG');
+    expect(other).toHaveBeenCalled();
+    await pickAnken('PAY-1100');
+    await screen.findByText(/^Settings of PAY-1100/);
+    expect(screen.queryByText('Unsaved')).toBeNull();
+    await pickAnken('');
+    await screen.findByText('Shared settings');
+    expect(screen.getByText('An anken uses these until it has its own setting.')).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText('Label of NG'), { target: { value: 'Shared' } });
+    expect(screen.queryByText('Shared setting')).toBeNull();
+    expect(screen.queryByText('Use shared setting')).toBeNull();
+    fireEvent.click(button('Save'));
+    await waitFor(() => expect(sent[0]?.call).toBe('PUT /config/result_status'));
+  });
+
+  it('shows legacy membership conflicts instead of promising a group save', async () => {
+    const conflict = 'PAY-1300 is in multiple report groups: First, Second. To change these settings, leave it in one group in Settings › Jira.';
+    const group = { name: 'First', members: ['PAY-1100', 'PAY-1300'], off: 0, conflict };
+    server.use(http.get(`${API}/PAY-1100/config`, () => HttpResponse.json({ ...ankenConfig(), group })));
+    renderApp('/testing/config?anken=PAY-1100');
+    await screen.findByText(conflict);
+    expect(screen.queryByText(/Saving changes the setting/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Label of NG'), { target: { value: 'Edited' } });
+    expect(button('Save').disabled).toBe(true);
+  });
+
+  it('keeps the draft when a background config refetch fails', async () => {
+    const { queryClient } = renderApp('/testing/config?anken=PAY-1100');
+    const key = ['testing-config', 'PAY-1100'];
+    fireEvent.change(await screen.findByLabelText('Label of NG'), { target: { value: 'Edited' } });
+    server.use(http.get(`${API}/PAY-1100/config`, () => HttpResponse.error()));
+    await queryClient.invalidateQueries({ queryKey: key });
+    await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe('error'));
+    await screen.findByText('Unsaved');
+    expect((screen.getByLabelText('Label of NG') as HTMLInputElement).value).toBe('Edited');
+  });
+
+  it('names affected members and restores focus after cancelling or confirming a reset', async () => {
+    const group = { name: 'Pay report', members: ['PAY-1100', 'PAY-1300'], off: 1, conflict: null };
+    const response = () => HttpResponse.json({ settings: testingConfig, own: sent.length ? [] : ['result_status'], group });
+    server.use(http.get(`${API}/PAY-1100/config`, response),
+      http.delete(`${API}/PAY-1100/config/result_status`, async ({ request }) => { await log(request); return response(); }));
+    renderApp('/testing/config?anken=PAY-1100');
+    const notice = 'PAY-1100 is in the report group Pay report. Saving changes the setting for every anken in it: PAY-1100, PAY-1300 and 1 turned-off anken.';
+    await screen.findByText(notice);
+    const card = within(screen.getByRole('region', { name: 'Result statuses' }));
+    expect(card.getByText('Own setting')).toBeTruthy();
+    fireEvent.click(button('Use shared setting'));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('button', { name: 'Cancel' })).toBe(document.activeElement);
+    expect(dialog.getByText('PAY-1100, PAY-1300 and 1 turned-off anken will use the shared setting. The saved one is removed.')).toBeTruthy();
+    expect(dialog.queryByText('Unsaved changes will be discarded.')).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(document.activeElement).toBe(button('Use shared setting'));
+    fireEvent.change(card.getByLabelText('Label of NG'), { target: { value: 'Edited' } });
+    fireEvent.click(button('Use shared setting'));
+    expect(screen.getByText('Unsaved changes will be discarded.')).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(document.activeElement).toBe(button('Use shared setting'));
+    expect(sent).toHaveLength(0);
+    fireEvent.click(button('Use shared setting'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Use shared setting' }));
+    await card.findByText('Shared setting');
+    await screen.findByText('Result statuses now uses the shared setting');
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Result statuses' }));
+    expect(card.queryByText('Unsaved')).toBeNull();
+    expect(sent[0].call).toBe('DELETE /PAY-1100/config/result_status');
+    expect(screen.queryByRole('button', { name: 'Use shared setting' })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'Device families' }));
+    await screen.findByText('Words in the device name');
+    expect(screen.getByText(notice)).toBeTruthy();
+  });
+
   it('shows setting guidance on focus and dismisses it with Escape', async () => {
     renderApp('/testing/config');
     const card = await screen.findByRole('region', { name: 'Result statuses' });
@@ -1666,7 +1760,7 @@ describe('Testing › Config', () => {
     const data = JSON.parse(testingConfig.result_status);
     data.statuses.push({ key: 'NGX', label: 'Extra' }, { key: 'Fixed', label: 'Fixed', derive: { from: 'NG', when: 'no_pic' } });
     const config = { ...testingConfig, result_status: JSON.stringify(data) };
-    server.use(http.get('*/api/v1/testing/config', () => HttpResponse.json(config)));
+    server.use(http.get('*/api/v1/testing/PAY-1100/config', () => HttpResponse.json(ankenConfig(config))));
     renderApp('/testing/config?anken=PAY-1100');
     const input = await screen.findByLabelText('Key of NGX');
     fireEvent.focus(input);
@@ -1690,9 +1784,9 @@ describe('Testing › Config', () => {
 
   it('turns Total Item on Summary off and on from Result statuses', async () => {
     let sent: Record<string, unknown> | null = null;
-    server.use(http.put('*/api/v1/testing/config/result_status', async ({ request }) => {
+    server.use(http.put('*/api/v1/testing/PAY-1100/config/result_status', async ({ request }) => {
       sent = await request.json() as Record<string, unknown>;
-      return HttpResponse.json({ ...testingConfig, result_status: JSON.stringify(sent) });
+      return HttpResponse.json(ankenConfig({ ...testingConfig, result_status: JSON.stringify(sent) }));
     }));
     renderApp('/testing/config?anken=PAY-1100');
     const toggle = await screen.findByRole('checkbox', { name: 'Show Total Item on Summary' }) as HTMLInputElement;
@@ -1716,12 +1810,12 @@ describe('Testing › Config', () => {
     let finish!: () => void;
     const gate = new Promise<void>((resolve) => { finish = resolve; });
     let stored = testingConfig;
-    server.use(http.get('*/api/v1/testing/config', () => HttpResponse.json(stored)),
-      http.put('*/api/v1/testing/config/result_status', async ({ request }) => {
+    server.use(http.get('*/api/v1/testing/PAY-1100/config', () => HttpResponse.json(ankenConfig(stored))),
+      http.put('*/api/v1/testing/PAY-1100/config/result_status', async ({ request }) => {
         const json = await request.json();
         await gate;
         stored = { ...testingConfig, result_status: JSON.stringify(json) };
-        return HttpResponse.json(stored);
+        return HttpResponse.json(ankenConfig(stored));
       }));
     renderApp('/testing/config?anken=PAY-1100');
     const field = await screen.findByLabelText('Label of NG');
@@ -1740,15 +1834,15 @@ describe('Testing › Config', () => {
     let stored = { ...testingConfig };
     const saved: unknown[] = [];
     server.use(
-      http.get(`${API}/config`, () => HttpResponse.json(stored)),
-      http.put(`${API}/config/:name`, async ({ request, params }) => {
+      http.get(`${API}/PAY-1100/config`, () => HttpResponse.json(ankenConfig(stored))),
+      http.put(`${API}/PAY-1100/config/:name`, async ({ request, params }) => {
         const body = await request.json() as { statuses: { key: string }[] };
         if (body.statuses.some((s) => !s.key)) {
           return HttpResponse.json({ code: 'invalid', detail: 'result_status: status 1 has no key' }, { status: 422, headers: { 'Content-Type': 'application/problem+json' } });
         }
         saved.push(body);
         stored = { ...stored, [params.name as string]: JSON.stringify(body) };
-        return HttpResponse.json(stored);
+        return HttpResponse.json(ankenConfig(stored));
       }),
     );
     renderApp('/testing/config?anken=PAY-1100');
@@ -2773,6 +2867,10 @@ describe('Testing report groups', () => {
           return m.key === 'PAY-1300' ? { ...m, prefix: 'ShopUI' } : m;
         }),
       }])),
+      http.get(base + '/settings-preview', ({ request }) => {
+        const epics = new URL(request.url).searchParams.getAll('epics');
+        return HttpResponse.json({ source: epics[0], changed: epics.slice(1), off: 0 });
+      }),
       http.get(base + '/12/summary', () => HttpResponse.json(releaseSummary)),
       http.get(base + '/12/burndown', ({ request }) => {
         queries.push(request.url);
@@ -3004,14 +3102,43 @@ describe('Testing report groups', () => {
     const keys = [['daily', 'groups'], ['daily', 'group', 12]];
     for (const key of keys) queryClient.setQueryData(key, {});
     fireEvent.change(screen.getByLabelText('Group name'), { target: { value: 'Release B' } });
+    await waitFor(() => expect(button('Save group').disabled).toBe(false));
     fireEvent.click(button('Save group'));
     await waitFor(() => {
       for (const key of keys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
     });
   });
 
+  it('includes the group id and shows changes affecting only turned-off anken', async () => {
+    server.use(http.get(base + '/settings-preview', ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      return HttpResponse.json({ source: query.get('epics'), changed: [], off: query.get('id') === '12' ? 2 : 0 });
+    }));
+    renderApp('/settings/jira');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Release A' }));
+    await screen.findByText('Saving applies the Testing settings of PAY-1100 to 2 turned-off anken.');
+  });
+
+  it('omits anken in other groups and blocks saving a pending or failed preview', async () => {
+    let fail!: () => void;
+    const preview = new Promise<Response>((resolve) => {
+      fail = () => resolve(HttpResponse.json({ detail: 'Preview unavailable' }, { status: 409 }));
+    });
+    server.use(http.get(base + '/settings-preview', () => preview));
+    renderApp('/settings/jira');
+    fireEvent.click(await screen.findByRole('button', { name: 'New group' }));
+    expect(screen.queryByRole('option', { name: /PAY-1100/ })).toBeNull();
+    fireEvent.click(button('Cancel'));
+    fireEvent.click(button('Edit Release A'));
+    expect(button('Save group').disabled).toBe(true);
+    fail();
+    await screen.findByText('Preview unavailable');
+    expect(button('Save group').disabled).toBe(true);
+  });
+
   it('saves ordered members and confirms deletion', async () => {
     server.use(
+      http.get(base, () => HttpResponse.json(sent.length ? [release] : [])),
       http.post(base, async ({ request }) => { await log(request); return HttpResponse.json({ id: 13 }, { status: 201 }); }),
       http.put(base + '/12', async ({ request }) => { await log(request); return HttpResponse.json({ id: 12 }); }),
       http.delete(base + '/12', async ({ request }) => { await log(request); return new HttpResponse(null, { status: 204 }); }),
@@ -3023,12 +3150,16 @@ describe('Testing report groups', () => {
       await screen.findByRole('option', { name: new RegExp(key) });
       fireEvent.change(screen.getByLabelText('Add anken'), { target: { value: key } });
     }
+    await screen.findByText('Saving applies the Testing settings of PAY-1100 to PAY-1300.');
     fireEvent.click(button('Move PAY-1300 up'));
+    await screen.findByText('Saving applies the Testing settings of PAY-1300 to PAY-1100.');
+    await waitFor(() => expect(button('Save group').disabled).toBe(false));
     fireEvent.click(button('Save group'));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Release A' }));
     expect(sent[0].body).toEqual({ name: 'B', epics: ['PAY-1300', 'PAY-1100'] });
     fireEvent.change(screen.getByLabelText('Group name'), { target: { value: 'Release C' } });
     fireEvent.click(button('Remove PAY-1420 from group'));
+    await waitFor(() => expect(button('Save group').disabled).toBe(false));
     fireEvent.click(button('Save group'));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Release A' }));
     expect(sent[1].body).toEqual({ name: 'Release C', epics: ['PAY-1100', 'PAY-1300'] });

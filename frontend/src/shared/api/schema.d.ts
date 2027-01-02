@@ -1924,6 +1924,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/testing-groups/settings-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["settingsPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/testing-groups/{id}": {
         parameters: {
             query?: never;
@@ -2111,6 +2127,38 @@ export interface paths {
         put?: never;
         post: operations["clear"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["ankenConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/testing/{epic}/config/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["saveAnkenConfig"];
+        post?: never;
+        delete: operations["resetAnkenConfig"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2628,6 +2676,13 @@ export interface components {
             /** Format: double */
             used_h: number;
         };
+        AnkenConfig: {
+            group: components["schemas"]["ConfigGroup"] | null;
+            own: string[];
+            settings: {
+                [key: string]: string;
+            };
+        };
         AnkenDetail: {
             attention: components["schemas"]["AttentionView"][];
             card: components["schemas"]["AnkenCard"];
@@ -3052,6 +3107,13 @@ export interface components {
             /** Format: int32 */
             rows: number;
             token: string | null;
+        };
+        ConfigGroup: {
+            conflict: string | null;
+            members: string[];
+            name: string;
+            /** Format: int32 */
+            off: number;
         };
         CopyIn: {
             from: string;
@@ -4512,6 +4574,12 @@ export interface components {
             summary: string;
             /** Format: int32 */
             template: number | null;
+        };
+        SettingsPreview: {
+            changed: string[];
+            /** Format: int32 */
+            off: number;
+            source: string;
         };
         Share: {
             /** Format: double */
@@ -8626,6 +8694,29 @@ export interface operations {
             };
         };
     };
+    settingsPreview: {
+        parameters: {
+            query: {
+                epics: string[];
+                id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsPreview"];
+                };
+            };
+        };
+    };
     updateReportGroup: {
         parameters: {
             query?: never;
@@ -8942,6 +9033,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClearResult"][];
+                };
+            };
+        };
+    };
+    ankenConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnkenConfig"];
+                };
+            };
+        };
+    };
+    saveAnkenConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JsonNode"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnkenConfig"];
+                };
+            };
+        };
+    };
+    resetAnkenConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                epic: string;
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnkenConfig"];
                 };
             };
         };

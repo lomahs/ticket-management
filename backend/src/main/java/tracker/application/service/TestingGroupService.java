@@ -10,7 +10,9 @@ import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
+import tracker.application.AppError.Conflict;
 import tracker.application.AppError.Invalid;
 import tracker.application.AppError.NotFound;
 import tracker.application.ports.OnboardingRepository;
@@ -33,9 +35,11 @@ public class TestingGroupService {
     private final SettingsStore settings;
     private final OnboardingRepository onboarding;
     private final Clock clock;
+    private final TestingConfigService configs;
 
     public TestingGroupService(TestingGroupRepository groups, ScopeService scopes, TestingService testing,
-                               SettingsStore settings, OnboardingRepository onboarding, Clock clock) {
+                               SettingsStore settings, OnboardingRepository onboarding, Clock clock, TestingConfigService configs) {
+        this.configs = configs;
         this.groups = groups;
         this.scopes = scopes;
         this.testing = testing;
@@ -69,24 +73,49 @@ public class TestingGroupService {
         return availableGroups(viewer).stream().filter(g -> g.id() == id).findFirst().orElseThrow(TestingGroupService::unavailable);
     }
 
-    public TestingReportGroup save(Viewer viewer, @Nullable Long id, String name, List<String> epics) {
-        if (id != null && id <= 0) throw unavailable();
+    public TestingConfigService.SettingsPreview preview(Viewer viewer, @Nullable Long id, List<String> epics) {
         Set<String> visible = scopes.visible(viewer);
+        if (epics.isEmpty()) throw new Invalid("Choose tracked anken only", "epics");
+        var group = definition(id, "Preview", epics, visible);
+        return configs.preview(group.epics(), visible);
+    }
+
+    @Transactional
+    public TestingReportGroup save(Viewer viewer, @Nullable Long id, String name, List<String> epics) {
+        var group = definition(id, name, epics, scopes.visible(viewer));
+        String at = Instant.now(clock).toString();
+        var saved = groups.save(group, viewer.name(), at);
+        configs.copy(saved.epics(), viewer.name(), at);
+        return saved;
+    }
+
+    private TestingReportGroup definition(@Nullable Long id, String name, List<String> epics, Set<String> visible) {
+        if (id != null && id <= 0) throw unavailable();
         if (epics.stream().anyMatch(k -> DraftAnken.isKey(k) || !visible.contains(k))) {
             throw new Invalid("Choose tracked anken only", "epics");
         }
         List<String> members = new ArrayList<>(epics);
         if (id != null) { // the anken turned off are not offered, so the group keeps them
             var s = settings.load();
-            groups.find(id).ifPresent(g -> g.epics().stream().filter(s.jira::off).forEach(members::add));
+            groups.find(id).orElseThrow(TestingGroupService::unavailable).epics().stream().filter(s.jira::off).forEach(members::add);
+        }
+        for (var other : groups.list()) {
+            if (id != null && id == other.id()) continue;
+            for (String key : members) {
+                if (other.epics().contains(key)) {
+                    String label = visible.contains(key) ? key : key + " (turned off)";
+                    throw new Conflict(label + " is already in the report group " + other.name() + ".", "epics");
+                }
+            }
         }
         try {
-            return groups.save(new TestingReportGroup(id == null ? 0 : id, name, members), viewer.name(), Instant.now(clock).toString());
+            return new TestingReportGroup(id == null ? 0 : id, name, members);
         } catch (RuleError e) {
             throw new Invalid(e.getMessage(), name.isBlank() ? "name" : "epics");
         }
     }
 
+    @Transactional
     public void delete(long id) {
         if (!groups.delete(id)) throw unavailable();
     }

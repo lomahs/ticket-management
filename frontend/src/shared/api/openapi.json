@@ -4653,6 +4653,43 @@
         "tags" : [ "testing-group-api" ]
       }
     },
+    "/api/v1/testing-groups/settings-preview" : {
+      "get" : {
+        "operationId" : "settingsPreview",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "epics",
+          "required" : true,
+          "schema" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          }
+        }, {
+          "in" : "query",
+          "name" : "id",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SettingsPreview"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-group-api" ]
+      }
+    },
     "/api/v1/testing-groups/{id}" : {
       "delete" : {
         "operationId" : "deleteReportGroup",
@@ -5116,6 +5153,106 @@
                   "items" : {
                     "$ref" : "#/components/schemas/ClearResult"
                   }
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/config" : {
+      "get" : {
+        "operationId" : "ankenConfig",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AnkenConfig"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      }
+    },
+    "/api/v1/testing/{epic}/config/{name}" : {
+      "delete" : {
+        "operationId" : "resetAnkenConfig",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AnkenConfig"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "testing-api" ]
+      },
+      "put" : {
+        "operationId" : "saveAnkenConfig",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "epic",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "path",
+          "name" : "name",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/JsonNode"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AnkenConfig"
                 }
               }
             },
@@ -6300,6 +6437,31 @@
           }
         },
         "required" : [ "anken_prefix", "estimate_h", "forecast", "has_functions", "key", "late_functions", "late_subtasks", "member_ids", "phases", "pim_ids", "plan", "project", "schedule", "slip_days", "status", "title", "used_h" ]
+      },
+      "AnkenConfig" : {
+        "type" : "object",
+        "properties" : {
+          "group" : {
+            "anyOf" : [ {
+              "$ref" : "#/components/schemas/ConfigGroup"
+            }, {
+              "type" : "null"
+            } ]
+          },
+          "own" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "settings" : {
+            "type" : "object",
+            "additionalProperties" : {
+              "type" : "string"
+            }
+          }
+        },
+        "required" : [ "group", "own", "settings" ]
       },
       "AnkenDetail" : {
         "type" : "object",
@@ -7627,6 +7789,28 @@
           }
         },
         "required" : [ "blocks", "error", "file", "rows", "token" ]
+      },
+      "ConfigGroup" : {
+        "type" : "object",
+        "properties" : {
+          "conflict" : {
+            "type" : [ "string", "null" ]
+          },
+          "members" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "off" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        },
+        "required" : [ "conflict", "members", "name", "off" ]
       },
       "CopyIn" : {
         "type" : "object",
@@ -12016,6 +12200,25 @@
           }
         },
         "required" : [ "epic_key", "key", "phase", "summary", "template" ]
+      },
+      "SettingsPreview" : {
+        "type" : "object",
+        "properties" : {
+          "changed" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "off" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "source" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "changed", "off", "source" ]
       },
       "Share" : {
         "type" : "object",

@@ -271,6 +271,8 @@ class AnkenScopeApiTest extends ApiTestSupport {
                 Arguments.of("/api/v1/anken", List.of("/api/v1/anken?" + other), "/api/v1/anken"),
                 Arguments.of("/api/v1/anken/{epic}", List.of("/api/v1/anken/PAY-1300"), "/api/v1/anken/PAY-1100"),
                 Arguments.of(CURRENT_RUN, List.of("/api/v1/testing/PAY-1300/runs/current"), "/api/v1/testing/PAY-1100/runs/current"),
+                Arguments.of("/api/v1/testing/{epic}/config", List.of("/api/v1/testing/PAY-1300/config"), "/api/v1/testing/PAY-1100/config"),
+                Arguments.of(GROUPS + "/settings-preview", List.of(), GROUPS + "/settings-preview?epics=PAY-1100&epics=PAY-1300"),
                 Arguments.of("/api/v1/testing/{epic}/source", List.of("/api/v1/testing/PAY-1300/source"), "/api/v1/testing/PAY-1100/source"),
                 Arguments.of("/api/v1/testing/{epic}/functions", List.of("/api/v1/testing/PAY-1300/functions"), "/api/v1/testing/PAY-1100/functions"),
                 Arguments.of("/api/v1/testing/{epic}/summary", List.of("/api/v1/testing/PAY-1300/summary"), "/api/v1/testing/PAY-1100/summary"),
@@ -333,7 +335,9 @@ class AnkenScopeApiTest extends ApiTestSupport {
     }
 
     /** A dated case reaches Daily and Detail. A linked function without a plan also appears on the burndown. */
-    private String seedReportGroup(String pattern) throws Exception {
+    private String seedReportGroup() throws Exception {
+        var existing = call(get(GROUPS)).json();
+        if (!existing.isEmpty()) return existing.at("/0/id").asText();
         var epics = List.of("PAY-1100", "PAY-1300");
         for (String epic : epics) {
             var test = new TestCase("Login", "Phone", 3, "1", "FPT", "OK", "2026-10-05", epic, "", "");
@@ -341,7 +345,7 @@ class AnkenScopeApiTest extends ApiTestSupport {
             testing.setTask(file, "Prepare", epic + "-task", "Execute");
             testing.link(file, epic + "-function");
         }
-        var created = call(json(post(GROUPS), Map.of("name", "Scope " + pattern.substring(pattern.lastIndexOf('/') + 1), "epics", epics)));
+        var created = call(json(post(GROUPS), Map.of("name", "Scope release", "epics", epics)));
         assertThat(created.status()).as(created.text()).isEqualTo(201);
         return created.json().get("id").asText();
     }
@@ -349,6 +353,10 @@ class AnkenScopeApiTest extends ApiTestSupport {
     @ParameterizedTest(name = "{0}")
     @MethodSource("scopedGets")
     void noEndpointLeaksAnotherAnken(String pattern, List<String> probes, String plain) throws Exception {
+        if (pattern.equals(GROUPS + "/settings-preview")) {
+            problem(call(get(plain).with(as(AN))), 403, "forbidden");
+            return;
+        }
         String viewer = AN;
         if (pattern.equals(CURRENT_RUN)) {
             // Run details require write access. Seed the visible run so the positive probe exercises a 200 with a body.
@@ -356,11 +364,11 @@ class AnkenScopeApiTest extends ApiTestSupport {
             viewer = PIM;
             assertThat(call(post("/api/v1/testing/PAY-1100/runs/load").with(as(viewer))).status()).isEqualTo(202);
         } else if (pattern.startsWith(DAILY_GROUPS)) {
-            String id = seedReportGroup(pattern.equals(DAILY_GROUPS) ? "daily-list" : "daily-view");
+            String id = seedReportGroup();
             plain = plain.replace("{id}", id);
             assertThat(call(get(plain)).text()).contains("PAY-1100", "PAY-1300");
         } else if (pattern.startsWith(GROUPS)) {
-            String id = seedReportGroup(pattern);
+            String id = seedReportGroup();
             probes = probes.stream().map(url -> url.replace("{id}", id)).toList();
             plain = plain.replace("{id}", id);
             assertThat(call(get(plain)).text()).as("admin sees both members on " + plain).contains("PAY-1100", "PAY-1300");
@@ -412,14 +420,14 @@ class AnkenScopeApiTest extends ApiTestSupport {
     @Test
     @DirtiesContext
     void dailyGroupsRequireOnlyOverviewAndRejectUnavailableGroups() throws Exception {
-        String id = seedReportGroup("daily-access");
-        String hidden = call(json(post(GROUPS), Map.of("name", "Hidden release", "epics", List.of("PAY-1300", "CRM-400"))))
+        String id = seedReportGroup();
+        String hidden = call(json(post(GROUPS), Map.of("name", "Hidden release", "epics", List.of("PAY-1420", "CRM-400"))))
                 .json().get("id").asText();
         access.saveOverride("an", Feature.TESTING, Level.NONE);
         assertThat(call(get(GROUPS).with(as(AN))).status()).isEqualTo(403);
         Res list = call(get(DAILY_GROUPS).with(as(AN)));
         assertThat(list.status()).isEqualTo(200);
-        assertThat(list.text()).contains("Scope daily-access").doesNotContain("Hidden release", "PAY-1300", "CRM-400");
+        assertThat(list.text()).contains("Scope release").doesNotContain("Hidden release", "PAY-1300", "PAY-1420", "CRM-400");
         assertThat(call(get(DAILY_GROUPS + "/" + id).with(as(AN))).status()).isEqualTo(200);
         for (String missing : List.of(hidden, "999999")) {
             var error = problem(call(get(DAILY_GROUPS + "/" + missing).with(as(AN))), 404, "not_found");

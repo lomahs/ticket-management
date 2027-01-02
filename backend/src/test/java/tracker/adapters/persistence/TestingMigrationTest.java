@@ -14,6 +14,21 @@ import org.sqlite.SQLiteDataSource;
 
 class TestingMigrationTest {
     @Test
+    void v42PreservesSharedConfigAndOverlaps(@TempDir Path dir) {
+        var ds = new SQLiteDataSource();
+        ds.setUrl("jdbc:sqlite:" + dir.resolve("config.db") + "?foreign_keys=on");
+        Flyway.configure().dataSource(ds).target("41").load().migrate();
+        var sql = JdbcClient.create(ds);
+        sql.sql("INSERT INTO test_config VALUES ('device_groups','{}','admin','then')").update();
+        sql.sql("INSERT INTO test_report_group VALUES (1,'A','admin','then'),(2,'B','admin','then')").update();
+        sql.sql("INSERT INTO test_report_group_member VALUES (1,'X',0),(1,'Y',1),(2,'X',0),(2,'Y',1)").update();
+        Flyway.configure().dataSource(ds).load().migrate();
+        assertThat(sql.sql("SELECT json FROM test_config").query(String.class).single()).isEqualTo("{}");
+        assertThat(sql.sql("SELECT * FROM test_report_group_member").query().listOfRows()).hasSize(4);
+        assertThat(sql.sql("SELECT * FROM test_anken_config").query().listOfRows()).isEmpty();
+    }
+
+    @Test
     void v39PrefersLatestNonemptyUploadAndFallsBackToLatestWhenAllEmpty(@TempDir Path dir) {
         var ds = new SQLiteDataSource();
         ds.setUrl("jdbc:sqlite:" + dir.resolve("empty-copies.db") + "?foreign_keys=on");

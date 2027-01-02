@@ -8,11 +8,17 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.annotation.DirtiesContext;
 
 import tracker.DemoTest;
 import tracker.application.ports.IssueRepository;
 import tracker.application.ports.TestingRepository;
+import tracker.application.ports.TestingGroupRepository;
+import tracker.application.service.TestingConfigService;
+import tracker.domain.testing.TestingConfig;
+import tracker.domain.testing.TestingReportGroup;
 import tracker.domain.Issue;
 import tracker.domain.IssueKind;
 import tracker.domain.Status;
@@ -35,6 +41,110 @@ class TestingGroupServiceTest {
     private static final String B = "PAY-1300";
     @Autowired TestingGroupService groups;
     @Autowired TestingRepository repo;
+    @Autowired TestingConfigService configs;
+    private static final String C = "CRM-400";
+    private static final String DEVICES = "device_groups";
+    private static final String MOBILE = "{\"families\":[{\"key\":\"Mobile\",\"match\":[\"phone\"]}]}";
+
+    @Test
+    void copiesOwnStateAndPropagatesAllFourEvenWhileOff(@Autowired SettingsStore store) {
+        configs.save(A, DEVICES, MOBILE, ADMIN);
+        configs.save(B, "sheet_labels", configs.shared().get("sheet_labels"), ADMIN);
+        assertThat(groups.preview(ADMIN, null, List.of(A, B)).changed()).containsExactly(B);
+        long id = groups.save(ADMIN, null, "Release", List.of(A, B)).id();
+        assertThat(repo.ownConfigs(B)).isEqualTo(repo.ownConfigs(A));
+        store.update(s -> s.jira.turnOff(B));
+        assertThat(configs.read(A, ADMIN).group().members()).containsExactly(A);
+        assertThat(configs.read(A, ADMIN).group().off()).isOne();
+        var onlyOff = groups.preview(ADMIN, id, List.of(C, "PAY-1420"));
+        assertThat(onlyOff.changed()).isEmpty();
+        assertThat(onlyOff.off()).isOne();
+        var preview = groups.preview(ADMIN, id, List.of(C, A));
+        assertThat(preview.changed()).containsExactly(A);
+        assertThat(preview.off()).isOne();
+        groups.save(ADMIN, id, "Release", List.of(C, A));
+        assertThat(repo.ownConfigs(A)).isEmpty();
+        assertThat(repo.ownConfigs(B)).isEmpty();
+        for (String name : TestingConfig.NAMES) {
+            String value = configs.shared().get(name);
+            configs.save(A, name, value, ADMIN);
+            for (String key : List.of(A, B, C)) assertThat(repo.ownConfigs(key)).containsEntry(name, value);
+            configs.save(C, name, null, ADMIN);
+            for (String key : List.of(A, B, C)) assertThat(repo.ownConfigs(key)).isEmpty();
+        }
+        configs.save(A, DEVICES, MOBILE, ADMIN);
+        groups.delete(id);
+        assertThat(repo.ownConfigs(B)).containsEntry(DEVICES, MOBILE);
+    }
+
+    @Test
+    void previewComparesParsedRowsAndCopiesOnlyDifferences() {
+        configs.save(A, DEVICES, MOBILE, ADMIN);
+        String reordered = "{\"families\":[{\"match\":[\"phone\"],\"key\":\"Mobile\"}]}";
+        configs.save(B, DEVICES, reordered, ADMIN);
+        assertThat(groups.preview(ADMIN, null, List.of(A, B)).changed()).isEmpty();
+        long id = groups.save(ADMIN, null, "Release", List.of(A, B)).id();
+        assertThat(repo.ownConfigs(B).get(DEVICES)).isEqualTo(reordered);
+        groups.save(ADMIN, id, "Release", List.of(A, C));
+        assertThat(repo.ownConfigs(C)).containsEntry(DEVICES, MOBILE);
+        assertThat(repo.ownConfigs(B)).containsKey(DEVICES);
+    }
+
+    @Test
+    void blocksLegacyOverlapUntilRepaired(@Autowired TestingGroupRepository stored) {
+        groups.save(ADMIN, null, "First", List.of(A, B));
+        assertThatThrownBy(() -> groups.save(ADMIN, null, "Second", List.of(B, C)))
+                .isInstanceOf(AppError.Conflict.class).hasMessage(B + " is already in the report group First.");
+        long id = stored.save(new TestingReportGroup(0, "Second", List.of(B, C)), "admin", "now").id();
+        assertThat(configs.read(A, ADMIN).group().conflict()).isEqualTo(B + " is in multiple report groups: First, Second."
+                + " To change these settings, leave it in one group in Settings › Jira.");
+        assertThatThrownBy(() -> configs.save(A, DEVICES, MOBILE, ADMIN)).isInstanceOf(AppError.Conflict.class);
+        assertThatThrownBy(() -> configs.save(B, DEVICES, null, ADMIN)).isInstanceOf(AppError.Conflict.class);
+        groups.save(ADMIN, id, "Second", List.of(C, "PAY-1420"));
+        configs.save(A, DEVICES, MOBILE, ADMIN);
+        assertThat(repo.ownConfigs(B)).containsKey(DEVICES);
+        assertThat(repo.ownConfigs(C)).isEmpty();
+    }
+
+    @Test
+    void untrackedMembersAreUpdatedButNotCountedAsOff(@Autowired SettingsStore store) {
+        long id = groups.save(ADMIN, null, "First", List.of(A, B)).id();
+        store.update(s -> s.jira.remove(B));
+        var group = configs.save(A, DEVICES, MOBILE, ADMIN).group();
+        assertThat(group.members()).containsExactly(A);
+        assertThat(group.off()).isZero();
+        assertThat(repo.ownConfigs(B)).containsEntry(DEVICES, MOBILE);
+        assertThat(groups.preview(ADMIN, id, List.of(C, A)).off()).isZero();
+    }
+
+    @Test
+    void identifiesOffMembersBlockingRepairs(@Autowired SettingsStore store, @Autowired TestingGroupRepository stored) {
+        groups.save(ADMIN, null, "First", List.of(A, B));
+        long id = stored.save(new TestingReportGroup(0, "Second", List.of(B, C)), "admin", "now").id();
+        store.update(s -> s.jira.turnOff(B));
+        String message = B + " (turned off) is in multiple report groups: First, Second."
+                + " To change these settings, leave it in one group in Settings › Jira.";
+        assertThat(configs.read(A, ADMIN).group().conflict()).isEqualTo(message);
+        assertThatThrownBy(() -> configs.save(A, DEVICES, MOBILE, ADMIN)).isInstanceOf(AppError.Conflict.class).hasMessage(message);
+        assertThatThrownBy(() -> groups.save(ADMIN, id, "Second", List.of(C, "PAY-1420")))
+                .isInstanceOf(AppError.Conflict.class).hasMessage(B + " (turned off) is already in the report group First.");
+    }
+
+    @Test
+    void rollsBackWholeWritesOnMemberFailure(@Autowired JdbcClient sql) {
+        sql.sql("""
+                CREATE TRIGGER reject_member BEFORE INSERT ON test_anken_config
+                WHEN NEW.epic_key='PAY-1300' BEGIN SELECT RAISE(ABORT, 'failed'); END
+                """).update();
+        groups.save(ADMIN, null, "Release", List.of(A, B));
+        assertThatThrownBy(() -> configs.save(A, DEVICES, MOBILE, ADMIN)).isInstanceOf(DataAccessException.class);
+        assertThat(repo.ownConfigs(A)).isEmpty();
+        configs.save(C, DEVICES, MOBILE, ADMIN);
+        long id = groups.list(ADMIN).getFirst().id();
+        assertThatThrownBy(() -> groups.save(ADMIN, id, "Edit", List.of(C, A, B))).isInstanceOf(DataAccessException.class);
+        assertThat(groups.list(ADMIN).getFirst().name()).isEqualTo("Release");
+        assertThat(repo.ownConfigs(A)).isEmpty();
+    }
 
     @Test
     void adminsCanRepairOrDeleteGroupsAfterUntracking(@Autowired SettingsStore store) {
@@ -86,7 +196,14 @@ class TestingGroupServiceTest {
         repo.setPhase(a, "Prepare");
         repo.setPhase(b, "Prepare");
         repo.untrack(B, "Same.xlsx", "admin", "now");
+        configs.save(B, DEVICES, MOBILE, ADMIN);
+        String statuses = configs.shared().get("result_status").replace("\"show_total_item\": true", "\"show_total_item\": false")
+                .replace("\"label\": \"OK\"", "\"label\": \"Passed\"");
+        configs.save(B, "result_status", statuses, ADMIN);
         var meta = groups.summary(ADMIN, id, true);
+        assertThat(meta.showTotalItem()).isFalse();
+        assertThat(meta.statuses().getFirst().label()).isEqualTo("Passed");
+        assertThat(groups.summary(ADMIN, id, false).rows()).extracting(r -> r.family()).containsExactly("Mobile", "Mobile");
         assertThat(meta.files()).extracting(TestingService.FileInfo::id).containsExactly(a, b);
         assertThat(meta.rows()).isEmpty();
         assertThat(meta.phases()).containsExactly("Prepare");

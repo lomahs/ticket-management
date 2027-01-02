@@ -78,7 +78,13 @@ public interface TestingRepository {
     /** One upload's cases in source order. */
     List<TestCase> cases(String epic, long fileId);
 
-    /** The stored configs by name. */
+    Map<String, String> ownConfigs(String epic);
+
+    void saveOwnConfig(String epic, String name, String json, String by, String at);
+
+    void deleteOwnConfig(String epic, String name);
+
+    /** The stored shared configs by name. */
     Map<String, String> configs();
 
     void saveConfig(String name, String json, String by, String at);

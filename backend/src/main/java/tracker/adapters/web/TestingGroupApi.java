@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import tracker.adapters.web.auth.Open;
 import tracker.adapters.web.auth.Open.Rule;
 import tracker.adapters.web.auth.Requires;
+import tracker.application.service.TestingConfigService.SettingsPreview;
 import tracker.application.service.TestingGroupService;
 import tracker.application.service.TestingGroupService.ReportGroup;
 import tracker.application.service.TestingService.CaseRow;
@@ -47,6 +48,12 @@ public class TestingGroupApi {
     @GetMapping
     public List<ReportGroup> reportGroups(Viewer viewer) {
         return groups.list(viewer);
+    }
+
+    @Open(Rule.ADMIN)
+    @GetMapping("/settings-preview")
+    public SettingsPreview settingsPreview(@RequestParam List<String> epics, @RequestParam(required = false) @Nullable Long id, Viewer viewer) {
+        return groups.preview(viewer, id, epics);
     }
 
     @Open(Rule.ADMIN)

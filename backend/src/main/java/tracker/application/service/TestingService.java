@@ -59,7 +59,6 @@ import tracker.application.service.DetailPlanService.MatrixLine;
 import tracker.application.service.TestingWorkspace.Loaded;
 import tracker.application.service.TestingWorkspace.Preview;
 import tracker.domain.AnkenScope;
-import tracker.domain.RuleError;
 import tracker.domain.Viewer;
 import tracker.domain.testing.ResultStatuses.Status;
 import tracker.domain.testing.TestFileNames;
@@ -87,6 +86,7 @@ import tracker.domain.testing.ToolIssue.Code;
 public class TestingService {
     private static final String CREATE = "create";
 
+    private final TestingConfigService configs;
     private final TestingRepository repo;
     private final TestWorkbooks workbooks;
     private final TestingWorkspace workspace;
@@ -100,7 +100,8 @@ public class TestingService {
 
     public TestingService(TestingRepository repo, TestWorkbooks workbooks, TestingWorkspace workspace, FolderDialog dialog,
                           DetailPlanService details, TrackerContextLoader context, Clock clock, TestingRuns runs, IssueRepository issues,
-                          SettingsStore settings) {
+                          SettingsStore settings, TestingConfigService configs) {
+        this.configs = configs;
         this.issues = issues;
         this.settings = settings;
         this.repo = repo;
@@ -810,7 +811,7 @@ public class TestingService {
     }
 
     private SummaryView summary(List<String> epics, boolean metadata, boolean includeUnphased) {
-        var storedConfig = repo.configs();
+        var storedConfig = configs.effective(epics.getFirst());
         List<FileInfo> files = new ArrayList<>();
         List<SummaryRow> rows = new ArrayList<>();
         Set<String> declared = new LinkedHashSet<>();
@@ -932,36 +933,10 @@ public class TestingService {
                 tc.pic(), tc.ticketId(), tc.note(), c.inScope(status, tc.scope()), TestFigures.missingData(tc, status, c.statuses(), today));
     }
 
-    // ---- Config (R8, R9) ----
-
-    /** The four configs by name: the saved one, else the shipped default. */
-    public Map<String, String> config() {
-        Map<String, String> stored = repo.configs();
-        Map<String, String> out = new LinkedHashMap<>();
-        for (String name : TestingConfig.NAMES) {
-            out.put(name, stored.getOrDefault(name, TestingConfig.defaultJson(name)));
-        }
-        return out;
-    }
-
-    /** Saves a config after checking it as {@code test-management} did; an invalid one is refused with the reason. */
-    public Map<String, String> saveConfig(String name, String json, Viewer by) {
-        if (!TestingConfig.NAMES.contains(name)) {
-            throw new NotFound("No testing config " + name, "name");
-        }
-        try {
-            TestingConfig.validate(name, json);
-        } catch (RuleError e) {
-            throw new Invalid(e.getMessage(), "json");
-        }
-        repo.saveConfig(name, json, by.name(), Instant.now(clock).toString());
-        return config();
-    }
-
     // ---- helpers ----
 
     private TestingConfig config(String epic) {
-        return TestingConfig.of(repo.configs(), repo.manageScope(epic));
+        return TestingConfig.of(configs.effective(epic), repo.manageScope(epic));
     }
 
     private @Nullable Preview preview(String epic, @Nullable String path) {

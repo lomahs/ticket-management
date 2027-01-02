@@ -176,6 +176,28 @@ class JdbcTestingRepository implements TestingRepository {
     }
 
     @Override
+    public Map<String, String> ownConfigs(String epic) {
+        Map<String, String> out = new LinkedHashMap<>();
+        jdbc.sql("SELECT name, json FROM test_anken_config WHERE epic_key = ? ORDER BY name").param(epic)
+                .query((r, n) -> Map.entry(r.getString("name"), r.getString("json")))
+                .list().forEach(e -> out.put(e.getKey(), e.getValue()));
+        return out;
+    }
+
+    @Override
+    public void saveOwnConfig(String epic, String name, String json, String by, String at) {
+        jdbc.sql("""
+                INSERT INTO test_anken_config (epic_key, name, json, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (epic_key, name) DO UPDATE SET json = excluded.json, updated_by = excluded.updated_by, updated_at = excluded.updated_at
+                """).params(epic, name, json, by, at).update();
+    }
+
+    @Override
+    public void deleteOwnConfig(String epic, String name) {
+        jdbc.sql("DELETE FROM test_anken_config WHERE epic_key = ? AND name = ?").params(epic, name).update();
+    }
+
+    @Override
     public Map<String, String> configs() {
         Map<String, String> out = new LinkedHashMap<>();
         jdbc.sql("SELECT name, json FROM test_config ORDER BY name").query((r, n) -> Map.entry(r.getString("name"), r.getString("json")))

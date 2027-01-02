@@ -116,7 +116,7 @@ function Tool({ epic }: { epic: string }) {
   const { tool: write, config } = testingAccess(useMe().data);
   const src = useQuery(sourceQuery(epic));
   const tasks = useQuery(tasksQuery(epic));
-  const cfg = useQuery(testingConfigQuery);
+  const cfg = useQuery(testingConfigQuery(epic));
   // The link pickers name each file's Task from /tasks: wait for it rather than show every Task as unavailable.
   if (src.isPending || (write && tasks.isPending)) return <Loading />;
   if (src.isError) return <QueryError error={src.error} />;
@@ -124,7 +124,7 @@ function Tool({ epic }: { epic: string }) {
     {write && cfg.isError && <QueryError error={cfg.error} />}
     {write && tasks.isError && <QueryError error={tasks.error} />}
     <ToolView epic={epic} view={src.data} tasks={tasks.data ?? []} phases={src.data.phases}
-      statuses={cfg.isSuccess ? statusesOf(cfg.data.result_status) : []} write={write} canConfigure={config} />
+      statuses={cfg.isSuccess ? statusesOf(cfg.data.settings.result_status) : []} write={write} canConfigure={config} />
   </>;
 }
 

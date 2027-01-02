@@ -21,6 +21,8 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.annotation.DirtiesContext;
@@ -35,6 +37,7 @@ import tracker.domain.testing.ToolIssue.Code;
 import tracker.application.ports.TestingRepository;
 import tracker.application.service.AllocationService;
 import tracker.application.service.TestingRuns.State;
+import tracker.application.service.TestingConfigService;
 import tracker.application.service.TestingService;
 import tracker.application.service.TestingWorkspace;
 import tracker.application.service.TestingService.FileRow;
@@ -64,6 +67,7 @@ class TestingServiceTest {
             true, Set.of());
 
     @Autowired TestingService testing;
+    @Autowired TestingConfigService configs;
     @Autowired TestingWorkspace workspace;
     @Autowired TestWorkbooks workbooks;
     @MockitoSpyBean TestingRepository repo;
@@ -1055,11 +1059,11 @@ class TestingServiceTest {
 
     @Test
     void anInvalidConfigIsRefusedAndNothingIsSaved() {
-        String before = testing.config().get("result_status");
-        assertThatThrownBy(() -> testing.saveConfig("result_status", "{\"statuses\":[]}", PIM)).isInstanceOf(Invalid.class)
+        String before = configs.shared().get("result_status");
+        assertThatThrownBy(() -> configs.saveShared("result_status", "{\"statuses\":[]}", PIM)).isInstanceOf(Invalid.class)
                 .hasMessageContaining("statuses");
-        assertThat(testing.config().get("result_status")).isEqualTo(before);
-        assertThat(testing.config()).containsOnlyKeys("result_status", "scope_groups", "device_groups", "sheet_labels");
+        assertThat(configs.shared().get("result_status")).isEqualTo(before);
+        assertThat(configs.shared()).containsOnlyKeys("result_status", "scope_groups", "device_groups", "sheet_labels");
     }
 
     @Test
@@ -1208,16 +1212,18 @@ class TestingServiceTest {
         assertThat(Files.readAllBytes(path)).isEqualTo(changed);
     }
 
-    @Test
-    void clearRejectsChangedConfiguration() throws IOException {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void clearRejectsChangedConfiguration(boolean shared) throws IOException {
         Path path = file("Edited.xlsx", 2, 1);
         testing.setFolder(SCOPE, EPIC, dir.toString());
         testing.load(SCOPE, EPIC);
         var names = List.of("Edited.xlsx");
         var preview = testing.clear(SCOPE, EPIC, names, List.of(), false, Map.of()).getFirst();
         assertThat(preview.rows()).isEqualTo(2);
-        var json = testing.config().get("result_status").replace("Pending", "Waiting");
-        testing.saveConfig("result_status", json, PIM);
+        var json = configs.shared().get("result_status").replace("Pending", "Waiting");
+        if (shared) configs.saveShared("result_status", json, PIM);
+        else configs.save(EPIC, "result_status", json, PIM);
         byte[] before = Files.readAllBytes(path);
         assertThat(testing.clear(SCOPE, EPIC, names, List.of(), true, Map.of(preview.file(), preview.token())).getFirst().error()).containsIgnoringCase("preview");
         assertThat(Files.readAllBytes(path)).isEqualTo(before);

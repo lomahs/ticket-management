@@ -5,6 +5,11 @@ import { f2 } from './dates';
 
 export const memberLabel = (m: Schemas['ReportGroupMember']) => m.prefix || m.title ? `${m.key} · ${m.prefix || m.title}` : m.key;
 
+export function affectedAnken(keys: string[], off: number) {
+  const visible = keys.join(', ');
+  return off ? [visible, `${off} turned-off anken`].filter(Boolean).join(' and ') : visible;
+}
+
 export const STATUS: Record<Status, { label: string; v: 'nys' | 'wip' | 'res' | 'clo' }> = {
   N: { label: 'NYS', v: 'nys' }, W: { label: 'WIP', v: 'wip' }, R: { label: 'Resolved', v: 'res' }, C: { label: 'Closed', v: 'clo' },
 };

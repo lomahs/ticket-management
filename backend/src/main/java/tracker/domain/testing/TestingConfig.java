@@ -6,7 +6,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-/** The four global testing configs (R8) with the anken's scope setting applied. */
+import org.jspecify.annotations.Nullable;
+
+/** The four testing configs (R8) with the anken's scope setting applied. */
 public record TestingConfig(ResultStatuses statuses, ScopeGroups scopes, DeviceFamilies devices, SheetLabels labels, boolean manageScope) {
     public static final String RESULT_STATUS = "result_status";
     public static final String SCOPE_GROUPS = "scope_groups";
@@ -39,12 +41,21 @@ public record TestingConfig(ResultStatuses statuses, ScopeGroups scopes, DeviceF
     }
 
     public static TestingConfig of(Map<String, String> stored, boolean manageScope) {
-        ScopeGroups scopes = ScopeGroups.parse(stored.getOrDefault(SCOPE_GROUPS, defaultJson(SCOPE_GROUPS)));
-        DeviceFamilies devices = DeviceFamilies.parse(stored.getOrDefault(DEVICE_GROUPS, defaultJson(DEVICE_GROUPS)));
+        ScopeGroups scopes = ScopeGroups.parse(value(stored, SCOPE_GROUPS));
+        DeviceFamilies devices = DeviceFamilies.parse(value(stored, DEVICE_GROUPS));
         return new TestingConfig(
-                ResultStatuses.parse(stored.getOrDefault(RESULT_STATUS, defaultJson(RESULT_STATUS))),
+                ResultStatuses.parse(value(stored, RESULT_STATUS)),
                 manageScope ? scopes : scopes.asAll(), devices,
-                SheetLabels.parse(stored.getOrDefault(SHEET_LABELS, defaultJson(SHEET_LABELS))).withDevices(devices), manageScope);
+                SheetLabels.parse(value(stored, SHEET_LABELS)).withDevices(devices), manageScope);
+    }
+
+    public static String value(Map<String, String> stored, String name) {
+        return stored.containsKey(name) ? stored.get(name) : defaultJson(name);
+    }
+
+    public static boolean sameSetting(String name, @Nullable String a, @Nullable String b) {
+        if (a == null || b == null) return a == null && b == null;
+        return Json.object(a, name).equals(Json.object(b, name));
     }
 
     /** Validates {@code json} as the config {@code name}; a fault is a {@link tracker.domain.RuleError}. */
