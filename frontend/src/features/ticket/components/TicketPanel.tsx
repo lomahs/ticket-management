@@ -1,7 +1,7 @@
 import { useIsMutating, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { errorMessage } from '../../../shared/api/errors';
-import { useAdminJiraWrite, useMemberMap } from '../../../shared/api/queries';
+import { useAdminJiraWrite, useScopedMemberMap } from '../../../shared/api/queries';
 import type { Schemas, Status } from '../../../shared/api/types';
 import { Button, DateField, Icon, IconButton, Select, TextField, type IconName } from '../../../shared/ds';
 import { dm, f2, hrs } from '../../../shared/format/dates';
@@ -59,7 +59,7 @@ type Draft = Partial<Record<DraftField, string>>;
 
 function TicketBody({ ticketKey, back, close }: { ticketKey: string; back: TicketBack | null; close: () => void }) {
   const q = useQuery(ticketQuery(ticketKey));
-  const members = useMemberMap();
+  const members = useScopedMemberMap(q.data?.card.epic_key);
   const { ok: canWrite, off } = useAdminJiraWrite();
   const preview = usePreviewTicket(ticketKey);
   const apply = useApplyTicket(ticketKey);

@@ -1,6 +1,6 @@
-import { Link } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
-import { useMemberMap } from '../../../shared/api/queries';
+import { getRouteApi, Link } from '@tanstack/react-router';
+import { useContext, useState, type ReactNode } from 'react';
+import { DailyScope, OwnerTag } from './DailyScope';
 import type { Member, Schemas } from '../../../shared/api/types';
 import { Button, Icon } from '../../../shared/ds';
 import { dm } from '../../../shared/format/dates';
@@ -16,6 +16,7 @@ type Step = Schemas['DailyStep'];
 
 /** Name · the step columns · Schedule. */
 const COLS = '240px minmax(0,1fr) 128px';
+const route = getRouteApi('/app/daily');
 const JM_STEPS = new Set(['jmr', 'fixj']);
 const stepLabel = (k: string) => STEPS.find((s) => s.k === k)?.short ?? k;
 /** "10/01 – 10/02": a stop's Planned Start – Planned End. */
@@ -161,6 +162,7 @@ function TaskCard({ t, today, open, toggle, sort, onSort }: {
         <button type="button" className="do-acc-t" aria-expanded={expanded} onClick={() => toggle(!expanded)}>
           <Icon name="chevron-right" size={16} style={{ color: 'var(--text-muted)', transition: 'transform var(--duration-fast) var(--easing-standard)', transform: expanded ? 'rotate(90deg)' : 'none' }} />
           <b style={{ font: '700 15px/1.2 var(--font-text)', color: 'var(--text-heading)' }}>{t.name}</b>
+          <OwnerTag epic={t.epic} />
           <span style={{ font: '500 12px var(--font-mono)', color: 'var(--text-muted)' }}>{t.key}</span>
           <span aria-hidden="true" style={{ width: 112, height: 8, borderRadius: 'var(--radius-pill)', background: 'var(--border-subtle)', overflow: 'hidden', marginLeft: 4 }}>
             <span style={{ display: 'block', height: 8, width: `${t.pct}%`, background: 'var(--text-heading)', borderRadius: 'var(--radius-pill)' }} />
@@ -192,13 +194,14 @@ function TaskCard({ t, today, open, toggle, sort, onSort }: {
 
 /** The Task's sub-tasks whose title does not follow the name rule: a warning with a link to Ticket Check. */
 function Unmatched({ t }: { t: Task }) {
+  const { group, epic } = route.useSearch();
   if (t.unmatched <= 0) return null;
   return (
     <div role="note" className="do-callout">
       <span style={{ display: 'flex', color: 'var(--do-warn-fg)' }}><Icon name="triangle-alert" size={16} /></span>
       <span><b style={{ color: 'var(--text-heading)' }}>{t.unmatched} sub-task{t.unmatched === 1 ? '' : 's'}</b> of {t.name} do not follow the name rule, so they are not listed here.</span>
       <span className="spacer" />
-      <Link to="/ticket-check" search={{ check: 'rule' }} style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Review in Ticket Check <Icon name="arrow-right" size={12} /></Link>
+      <Link to="/ticket-check" search={{ check: 'rule', anken: group ? t.epic ?? epic : undefined }} style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>Review in Ticket Check <Icon name="arrow-right" size={12} /></Link>
     </div>
   );
 }
@@ -321,7 +324,7 @@ function NameCell({ who, title, sub, m }: { who: string | null | undefined; titl
 
 /** One function on the 5 step columns: done stops, the step it is on now (with its holder), the stops ahead; its schedule. */
 function FunctionLine({ f, today }: { f: Fn; today: string }) {
-  const members = useMemberMap();
+  const members = useContext(DailyScope).people;
   const open = useOpenTicket();
   const n = STEPS.length;
   const have = f.steps.length;
@@ -420,7 +423,7 @@ function Tickets({ tickets, today }: { tickets: Ticket[]; today: string }) {
 }
 
 function TicketLine({ x, today }: { x: Ticket; today: string }) {
-  const members = useMemberMap();
+  const members = useContext(DailyScope).people;
   const open = useOpenTicket();
   const m = members[x.assignee_id ?? ''];
   const [sched, late] = schedOf([x]);

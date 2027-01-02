@@ -63,10 +63,14 @@ export function AnkenSwitcher() {
     ?? { key, label: key, title: key, prefix: null, tile: tileOf(key), plain: true, draft: false, project: '', status: null };
   const close = (focus: boolean) => { setOpen(false); setFind(''); if (focus) buttonRef.current?.focus(); };
   const path = useLocation({ select: (l) => l.pathname });
+  const dailyGroup = useMatch({ from: '/app/daily', shouldThrow: false, select: (m) => m.search.group });
   const pick = (c: Choice) => {
     const clear: string[] = [];
     // Stored anken to All can leave the URL's anken unchanged, bypassing dropOnAnkenChange.
-    if (path.replace(/\/$/, '') === '/daily' && c.key !== key) clear.push('date', 'phase');
+    if (path.replace(/\/$/, '') === '/daily') {
+      clear.push('group', 'epic');
+      if (dailyGroup || c.key !== key) clear.push('date', 'phase');
+    }
     if (path === '/testing' || path.startsWith('/testing/')) {
       clear.push('group', 'epic', 'phase', 'pic', 'device', 'family', 'phased');
       const workbook = path.replace(/\/$/, '') === '/testing/file';

@@ -91,7 +91,13 @@ export function usePickableMembers(): Member[] {
 
 /** Members by id; empty until loaded. */
 export function useMemberMap(): Record<string, Member> {
-  const { data } = useMembers();
+  return useScopedMemberMap(useAnkenScope().anken);
+}
+
+/** null selects all visible anken. undefined waits for the ticket's owner. */
+export function useScopedMemberMap(anken: string | null | undefined): Record<string, Member> {
+  const { data } = useQuery({ ...membersQuery(anken ?? null), enabled: anken !== undefined });
+  if (anken === undefined) return {};
   return Object.fromEntries((data ?? []).map((m) => [m.id, m]));
 }
 

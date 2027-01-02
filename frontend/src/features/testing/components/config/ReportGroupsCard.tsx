@@ -4,10 +4,10 @@ import { errorMessage } from '../../../../shared/api/errors';
 import { useVisibleAnken } from '../../../../shared/api/queries';
 import type { Schemas } from '../../../../shared/api/types';
 import { Button, Icon, IconButton, Select, TextField } from '../../../../shared/ds';
+import { memberLabel } from '../../../../shared/format/labels';
 import { useEscape } from '../../../../shared/ui/useEscape';
 import { Loading, QueryError } from '../../../../shared/ui/states';
 import { groupsQuery, useDeleteGroup, useSaveGroup } from '../../api';
-import { memberLabel } from '../TestingTabs';
 import { moveItem, RowMoves } from './fields';
 
 type Group = Schemas['ReportGroup'];

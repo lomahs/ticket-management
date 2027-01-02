@@ -26,11 +26,15 @@ import tracker.application.service.DailyService.DailyGroup;
 import tracker.application.service.DailyService.DailySubPhase;
 import tracker.application.service.DailyService.DailyTyped;
 import tracker.application.service.DailyService.DailyView;
+import tracker.application.service.TestingGroupService.ReportGroup;
+import tracker.application.service.TestingGroupService.ReportGroupMember;
 import tracker.domain.AnkenScope;
 import tracker.domain.EventField;
 import tracker.domain.Issue;
 import tracker.domain.IssueEvent;
+import tracker.domain.IssueKind;
 import tracker.domain.Status;
+import tracker.domain.TaskTemplate;
 import tracker.domain.WorkStructure;
 import tracker.domain.Worklog;
 
@@ -53,6 +57,97 @@ class DailyServiceTest {
 
     static DailyGroup group(DailyContent c, String name) {
         return c.groups().stream().filter(g -> g.name().equals(name)).findFirst().orElseThrow();
+    }
+
+    private static final String A = "PAY-1100";
+    private static final String B = "PAY-1300";
+
+    private static ReportGroup report(String... keys) {
+        return new ReportGroup(1, "Release", java.util.Arrays.stream(keys).map(k -> new ReportGroupMember(k, k, null)).toList());
+    }
+
+    private void structure(String epic, List<String> dailyPhases) {
+        jiraSettings.saveStructure(epic, new WorkStructure(epic.equals(A) ? List.of("ITA", "Design") : List.of("Design", "ITA"),
+                List.of(new TaskTemplate("ITA Prepare", "ITA", "ITA", false),
+                        new TaskTemplate("Design work", "Design", "D", false),
+                        new TaskTemplate("Questions", "ITA", "Q", false, epic.equals(A) ? TaskTemplate.QNA : TaskTemplate.BUG)),
+                dailyPhases));
+    }
+
+    private void work(String epic, String key, String name, int spent, int remaining) {
+        String day = "2026-10-07";
+        issues.save(new Issue(key, "PAY", epic, null, IssueKind.PARENT, name, "", Status.NYS, "an",
+                null, null, 0, 0, day, "To Do", null, null, null, List.of(), List.of()));
+        issues.save(new Issue(key + "-sub", "PAY", epic, key, IssueKind.SUBTASK, name, "", Status.WIP, "an",
+                day, day, spent + remaining, remaining, day, "WIP", null, name, null,
+                spent == 0 ? List.of() : List.of(new Worklog(day, "an", spent)), List.of()));
+    }
+
+    @Test
+    void combinedProgressUsesSubtasksAndKeepsTaskAndIssueOwners() {
+        structure(A, List.of());
+        structure(B, List.of());
+        work(A, "A1", "ITA Prepare", 9, 1);
+        work(B, "B1", "ITA Prepare", 1, 29);
+        work(A, "A2", "Questions", 0, 0);
+        work(B, "B2", "Questions", 0, 0);
+        clearInvocations(context);
+        var v = daily.group(report(A, B));
+        verify(context).load(new AnkenScope(Set.of(A, B)));
+        assertThat(v.pct()).isEqualTo(25);
+        assertThat(v.groups()).singleElement().satisfies(g -> {
+            assertThat(g.pct()).isEqualTo(25);
+            assertThat(g.total()).isEqualTo(2);
+            assertThat(g.subPhases()).extracting(DailySubPhase::epic).containsExactly(A, B);
+            assertThat(g.subPhases()).extracting(DailySubPhase::name).containsOnly("ITA Prepare");
+        });
+        assertThat(v.typed()).extracting(DailyTyped::epic, DailyTyped::type)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(A, "qna"), org.assertj.core.groups.Tuple.tuple(B, "bug"));
+        assertThat(v.burndowns()).hasSize(2).allSatisfy(b -> {
+            assertThat(b.chart().estimateH()).isEqualTo(40);
+            assertThat(b.chart().actualRemainingH()).isEqualTo(30);
+            assertThat(b.progress().pct()).isEqualTo(25);
+        });
+    }
+
+    @Test
+    void dailySelectionsApplyPerAnkenAndOrderFollowsFirstDeclaration() {
+        structure(A, List.of("ITA"));
+        structure(B, List.of("Design"));
+        work(A, "A1", "ITA Prepare", 9, 1);
+        work(B, "B1", "ITA Prepare", 1, 29);
+        work(A, "A2", "Design work", 2, 8);
+        work(B, "B2", "Design work", 4, 6);
+        work(B, "B3", "Questions", 4, 16);
+        var v = daily.group(report(B, A));
+        assertThat(v.groups()).extracting(DailyGroup::name).containsExactly("Design", "ITA");
+        assertThat(v.groups()).extracting(DailyGroup::pct).containsExactly(40, 90);
+        assertThat(v.burndowns()).extracting(b -> b.chart().estimateH()).containsExactly(80.0, 10.0, 10.0);
+        assertThat(v.pct()).isEqualTo(25);
+        assertThat(v.typed()).extracting(DailyTyped::epic).containsExactly(B);
+        assertThat(daily.group(report(A, B)).groups()).extracting(DailyGroup::name).containsExactly("ITA", "Design");
+        assertThat(daily.view(ALL, A, null).content().groups()).hasSize(2);
+    }
+
+    @Test
+    void oneVisibleAnkenHasTheSameFiguresAsItsOwnView() {
+        var c = daily.view(ALL, A, null).content();
+        var v = daily.group(report(A));
+        assertThat(v.groups()).isEqualTo(c.groups());
+        assertThat(v.burndowns()).isEqualTo(c.burndowns());
+        assertThat(v.typed()).isEqualTo(c.typed());
+        assertThat(v.pct()).isEqualTo(c.pct());
+    }
+
+    @Test
+    void oldTasksAndTypedIssuesWithoutOwnersStillLoad(@Autowired com.fasterxml.jackson.databind.ObjectMapper json) {
+        var payload = json.valueToTree(daily.view(ALL, A, null).content());
+        payload.get("groups").forEach(g -> g.get("sub_phases").forEach(t -> ((com.fasterxml.jackson.databind.node.ObjectNode) t).remove("epic")));
+        payload.get("typed").forEach(t -> ((com.fasterxml.jackson.databind.node.ObjectNode) t).remove("epic"));
+        snapshots.save(A, "2026-10-06", "2026-10-06T18:00:00+07:00", "auto", payload);
+        var c = daily.view(ALL, A, "2026-10-06").content();
+        assertThat(c.typed()).isNotEmpty().allMatch(t -> t.epic() == null);
+        assertThat(c.groups()).flatExtracting(DailyGroup::subPhases).isNotEmpty().allMatch(t -> t.epic() == null);
     }
 
     @Test

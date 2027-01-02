@@ -1,5 +1,7 @@
 package tracker.adapters.web;
 
+import java.util.List;
+
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -17,22 +19,40 @@ import org.springframework.web.bind.annotation.RestController;
 
 import tracker.adapters.web.auth.Requires;
 import tracker.application.service.DailyService;
+import tracker.application.service.DailyService.DailyGroupView;
 import tracker.application.service.DailyService.DailyView;
 import tracker.application.service.ScopeService;
+import tracker.application.service.TestingGroupService;
+import tracker.application.service.TestingGroupService.ReportGroup;
 import tracker.domain.Feature;
 import tracker.domain.Level;
 import tracker.domain.Viewer;
 
-/** The Daily Overview of one anken: live for today, captured per day. */
+/** Daily Overview. Only individual anken have captures. */
 @RestController
 @RequestMapping("/api/v1/daily")
 public class DailyApi {
     private final DailyService daily;
     private final ScopeService scopes;
 
-    public DailyApi(DailyService daily, ScopeService scopes) {
+    private final TestingGroupService groups;
+
+    public DailyApi(DailyService daily, ScopeService scopes, TestingGroupService groups) {
         this.daily = daily;
         this.scopes = scopes;
+        this.groups = groups;
+    }
+
+    @Requires(feature = Feature.OVERVIEW, level = Level.READ)
+    @GetMapping("/groups")
+    public List<ReportGroup> dailyGroups(Viewer viewer) {
+        return groups.availableGroups(viewer);
+    }
+
+    @Requires(feature = Feature.OVERVIEW, level = Level.READ)
+    @GetMapping("/groups/{id}")
+    public DailyGroupView dailyGroup(@PathVariable long id, Viewer viewer) {
+        return daily.group(groups.requireAvailableGroup(viewer, id));
     }
 
     /** @param date a captured day; blank or today: live */

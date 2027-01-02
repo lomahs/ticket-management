@@ -10,7 +10,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 import org.jspecify.annotations.Nullable;
@@ -21,6 +20,8 @@ import tracker.application.TrackerContext;
 import tracker.application.TrackerContextLoader;
 import tracker.application.ports.DailySnapshotRepository;
 import tracker.application.ports.TicketNoteRepository;
+import tracker.application.service.TestingGroupService.ReportGroup;
+import tracker.application.service.TestingGroupService.ReportGroupMember;
 import tracker.application.settings.SettingsStore;
 import tracker.domain.AnkenScope;
 import tracker.domain.Burndown;
@@ -43,8 +44,7 @@ import tracker.domain.Text;
 import tracker.domain.WorkStructure;
 
 /**
- * Daily Overview: one anken at a glance for the daily meeting with the client (JM). Today is computed live; each day can be
- * captured, and a past day shows what was captured then.
+ * Live Daily Overview for one anken or a report group. A past day shows the individual anken's capture.
  */
 @Service
 public class DailyService {
@@ -96,7 +96,7 @@ public class DailyService {
      * @param unmatched sub-tasks that are neither: their Summary does not match the name rule
      */
     public record DailySubPhase(String key, String name, String state, int pct, int closed, int total, int late,
-                                List<DailyFunction> functions, List<DailyTicket> tickets, int unmatched) {
+                                List<DailyFunction> functions, List<DailyTicket> tickets, int unmatched, @Nullable String epic) {
     }
 
     /**
@@ -116,7 +116,7 @@ public class DailyService {
      * @param closedOn the day it was closed, when closed
      */
     public record DailyTyped(String type, String key, String summary, @Nullable String assigneeId, boolean withJm, String status,
-                             String created, int heldDays, @Nullable String closedOn, String note) {
+                             String created, int heldDays, @Nullable String closedOn, String note, @Nullable String epic) {
     }
 
     /**
@@ -144,6 +144,20 @@ public class DailyService {
      */
     public record DailyContent(String epic, String title, String date, int pct, double planRemainH, double actualRemainH, double diffH,
                                List<DailyBurndown> burndowns, List<DailyGroup> groups, List<DailyTyped> typed) {
+    }
+
+    public record DailyGroupView(long id, String name, List<ReportGroupMember> members, String today, int pct,
+                                 double planRemainH, double actualRemainH, double diffH, List<DailyBurndown> burndowns,
+                                 List<DailyGroup> groups, List<DailyTyped> typed) {
+    }
+
+    public DailyGroupView group(ReportGroup group) {
+        List<String> epics = group.members().stream().map(ReportGroupMember::key).toList();
+        TrackerContext ctx = context.load(new AnkenScope(Set.copyOf(epics)));
+        Figures f = figures(ctx, epics, true);
+        DailyProgress p = f.overall();
+        return new DailyGroupView(group.id(), group.name(), group.members(), ctx.today, p.pct(), p.planRemainH(),
+                p.actualRemainH(), p.diffH(), f.burndowns(), f.groups(), f.typed());
     }
 
     /** @param capturedBy a member id, or "auto" for the scheduled capture */
@@ -218,28 +232,48 @@ public class DailyService {
     }
 
     private DailyContent content(TrackerContext ctx, String epic) {
-        WorkStructure st = ctx.settings.structureOf(epic);
-        List<Issue> parents = ctx.parents().stream().filter(p -> p.epicKey().equals(epic)).toList();
-        List<Issue> subs = ctx.subtasks().stream().filter(i -> i.epicKey().equals(epic)).toList();
+        Figures f = figures(ctx, List.of(epic), false);
+        DailyProgress p = f.overall();
+        String title = ctx.anken(epic).map(tracker.domain.Anken::title).orElse(epic);
+        return new DailyContent(epic, title, ctx.today, p.pct(), p.planRemainH(), p.actualRemainH(), p.diffH(),
+                f.burndowns(), f.groups(), f.typed());
+    }
+
+    private record Figures(DailyProgress overall, List<DailyBurndown> burndowns, List<DailyGroup> groups, List<DailyTyped> typed) {}
+
+    private Figures figures(TrackerContext ctx, List<String> epics, boolean applyDaily) {
+        Map<String, WorkStructure> structures = new LinkedHashMap<>();
+        Set<String> phases = new LinkedHashSet<>();
+        for (String epic : epics) {
+            WorkStructure st = ctx.settings.structureOf(epic);
+            structures.put(epic, st);
+            phases.addAll(st.phases());
+        }
+        List<Issue> parents = ctx.parents().stream().filter(p -> structures.containsKey(p.epicKey())).toList();
+        List<Issue> subs = ctx.subtasks().stream().filter(i -> structures.containsKey(i.epicKey())).toList();
         Map<String, String> typeOf = new HashMap<>();
-        parents.forEach(p -> typeOf.put(p.key(), st.typeOfTask(p.summary())));
         Map<String, List<Issue>> subsOf = new HashMap<>();
         subs.forEach(i -> subsOf.computeIfAbsent(Text.orElse(i.parentKey(), ""), k -> new ArrayList<>()).add(i));
 
-        // phase groups of the Tasks that are not typed
-        Map<String, String> groupOf = PhaseGroups.of(parents, st);
+        // Single-anken captures retain every phase so the current Daily setting can filter past days.
         Map<String, List<Issue>> tasksByGroup = new LinkedHashMap<>();
         Map<String, List<Issue>> subsByGroup = new LinkedHashMap<>();
         for (Issue p : parents) {
-            if (typeOf.get(p.key()).isEmpty()) {
-                String g = groupOf.get(p.key());
+            WorkStructure st = structures.get(p.epicKey());
+            String type = st.typeOfTask(p.summary());
+            typeOf.put(p.key(), type);
+            if (type.isEmpty()) {
+                String g = st.trackedPhase(p.summary());
+                if (g == null || (applyDaily && !st.daily().isEmpty() && !st.daily().contains(g))) {
+                    continue;
+                }
                 tasksByGroup.computeIfAbsent(g, k -> new ArrayList<>()).add(p);
                 subsByGroup.computeIfAbsent(g, k -> new ArrayList<>()).addAll(subsOf.getOrDefault(p.key(), List.of()));
             }
         }
         List<DailyGroup> groups = new ArrayList<>();
         List<DailyBurndown> burndowns = new ArrayList<>();
-        for (String g : PhaseGroups.ordered(subsByGroup, st.phases())) {
+        for (String g : PhaseGroups.ordered(subsByGroup, List.copyOf(phases))) {
             PhaseRollup r = Overview.phaseRollup(g, ctx.counted(subsByGroup.get(g)), ctx.schedule);
             if (subsByGroup.get(g).isEmpty()) {
                 continue;
@@ -253,14 +287,10 @@ public class DailyService {
         }
 
         Map<String, String> noted = notes.find(subs.stream().map(Issue::key).toList());
-        List<DailyTyped> typed = typed(ctx, parents, typeOf, subsOf).stream()
-                .map(t -> new DailyTyped(t.type(), t.key(), t.summary(), t.assigneeId(), t.withJm(), t.status(), t.created(), t.heldDays(),
-                        t.closedOn(), noted.getOrDefault(t.key(), ""))).toList();
-        PhaseRollup all = Overview.phaseRollup(epic, ctx.counted(subs), ctx.schedule);
+        List<DailyTyped> typed = typed(ctx, parents, typeOf, subsOf, noted);
+        PhaseRollup all = Overview.phaseRollup("All phases", ctx.counted(subs), ctx.schedule);
         burndowns.addFirst(new DailyBurndown(null, burndown(ctx, subs), DailyProgress.of(all)));
-        String title = ctx.anken(epic).map(tracker.domain.Anken::title).orElse(epic);
-        return new DailyContent(epic, title, ctx.today, all.pct(), all.schedule().planRemainH(), all.schedule().actualRemainH(),
-                all.schedule().diffH(), burndowns, groups, typed);
+        return new Figures(DailyProgress.of(all), burndowns, groups, typed);
     }
 
     /** The state of a group or Task that has sub-tasks; with all of them cancelled nothing is left to do: done. */
@@ -294,7 +324,7 @@ public class DailyService {
         int unmatched = (int) subs.stream().filter(i -> i.functionId() == null && !i.single()).count();
         PhaseRollup r = Overview.phaseRollup(task.key(), ctx.counted(subs), ctx.schedule);
         return new DailySubPhase(task.key(), PhaseGroups.taskName(task.summary()), stateOf(r), r.pct(), r.closed(),
-                r.total(), r.schedule().overdue(), fns, tickets, unmatched);
+                r.total(), r.schedule().overdue(), fns, tickets, unmatched, task.epicKey());
     }
 
     private static DailyFunction function(TrackerContext ctx, Function f) {
@@ -319,7 +349,8 @@ public class DailyService {
         return c.step() == StepKind.FIX_JM ? 0 : fl.rounds();
     }
 
-    private static List<DailyTyped> typed(TrackerContext ctx, List<Issue> parents, Map<String, String> typeOf, Map<String, List<Issue>> subsOf) {
+    private static List<DailyTyped> typed(TrackerContext ctx, List<Issue> parents, Map<String, String> typeOf,
+                                          Map<String, List<Issue>> subsOf, Map<String, String> noted) {
         String since = Dates.addDays(ctx.today, -CLOSED_DAYS);
         List<DailyTyped> out = new ArrayList<>();
         for (Issue p : parents) {
@@ -336,7 +367,7 @@ public class DailyService {
                     }
                 }
                 out.add(new DailyTyped(type, i.key(), i.summary(), i.assigneeId(), withJm(ctx, i.assigneeId()), i.status().value(),
-                        i.created(), ctx.flags.get(i.key()).heldDays(), closedOn, ""));
+                        i.created(), ctx.flags.get(i.key()).heldDays(), closedOn, noted.getOrDefault(i.key(), ""), i.epicKey()));
             }
         }
         out.sort(Comparator.comparingInt((DailyTyped t) -> TaskTemplate.TYPES.indexOf(t.type()))

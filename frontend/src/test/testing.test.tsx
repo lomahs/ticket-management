@@ -2998,6 +2998,19 @@ describe('Testing report groups', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('invalidates the Daily group picker and combined reports when saving a report group', async () => {
+    server.use(http.put(base + '/12', () => HttpResponse.json({ id: 12 })));
+    const { queryClient } = renderApp('/testing/config?tab=groups');
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Release A' }));
+    const keys = [['daily', 'groups'], ['daily', 'group', 12]];
+    for (const key of keys) queryClient.setQueryData(key, {});
+    fireEvent.change(screen.getByLabelText('Group name'), { target: { value: 'Release B' } });
+    fireEvent.click(button('Save group'));
+    await waitFor(() => {
+      for (const key of keys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    });
+  });
+
   it('saves ordered members and confirms deletion', async () => {
     server.use(
       http.post(base, async ({ request }) => { await log(request); return HttpResponse.json({ id: 13 }, { status: 201 }); }),

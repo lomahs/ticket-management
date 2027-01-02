@@ -6,6 +6,7 @@ import { useMe } from '../../../shared/api/queries';
 import { useAnkenScope } from '../../../shared/state/anken';
 import { PageHead, SubTabs } from '../../../shared/ui/bits';
 import { Select } from '../../../shared/ds';
+import { memberLabel } from '../../../shared/format/labels';
 import type { Schemas } from '../../../shared/api/types';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { groupsQuery, type ReportTarget } from '../api';
@@ -39,7 +40,6 @@ export function WithAnken({ children }: { children: (anken: string) => ReactNode
 }
 
 type Members = Schemas['ReportGroupMember'][];
-export const memberLabel = (m: Members[number]) => m.prefix || m.title ? `${m.key} · ${m.prefix || m.title}` : m.key;
 
 export type FileOwners = Map<number, Members[number]>;
 

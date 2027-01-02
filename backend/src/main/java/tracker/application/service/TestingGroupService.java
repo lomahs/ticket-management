@@ -59,6 +59,15 @@ public class TestingGroupService {
                 .filter(g -> viewer.admin() || !g.members().isEmpty()).toList();
     }
 
+    /** Empty groups are for Config only, even for admins. */
+    public List<ReportGroup> availableGroups(Viewer viewer) {
+        return list(viewer).stream().filter(g -> !g.members().isEmpty()).toList();
+    }
+
+    public ReportGroup requireAvailableGroup(Viewer viewer, long id) {
+        return availableGroups(viewer).stream().filter(g -> g.id() == id).findFirst().orElseThrow(TestingGroupService::unavailable);
+    }
+
     public TestingReportGroup save(Viewer viewer, @Nullable Long id, String name, List<String> epics) {
         if (id != null && id <= 0) throw unavailable();
         Set<String> visible = scopes.visible(viewer);

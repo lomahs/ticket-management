@@ -324,6 +324,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/daily/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["dailyGroups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/daily/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["dailyGroup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/daily/notes/{key}": {
         parameters: {
             query?: never;
@@ -3055,6 +3087,24 @@ export interface components {
             /** Format: int32 */
             total: number;
         };
+        DailyGroupView: {
+            /** Format: double */
+            actual_remain_h: number;
+            burndowns: components["schemas"]["DailyBurndown"][];
+            /** Format: double */
+            diff_h: number;
+            groups: components["schemas"]["DailyGroup"][];
+            /** Format: int64 */
+            id: number;
+            members: components["schemas"]["ReportGroupMember"][];
+            name: string;
+            /** Format: int32 */
+            pct: number;
+            /** Format: double */
+            plan_remain_h: number;
+            today: string;
+            typed: components["schemas"]["DailyTyped"][];
+        };
         DailyProgress: {
             /** Format: double */
             actual_remain_h: number;
@@ -3094,6 +3144,7 @@ export interface components {
         DailySubPhase: {
             /** Format: int32 */
             closed: number;
+            epic: string | null;
             functions: components["schemas"]["DailyFunction"][];
             key: string;
             /** Format: int32 */
@@ -3123,6 +3174,7 @@ export interface components {
             assignee_id: string | null;
             closed_on: string | null;
             created: string;
+            epic: string | null;
             /** Format: int32 */
             held_days: number;
             key: string;
@@ -5431,6 +5483,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DailyView"];
+                };
+            };
+        };
+    };
+    dailyGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportGroup"][];
+                };
+            };
+        };
+    };
+    dailyGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DailyGroupView"];
                 };
             };
         };

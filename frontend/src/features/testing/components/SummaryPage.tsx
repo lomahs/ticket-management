@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { useMe } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
 import { IconButton, Select } from '../../../shared/ds';
+import { memberLabel } from '../../../shared/format/labels';
 import { Seg } from '../../../shared/ui/bits';
 import { Loading, QueryError } from '../../../shared/ui/states';
 import { summaryQuery, type ReportTarget } from '../api';
@@ -18,7 +19,7 @@ import { FilterChip } from './StatusCells';
 import { BurndownCard } from './BurndownCard';
 import { usePref } from '../../../shared/state/prefs';
 import { ColumnResizer, countColor, pct, ResultRing, segColor, SortTh, StackBar } from './TableBits';
-import { TestingHead, WithReport, AnkenCell, fileOwners, type FileOwners, memberLabel } from './TestingTabs';
+import { TestingHead, WithReport, AnkenCell, fileOwners, type FileOwners } from './TestingTabs';
 
 const route = getRouteApi('/app/testing');
 

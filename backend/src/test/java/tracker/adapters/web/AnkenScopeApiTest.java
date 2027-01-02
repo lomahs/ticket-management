@@ -44,6 +44,8 @@ import tracker.application.ports.TestingRepository;
 import tracker.domain.AccessStatus;
 import tracker.domain.Anken;
 import tracker.domain.AnkenScopeSetting;
+import tracker.domain.Feature;
+import tracker.domain.Level;
 import tracker.domain.Flags;
 import tracker.domain.Function;
 import tracker.domain.EventField;
@@ -71,6 +73,7 @@ class AnkenScopeApiTest extends ApiTestSupport {
     static final String CURRENT_RUN = "/api/v1/testing/{epic}/runs/current";
     static final String GROUPS = "/api/v1/testing-groups";
     static final String GROUP = GROUPS + "/{id}";
+    static final String DAILY_GROUPS = "/api/v1/daily/groups";
     static final String FILE_DETAIL = "/api/v1/testing/{epic}/files/{id}";
     /** A sub-task of PAY-1100. */
     static final String PAY_1100_SUBTASK = "PAY-1213";
@@ -284,6 +287,8 @@ class AnkenScopeApiTest extends ApiTestSupport {
                 Arguments.of("/api/v1/testing/config", List.of("/api/v1/testing/config"), "/api/v1/testing/config"),
                 Arguments.of("/api/v1/anken/{epic}/matrix", List.of("/api/v1/anken/PAY-1300/matrix"), "/api/v1/anken/PAY-1100/matrix"),
                 Arguments.of("/api/v1/daily", List.of("/api/v1/daily?" + other), "/api/v1/daily?anken=PAY-1100"),
+                Arguments.of(DAILY_GROUPS, List.of(), DAILY_GROUPS),
+                Arguments.of(DAILY_GROUPS + "/{id}", List.of(), DAILY_GROUPS + "/{id}"),
                 Arguments.of("/api/v1/ticket-check", List.of("/api/v1/ticket-check?" + other), "/api/v1/ticket-check"),
                 Arguments.of("/api/v1/anken/{epic}/tickets", List.of("/api/v1/anken/PAY-1300/tickets?label=overdue"),
                         "/api/v1/anken/PAY-1100/tickets?label=overdue"),
@@ -350,6 +355,10 @@ class AnkenScopeApiTest extends ApiTestSupport {
             pimOfPay1100Only();
             viewer = PIM;
             assertThat(call(post("/api/v1/testing/PAY-1100/runs/load").with(as(viewer))).status()).isEqualTo(202);
+        } else if (pattern.startsWith(DAILY_GROUPS)) {
+            String id = seedReportGroup(pattern.equals(DAILY_GROUPS) ? "daily-list" : "daily-view");
+            plain = plain.replace("{id}", id);
+            assertThat(call(get(plain)).text()).contains("PAY-1100", "PAY-1300");
         } else if (pattern.startsWith(GROUPS)) {
             String id = seedReportGroup(pattern);
             probes = probes.stream().map(url -> url.replace("{id}", id)).toList();
@@ -381,7 +390,12 @@ class AnkenScopeApiTest extends ApiTestSupport {
         }
         Res r = call(get(plain).with(as(viewer)));
         assertThat(r.status()).as(plain + " " + r.text()).isEqualTo(200);
-        if (pattern.equals(GROUPS)) {
+        if (pattern.equals(DAILY_GROUPS + "/{id}")) {
+            var single = call(get("/api/v1/daily?anken=PAY-1100").with(as(viewer))).json().get("content");
+            for (String field : List.of("groups", "burndowns", "typed", "pct", "diff_h", "actual_remain_h", "plan_remain_h")) {
+                assertThat(r.json().get(field)).as(field).isEqualTo(single.get(field));
+            }
+        } else if (pattern.equals(GROUPS)) {
             assertThat(r.json().findValuesAsText("key")).isNotEmpty().containsOnly("PAY-1100");
         } else if (pattern.startsWith(GROUP + "/")) {
             String single = "/api/v1/testing/PAY-1100" + pattern.substring(GROUP.length());
@@ -393,6 +407,25 @@ class AnkenScopeApiTest extends ApiTestSupport {
             }
         }
         assertThat(r.text()).as(plain).doesNotContain("\"" + OUTSIDER + "\"").doesNotContain("Zoe Outsider");
+    }
+
+    @Test
+    @DirtiesContext
+    void dailyGroupsRequireOnlyOverviewAndRejectUnavailableGroups() throws Exception {
+        String id = seedReportGroup("daily-access");
+        String hidden = call(json(post(GROUPS), Map.of("name", "Hidden release", "epics", List.of("PAY-1300", "CRM-400"))))
+                .json().get("id").asText();
+        access.saveOverride("an", Feature.TESTING, Level.NONE);
+        assertThat(call(get(GROUPS).with(as(AN))).status()).isEqualTo(403);
+        Res list = call(get(DAILY_GROUPS).with(as(AN)));
+        assertThat(list.status()).isEqualTo(200);
+        assertThat(list.text()).contains("Scope daily-access").doesNotContain("Hidden release", "PAY-1300", "CRM-400");
+        assertThat(call(get(DAILY_GROUPS + "/" + id).with(as(AN))).status()).isEqualTo(200);
+        for (String missing : List.of(hidden, "999999")) {
+            var error = problem(call(get(DAILY_GROUPS + "/" + missing).with(as(AN))), 404, "not_found");
+            assertThat(error.get("detail").asText()).isEqualTo("Report group unavailable");
+            assertThat(error.at("/errors/0/field").asText()).isEqualTo("group");
+        }
     }
 
     @Test

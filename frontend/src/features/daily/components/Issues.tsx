@@ -1,7 +1,7 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { errorMessage } from '../../../shared/api/errors';
-import { useCan, useMemberMap } from '../../../shared/api/queries';
+import { useCan } from '../../../shared/api/queries';
 import type { Schemas } from '../../../shared/api/types';
 import { Button, IconButton } from '../../../shared/ds';
 import { dm } from '../../../shared/format/dates';
@@ -11,6 +11,7 @@ import { useToast } from '../../../shared/state/toast';
 import { InfoButton } from '../../../shared/ui/InfoButton';
 import { useEscape } from '../../../shared/ui/useEscape';
 import { useSaveNote } from '../api';
+import { DailyScope, OwnerTag } from './DailyScope';
 import { Dot, Initial } from './metro';
 
 type Typed = Schemas['DailyTyped'];
@@ -39,7 +40,7 @@ const KEEP: Record<Filter, (t: Typed) => boolean> = {
  * days), then one row per ticket with its status and holder, and its note. Clicking a total shows only those tickets. Notes
  * are edited on the live day only; a past day shows the notes it was captured with.
  */
-export function Issues({ typed, anken, editable }: { typed: Typed[]; anken: string; editable: boolean }) {
+export function Issues({ typed, anken, editable }: { typed: Typed[]; anken: string | null; editable: boolean }) {
   const [tab, setTab] = useState(0);
   const tabs = useRef<(HTMLButtonElement | null)[]>([]);
   const id = useId();
@@ -87,7 +88,7 @@ export function Issues({ typed, anken, editable }: { typed: Typed[]; anken: stri
                 <span>Ticket</span><span>Content · assignee</span><span>Status · held by</span><span>Created</span><span>Note to share</span>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 16px 16px' }}>
-                {rows.map((t) => <Row key={t.key} t={t} anken={anken} editable={editable} />)}
+                {rows.map((t) => <Row key={t.key} t={t} anken={t.epic ?? anken} editable={editable} />)}
               </div>
             </div>
           </div>
@@ -144,8 +145,8 @@ function Held({ t }: { t: Typed }) {
   );
 }
 
-function Row({ t, anken, editable }: { t: Typed; anken: string; editable: boolean }) {
-  const members = useMemberMap();
+function Row({ t, anken, editable }: { t: Typed; anken: string | null; editable: boolean }) {
+  const members = useContext(DailyScope).people;
   const openTicket = useOpenTicket();
   const m = members[t.assignee_id ?? ''];
   return (
@@ -158,12 +159,14 @@ function Row({ t, anken, editable }: { t: Typed; anken: string; editable: boolea
         <Initial m={m} id={t.assignee_id} size={24} />
         <div style={{ minWidth: 0 }}>
           <div style={{ font: '700 13px/1.35 var(--font-text)', color: 'var(--text-heading)' }}>{t.summary}</div>
-          <div style={{ font: '500 12px/1.3 var(--font-text)', color: 'var(--text-muted)' }}>{m?.name ?? t.assignee_id ?? 'Unassigned'}</div>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center', font: '500 12px/1.3 var(--font-text)', color: 'var(--text-muted)' }}>
+            {m?.name ?? t.assignee_id ?? 'Unassigned'}<OwnerTag epic={t.epic} />
+          </div>
         </div>
       </div>
       <span><Held t={t} /></span>
       <span style={{ font: '500 12px var(--font-mono)', color: 'var(--text-body)' }}>{dm(t.created)}</span>
-      <Note t={t} anken={anken} editable={editable} />
+      {anken && <Note t={t} anken={anken} editable={editable} />}
     </div>
   );
 }
@@ -210,7 +213,7 @@ function Note({ t, anken, editable }: { t: Typed; anken: string; editable: boole
 }
 
 function NoteEditor({ t, anken, close }: { t: Typed; anken: string; close: () => void }) {
-  const save = useSaveNote(anken);
+  const save = useSaveNote(anken, useContext(DailyScope).today);
   useEscape(close, !save.isPending);
   const toast = useToast();
   const [text, setText] = useState(t.note);

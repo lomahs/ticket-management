@@ -1,7 +1,9 @@
-import type { LeaveTypeKey, Status, StepKind, Tone } from '../api/types';
+import type { LeaveTypeKey, Schemas, Status, StepKind, Tone } from '../api/types';
 import { f2 } from './dates';
 
 /** Display vocabulary: labels and colour tokens for the enums the API returns. */
+
+export const memberLabel = (m: Schemas['ReportGroupMember']) => m.prefix || m.title ? `${m.key} · ${m.prefix || m.title}` : m.key;
 
 export const STATUS: Record<Status, { label: string; v: 'nys' | 'wip' | 'res' | 'clo' }> = {
   N: { label: 'NYS', v: 'nys' }, W: { label: 'WIP', v: 'wip' }, R: { label: 'Resolved', v: 'res' }, C: { label: 'Closed', v: 'clo' },

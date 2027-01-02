@@ -1,6 +1,16 @@
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { http, unwrap } from '../../shared/api/client';
 
+export const dailyGroupsQuery = queryOptions({
+  queryKey: ['daily', 'groups'],
+  queryFn: () => unwrap(http.GET('/api/v1/daily/groups')),
+});
+
+export const dailyGroupQuery = (id: number) => queryOptions({
+  queryKey: ['daily', 'group', id],
+  queryFn: () => unwrap(http.GET('/api/v1/daily/groups/{id}', { params: { path: { id } } })),
+});
+
 /** @param date a captured day; undefined: today, live */
 export const dailyQuery = (anken: string, date: string | undefined) => queryOptions({
   queryKey: ['daily', anken, date ?? null] as const,
@@ -29,11 +39,17 @@ export function useCapture(anken: string) {
 }
 
 /** A blank note removes it. */
-export function useSaveNote(anken: string) {
+export function useSaveNote(anken: string, today: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ key, note }: { key: string; note: string }) =>
       unwrap(http.PUT('/api/v1/daily/notes/{key}', { params: { path: { key } }, body: { note } })),
-    onSuccess: async () => { await qc.invalidateQueries({ queryKey: ['daily', anken, null] }); },
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: dailyQuery(anken, undefined).queryKey }),
+        qc.invalidateQueries({ queryKey: dailyQuery(anken, today).queryKey }),
+        qc.invalidateQueries({ queryKey: ['daily', 'group'] }),
+      ]);
+    },
   });
 }

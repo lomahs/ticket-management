@@ -167,7 +167,7 @@ const daily = createRoute({
   path: 'daily',
   ...needsAnken('overview'),
   validateSearch: dailySearch,
-  search: { middlewares: [dropOnAnkenChange('date', 'phase')] },
+  search: { middlewares: [dropOnAnkenChange('date', 'phase', 'group', 'epic')] },
   component: lazyRouteComponent(() => import('../features/daily'), 'DailyPage'),
 });
 

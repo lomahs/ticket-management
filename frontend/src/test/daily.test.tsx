@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { pickAnken } from './ankenSwitcher';
 import meBa from './fixtures/me-ba.json';
-import { renderApp, server } from './renderApp';
+import { fixtures, renderApp, server } from './renderApp';
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => { cleanup(); server.resetHandlers(); localStorage.clear(); });
@@ -81,7 +81,177 @@ function pauseCapture() {
   } };
 }
 
+const release = { id: 12, name: 'Release', members: [
+  { key: 'PAY-1100', title: 'Payment', prefix: 'Pay' },
+  { key: 'PAY-1300', title: 'Cards', prefix: null },
+] };
+function serveRelease() {
+  const v = live([]);
+  const tasks = release.members.map((m, i) => task(`PAY-${i + 1}01`, 'ITA Prepare', { epic: m.key, unmatched: 1 }));
+  const report = { ...release, today: v.today, pct: 25, plan_remain_h: 4, actual_remain_h: 6, diff_h: 2,
+    groups: [{ name: 'ITA', state: 'current', pct: 25, closed: 2, total: 10, late: 0, sub_phases: tasks }],
+    burndowns: [null, 'ITA'].map((phase) => ({ phase, chart, progress: progress(25, 4, 6) })),
+    typed: v.content.typed.map((t, i) => ({ ...t, epic: release.members[i].key })) };
+  server.use(http.get('*/api/v1/daily/groups', () => HttpResponse.json([release])),
+    http.get('*/api/v1/daily/groups/12', () => HttpResponse.json(report)));
+}
+
 describe('Daily Overview', () => {
+  it('keeps the same focused selectors across group and filter changes', async () => {
+    serveRelease();
+    server.use(http.get('*/api/v1/daily', () => HttpResponse.json(live([]))));
+    renderApp('/daily');
+    const group = await screen.findByLabelText('Report group');
+    group.focus();
+    fireEvent.change(group, { target: { value: '12' } });
+    await screen.findByText('Live');
+    expect(screen.getByLabelText('Report group')).toBe(group);
+    expect(document.activeElement).toBe(group);
+    const filter = screen.getByLabelText('Filter by anken');
+    filter.focus();
+    fireEvent.change(filter, { target: { value: 'PAY-1100' } });
+    await screen.findByLabelText('Day');
+    expect(screen.getByLabelText('Filter by anken')).toBe(filter);
+    expect(document.activeElement).toBe(filter);
+  });
+
+  it('keeps standalone Daily usable without an alert when the group list fails', async () => {
+    server.use(http.get('*/api/v1/daily/groups', () => HttpResponse.json({ detail: 'List failed' }, { status: 500 })),
+      http.get('*/api/v1/daily', () => HttpResponse.json(live([]))));
+    const { queryClient } = renderApp('/daily?anken=PAY-1100');
+    await screen.findByLabelText('Day');
+    await waitFor(() => expect(queryClient.getQueryState(['daily', 'groups'])?.status).toBe('error'));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('combines a report group from All my anken with one phase and distinct owned Tasks and issues', async () => {
+    serveRelease();
+    renderApp('/daily');
+    fireEvent.change(await screen.findByLabelText('Report group'), { target: { value: '12' } });
+    const process = within(await screen.findByRole('region', { name: 'Process' }));
+    expect(process.getAllByRole('button', { name: /ITA/ })).toHaveLength(1);
+    const functions = within(screen.getByRole('region', { name: 'Function overview' }));
+    expect(functions.getAllByText('ITA Prepare')).toHaveLength(2);
+    for (const area of [functions, within(screen.getByRole('region', { name: 'Issues' }))]) {
+      expect(area.getByTitle('PAY-1100 · Pay').textContent).toBe('Pay');
+      expect(area.getByTitle('PAY-1300 · Cards').textContent).toBe('PAY-1300');
+    }
+    expect(screen.getByText('Live')).toBeTruthy();
+    expect(screen.queryByLabelText('Day')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Capture' })).toBeNull();
+    fireEvent.click(functions.getByRole('button', { name: 'Expand all' }));
+    expect(functions.getAllByRole('link', { name: 'Review in Ticket Check' }).map((a) =>
+      new URL((a as HTMLAnchorElement).href).searchParams.get('anken'))).toEqual(['PAY-1100', 'PAY-1300']);
+  });
+
+  it('uses the filtered anken for Day, Capture, names and old Ticket Check links', async () => {
+    serveRelease();
+    const reads: string[] = [];
+    const captures: string[] = [];
+    const b = live([]);
+    b.content.epic = 'PAY-1300';
+    server.use(
+      http.get('*/api/v1/members', ({ request }) => HttpResponse.json(new URL(request.url).searchParams.get('anken') === 'PAY-1300'
+        ? [{ ...fixtures.members[0], id: 'minh', name: 'B captain' }] : [])),
+      http.get('*/api/v1/daily', ({ request }) => {
+        const url = new URL(request.url);
+        reads.push(url.search);
+        const date = url.searchParams.get('date');
+        return HttpResponse.json(date ? { ...b, content: { ...b.content, date }, live: false } : b);
+      }),
+      http.post('*/api/v1/daily/snapshots', ({ request }) => {
+        captures.push(new URL(request.url).search);
+        return HttpResponse.json({ ...b, ...captureFields });
+      }),
+    );
+    const { router } = renderApp('/daily?anken=PAY-1100&group=12&date=2026-10-06&phase=ITA');
+    await screen.findByText('Live');
+    expect(reads).toEqual([]);
+    fireEvent.change(screen.getByLabelText('Filter by anken'), { target: { value: 'PAY-1300' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Capture' }));
+    await screen.findByText(/captured 16:25 · B captain/);
+    expect(captures).toEqual(['?anken=PAY-1300']);
+    expect(router.state.location.search).toMatchObject({ phase: 'ITA', group: 12, epic: 'PAY-1300' });
+    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '2026-10-06' } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Capture' })).toBeNull());
+    expect(reads).toEqual(['?anken=PAY-1300', '?anken=PAY-1300&date=2026-10-06']);
+    expect(screen.getByRole('link', { name: 'Review in Ticket Check' }).getAttribute('href')).toContain('anken=PAY-1300');
+    expect(screen.queryByTitle('PAY-1300 · Cards')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Filter by anken'), { target: { value: '' } });
+    await screen.findByText('Live');
+    expect(router.state.location.search).not.toHaveProperty('date');
+    expect(router.state.location.search).toMatchObject({ phase: 'ITA' });
+  });
+
+  it.each(['group=999', 'group=12&epic=CRM-400'])('rejects unavailable selections without falling back to the switcher (%s)', async (search) => {
+    serveRelease();
+    const reads: string[] = [];
+    server.use(http.get('*/api/v1/daily', ({ request }) => { reads.push(request.url); return HttpResponse.json(live([])); }));
+    renderApp(`/daily?anken=PAY-1100&${search}`);
+    await screen.findByText('This report group or anken is unavailable.');
+    expect(reads).toEqual([]);
+    if (search.includes('epic=')) {
+      const filter = screen.getByLabelText('Filter by anken');
+      expect((filter as HTMLSelectElement).value).toBe('CRM-400');
+      fireEvent.change(filter, { target: { value: '' } });
+      await screen.findByText('Live');
+    }
+    fireEvent.change(screen.getByLabelText('Report group'), { target: { value: '' } });
+    await screen.findByLabelText('Day');
+  });
+
+  it('exits a filtered group on a repeat switcher pick and resets expanded Tasks', async () => {
+    serveRelease();
+    server.use(http.get('*/api/v1/daily', () => HttpResponse.json(live([]))));
+    const { router } = renderApp('/daily?anken=PAY-1100&group=12&epic=PAY-1100&date=2026-10-07&phase=Implement_Coding');
+    fireEvent.click(await screen.findByRole('button', { name: 'Collapse all' }));
+    expect(screen.queryByText('Domestic card payment')).toBeNull();
+    await pickAnken('PAY-1100');
+    await screen.findByText('Domestic card payment');
+    expect(router.state.location.search).toEqual({ anken: 'PAY-1100' });
+  });
+
+  it('names every group member and limits ticket options to the owning anken', async () => {
+    serveRelease();
+    const a = { ...fixtures.members[0], id: 'tanaka', name: 'A only' };
+    const b = { ...fixtures.members[0], id: 'an', name: 'B only' };
+    server.use(
+      http.get('*/api/v1/members', ({ request }) => {
+        const key = new URL(request.url).searchParams.get('anken');
+        return HttpResponse.json(key === 'PAY-1100' ? [a] : key === 'PAY-1300' ? [b] : [a, b]);
+      }),
+      http.get('*/api/v1/tickets/PAY-1173', () => HttpResponse.json({
+        ...fixtures.ticket, card: { ...fixtures.ticket.card, key: 'PAY-1173', epic_key: 'PAY-1300', assignee_id: 'an' },
+      })),
+    );
+    renderApp('/daily?anken=PAY-1100&group=12');
+    const issues = within(await screen.findByRole('region', { name: 'Issues' }));
+    await issues.findByText('B only');
+    expect(issues.getByText('A only')).toBeTruthy();
+    fireEvent.click(issues.getByRole('button', { name: 'PAY-1173' }));
+    const panel = within(await screen.findByRole('complementary', { name: 'Ticket PAY-1173' }));
+    for (const label of ['Assignee', 'Reporter']) {
+      const opts = within(await panel.findByLabelText(label));
+      await opts.findByRole('option', { name: 'B only (BA)' });
+      expect(opts.queryByRole('option', { name: 'A only (BA)' })).toBeNull();
+    }
+  });
+
+  it('invalidates the note owner and all group reports, keeping other anken and old days intact', async () => {
+    serveRelease();
+    server.use(http.put('*/api/v1/daily/notes/PAY-1173', () => HttpResponse.json({ key: 'PAY-1173', note: 'OK' })));
+    const { queryClient } = renderApp('/daily?anken=PAY-1100&group=12');
+    fireEvent.click(await screen.findByLabelText('Edit note on PAY-1173'));
+    const changed = [['daily', 'PAY-1300', null], ['daily', 'PAY-1300', '2026-10-07'], ['daily', 'group', 25]];
+    const kept = [['daily', 'PAY-1100', null], ['daily', 'PAY-1300', '2026-10-06']];
+    for (const key of [...changed, ...kept]) queryClient.setQueryData(key, {});
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'OK' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    for (const key of changed) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    for (const key of kept) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+  });
+
   it('marks a cancelled function and leaves it out of the counts of its Task; the burndown says what was cancelled', async () => {
     const v = live([]);
     const coding = v.content.groups[1].sub_phases[1];

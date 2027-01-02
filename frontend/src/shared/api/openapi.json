@@ -667,6 +667,54 @@
         "tags" : [ "daily-api" ]
       }
     },
+    "/api/v1/daily/groups" : {
+      "get" : {
+        "operationId" : "dailyGroups",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/ReportGroup"
+                  }
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "daily-api" ]
+      }
+    },
+    "/api/v1/daily/groups/{id}" : {
+      "get" : {
+        "operationId" : "dailyGroup",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DailyGroupView"
+                }
+              }
+            },
+            "description" : "OK"
+          }
+        },
+        "tags" : [ "daily-api" ]
+      }
+    },
     "/api/v1/daily/notes/{key}" : {
       "put" : {
         "operationId" : "note",
@@ -7703,6 +7751,62 @@
         },
         "required" : [ "closed", "late", "name", "pct", "state", "sub_phases", "total" ]
       },
+      "DailyGroupView" : {
+        "type" : "object",
+        "properties" : {
+          "actual_remain_h" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "burndowns" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DailyBurndown"
+            }
+          },
+          "diff_h" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "groups" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DailyGroup"
+            }
+          },
+          "id" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "members" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/ReportGroupMember"
+            }
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "pct" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "plan_remain_h" : {
+            "type" : "number",
+            "format" : "double"
+          },
+          "today" : {
+            "type" : "string"
+          },
+          "typed" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/DailyTyped"
+            }
+          }
+        },
+        "required" : [ "actual_remain_h", "burndowns", "diff_h", "groups", "id", "members", "name", "pct", "plan_remain_h", "today", "typed" ]
+      },
       "DailyProgress" : {
         "type" : "object",
         "properties" : {
@@ -7800,6 +7904,9 @@
             "type" : "integer",
             "format" : "int32"
           },
+          "epic" : {
+            "type" : [ "string", "null" ]
+          },
           "functions" : {
             "type" : "array",
             "items" : {
@@ -7838,7 +7945,7 @@
             "format" : "int32"
           }
         },
-        "required" : [ "closed", "functions", "key", "late", "name", "pct", "state", "tickets", "total", "unmatched" ]
+        "required" : [ "closed", "epic", "functions", "key", "late", "name", "pct", "state", "tickets", "total", "unmatched" ]
       },
       "DailyTicket" : {
         "type" : "object",
@@ -7883,6 +7990,9 @@
           "created" : {
             "type" : "string"
           },
+          "epic" : {
+            "type" : [ "string", "null" ]
+          },
           "held_days" : {
             "type" : "integer",
             "format" : "int32"
@@ -7906,7 +8016,7 @@
             "type" : "boolean"
           }
         },
-        "required" : [ "assignee_id", "closed_on", "created", "held_days", "key", "note", "status", "summary", "type", "with_jm" ]
+        "required" : [ "assignee_id", "closed_on", "created", "epic", "held_days", "key", "note", "status", "summary", "type", "with_jm" ]
       },
       "DailyView" : {
         "type" : "object",
