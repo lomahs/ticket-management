@@ -1,54 +1,52 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { errorMessage } from '../../../../shared/api/errors';
-import { useVisibleAnken } from '../../../../shared/api/queries';
-import type { Schemas } from '../../../../shared/api/types';
-import { Button, Icon, IconButton, Select, TextField } from '../../../../shared/ds';
-import { memberLabel } from '../../../../shared/format/labels';
-import { useEscape } from '../../../../shared/ui/useEscape';
-import { Loading, QueryError } from '../../../../shared/ui/states';
-import { groupsQuery, useDeleteGroup, useSaveGroup } from '../../api';
-import { moveItem, RowMoves } from './fields';
+import { errorMessage } from '../../../shared/api/errors';
+import { useVisibleAnken } from '../../../shared/api/queries';
+import type { Schemas } from '../../../shared/api/types';
+import { Button, IconButton, Select, TextField } from '../../../shared/ds';
+import { memberLabel } from '../../../shared/format/labels';
+import { useEscape } from '../../../shared/ui/useEscape';
+import { Loading, QueryError } from '../../../shared/ui/states';
+import { moveItem, RowMoves } from '../../../shared/ui/RowMoves';
+import { reportGroupsQuery, useDeleteReportGroup, useSaveReportGroup } from '../api';
+import { ErrText, Section } from './common';
 
 type Group = Schemas['ReportGroup'];
 
-export function ReportGroupsCard() {
-  const groups = useQuery(groupsQuery);
+/** The groups of anken that Testing and the Daily Overview report on together. */
+export function ReportGroups() {
+  const groups = useQuery(reportGroupsQuery);
   const [editing, setEditing] = useState<Group | null>(null);
   const [deleting, setDeleting] = useState<Group | null>(null);
   if (groups.isPending) return <Loading />;
   if (groups.isError) return <QueryError error={groups.error} />;
-  if (editing) return <GroupEditor group={editing} close={() => setEditing(null)} />;
   return (
-    <section className="card" aria-label="Report groups">
-      <div className="tc-bar">
-        <span className="title">Report groups</span><span className="spacer" />
-        <Button size="sm" iconBefore="plus" disabled={!!deleting}
-          onClick={() => setEditing({ id: 0, name: '', members: [] })}>New group</Button>
-      </div>
+    <Section title="Report groups" sub="Several anken reported together in Testing and on the Daily Overview.">
       {deleting && <DeleteGroupDialog group={deleting} close={() => setDeleting(null)} />}
-      {!groups.data.length ? <div className="empty-row">Create a group to report on several anken together.</div> :
-        <div className="tc-tool-scroll"><table className="tc-table">
-          <thead><tr><th>Name</th><th>Anken</th><th>Actions</th></tr></thead>
-          <tbody>{groups.data.map((g) => (
-            <tr key={g.id}><td>{g.name}</td><td>{g.members.map(memberLabel).join(', ') || 'No tracked anken'}</td>
-              <td>
-                <IconButton size="sm" icon="pencil" label={`Edit ${g.name}`} disabled={!!deleting} onClick={() => setEditing(g)} />
-                <IconButton size="sm" icon="trash-2" label={`Delete ${g.name}`} disabled={!!deleting} onClick={() => setDeleting(g)} />
-              </td>
-            </tr>
-          ))}</tbody>
-        </table></div>}
-    </section>
+      {editing ? <GroupEditor group={editing} close={() => setEditing(null)} /> : (
+        <div style={{ border: '1px solid var(--border-subtle)', borderRadius: 12 }}>
+          {groups.data.map((g) => (
+            <div key={g.id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,3fr) auto', gap: 12, alignItems: 'center', padding: '6px 8px 6px 14px', borderBottom: '1px solid var(--border-subtle)', overflowWrap: 'anywhere' }}>
+              <b className="heading">{g.name}</b>
+              <span>{g.members.map(memberLabel).join(', ') || 'No tracked anken'}</span>
+              <span style={{ display: 'inline-flex', gap: 2 }}>
+                <IconButton size="sm" icon="pencil" label={`Edit ${g.name}`} onClick={() => setEditing(g)} />
+                <IconButton size="sm" icon="trash-2" label={`Delete ${g.name}`} onClick={() => setDeleting(g)} />
+              </span>
+            </div>
+          ))}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '10px 14px' }}>
+            <Button appearance="secondary" iconBefore="plus" onClick={() => setEditing({ id: 0, name: '', members: [] })}>New group</Button>
+            {!groups.data.length && <span className="muted">No group yet.</span>}
+          </div>
+        </div>
+      )}
+    </Section>
   );
 }
 
-function GroupError({ error }: { error: unknown }) {
-  return <div className="tc-error" role="alert"><Icon name="triangle-alert" size={14} />{errorMessage(error)}</div>;
-}
-
 function DeleteGroupDialog({ group, close }: { group: Group; close: () => void }) {
-  const remove = useDeleteGroup();
+  const remove = useDeleteReportGroup();
   useEscape(close, !remove.isPending);
   return (
     <div className="scrim" onClick={remove.isPending ? undefined : close}>
@@ -56,7 +54,7 @@ function DeleteGroupDialog({ group, close }: { group: Group; close: () => void }
         onClick={(e) => e.stopPropagation()} style={{ width: 'min(440px,100%)', overflowWrap: 'anywhere' }}>
         <span className="dialog-title">Delete report group</span>
         <div>Delete the report group “{group.name}”? Uploaded files will be kept.</div>
-        {remove.isError && <GroupError error={remove.error} />}
+        {remove.isError && <ErrText>{errorMessage(remove.error)}</ErrText>}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
           <Button autoFocus appearance="subtle" disabled={remove.isPending} onClick={close}>Cancel</Button>
           <Button disabled={remove.isPending} onClick={() => remove.mutate(group.id, { onSuccess: close })}>Confirm delete</Button>
@@ -70,7 +68,7 @@ function GroupEditor({ group, close }: { group: Group; close: () => void }) {
   const tracked = useVisibleAnken();
   const [name, setName] = useState(group.name);
   const [members, setMembers] = useState(group.members);
-  const save = useSaveGroup();
+  const save = useSaveReportGroup();
   const choices = tracked.filter((a) => !members.some((m) => m.key === a.key))
     .map((a) => ({ key: a.key, title: a.title, prefix: a.anken_prefix ?? null }));
   const move = (from: number, to: number) => {
@@ -79,8 +77,8 @@ function GroupEditor({ group, close }: { group: Group; close: () => void }) {
     setMembers(next);
   };
   return (
-    <section className="card" style={{ padding: 16, display: 'grid', gap: 12 }}>
-      <span className="title">{group.id ? 'Edit report group' : 'New report group'}</span>
+    <div style={{ display: 'grid', gap: 12 }}>
+      <b className="heading">{group.id ? `Edit ${group.name}` : 'New group'}</b>
       <TextField autoFocus label="Group name" value={name} onChange={setName} style={{ maxWidth: 440 }} />
       <Select label="Add anken" value="" style={{ maxWidth: 440 }} disabled={!choices.length}
         options={[{ value: '', label: 'Choose an anken' }, ...choices.map((m) => ({ value: m.key, label: memberLabel(m) }))]}
@@ -89,19 +87,19 @@ function GroupEditor({ group, close }: { group: Group; close: () => void }) {
           if (chosen) setMembers([...members, chosen]);
         }} />
       <span className="eyebrow">Choose at least two anken in report order.</span>
-      {members.map((m, i) => <div key={m.key} className="tc-daily-row">
+      {members.map((m, i) => <div key={m.key} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <RowMoves name={m.key} i={i} count={members.length} move={move} removeLabel={`Remove ${m.key} from group`}
           remove={() => setMembers(members.filter((x) => x.key !== m.key))} />
         {memberLabel(m)}
       </div>)}
-      {save.isError && <GroupError error={save.error} />}
-      <div className="tc-daily-row">
+      {save.isError && <ErrText>{errorMessage(save.error)}</ErrText>}
+      <div style={{ display: 'flex', gap: 8 }}>
         <Button disabled={!name.trim() || members.length < 2 || save.isPending}
           onClick={() => save.mutate({ id: group.id, body: { name: name.trim(), epics: members.map((m) => m.key) } }, { onSuccess: close })}>
           Save group
         </Button>
         <Button appearance="subtle" disabled={save.isPending} onClick={close}>Cancel</Button>
       </div>
-    </section>
+    </div>
   );
 }

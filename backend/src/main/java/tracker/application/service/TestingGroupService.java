@@ -60,7 +60,7 @@ public class TestingGroupService {
                 .filter(g -> viewer.admin() || !g.members().isEmpty()).toList();
     }
 
-    /** Empty groups are for Config only, even for admins. */
+    /** Empty groups are for Settings only, even for admins. */
     public List<ReportGroup> availableGroups(Viewer viewer) {
         return list(viewer).stream().filter(g -> !g.members().isEmpty()).toList();
     }

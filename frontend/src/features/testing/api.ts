@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { http, unwrap } from '../../shared/api/client';
 import type { Schemas } from '../../shared/api/types';
 
@@ -42,28 +42,6 @@ export const groupsQuery = {
   queryKey: [...groupKey, 'list'],
   queryFn: () => unwrap(http.GET('/api/v1/testing-groups')),
 };
-
-function refreshGroups(qc: QueryClient) {
-  return Promise.all([groupKey, ['daily', 'groups'], ['daily', 'group']].map((queryKey) => qc.invalidateQueries({ queryKey })));
-}
-
-export function useSaveGroup() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, body }: { id?: number; body: Schemas['ReportGroupIn'] }) => id
-      ? unwrap(http.PUT('/api/v1/testing-groups/{id}', { params: { path: { id } }, body }))
-      : unwrap(http.POST('/api/v1/testing-groups', { body })),
-    onSuccess: () => refreshGroups(qc),
-  });
-}
-
-export function useDeleteGroup() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: number) => unwrap(http.DELETE('/api/v1/testing-groups/{id}', { params: { path: { id } } })),
-    onSuccess: () => refreshGroups(qc),
-  });
-}
 
 const reportKey = (t: ReportTarget, ...parts: unknown[]) => t.group === undefined
   ? key(t.anken, ...parts) : [...groupKey, t.group, ...parts];

@@ -68,6 +68,12 @@ export const useSetAnkenPrefix = () => useSettingsWrite(({ key, prefix }: { key:
 export const useSetEpicOn = () => useSettingsWrite(({ key, on }: { key: string; on: boolean }) =>
   unwrap(http.PUT('/api/v1/settings/epics/{key}/on', { params: { path: { key } }, body: { on } })));
 export const useRemoveEpic = () => useSettingsWrite((key: string) => unwrap(http.DELETE('/api/v1/settings/epics/{key}', { params: { path: { key } } })));
+/** The report groups of Testing and the Daily Overview, with those left without a visible anken. */
+export const reportGroupsQuery = { queryKey: ['settings', 'report-groups'], queryFn: () => unwrap(http.GET('/api/v1/testing-groups')) };
+export const useSaveReportGroup = () => useSettingsWrite(({ id, body }: { id?: number; body: Schemas['ReportGroupIn'] }) => id
+  ? unwrap(http.PUT('/api/v1/testing-groups/{id}', { params: { path: { id } }, body }))
+  : unwrap(http.POST('/api/v1/testing-groups', { body })));
+export const useDeleteReportGroup = () => useSettingsWrite((id: number) => unwrap(http.DELETE('/api/v1/testing-groups/{id}', { params: { path: { id } } })));
 export const useSaveFieldMapping = () => useSettingsWrite((b: Schemas['FieldMappingIn']) => unwrap(http.PUT('/api/v1/settings/field-mapping', { body: b })));
 export const useCheckFieldMapping = () => useMutation({ mutationFn: (b: Schemas['FieldCheckIn']) => unwrap(http.POST('/api/v1/settings/field-mapping/check', { body: b })) });
 export const useSaveStatusMapping = () => useSettingsWrite((mapping: Schemas['StatusMappingIn']['mapping']) => unwrap(http.PUT('/api/v1/settings/status-mapping', { body: { mapping } })));

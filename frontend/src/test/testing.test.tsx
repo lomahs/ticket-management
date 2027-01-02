@@ -1778,18 +1778,19 @@ describe('Testing › Config', () => {
     expect(within(devices).getByText('Add at least one word: this family finds no device.')).toBeTruthy();
   });
 
-  it.each([reader, pim])('replaces Config including Report groups with Summary for a $role', async (me) => {
+  it.each([reader, pim])('replaces Config with Summary for a $role', async (me) => {
     server.use(http.get('*/api/v1/me', () => HttpResponse.json(me)));
-    const { router } = renderApp('/testing/config?anken=PAY-1100&tab=groups&group=12');
+    const { router } = renderApp('/testing/config?anken=PAY-1100&group=12');
     await screen.findByRole('tab', { name: 'Summary', selected: true });
     expect(router.state.location.href).toBe('/testing?anken=PAY-1100');
     expect(router.history.length).toBe(1);
     expect(screen.queryByRole('tab', { name: 'Config' })).toBeNull();
   });
 
-  it('lets an admin open Report groups and shows all Testing tabs', async () => {
+  it('shows all Testing tabs to an admin; an old link to Report groups opens the first Config tab', async () => {
     renderApp('/testing/config?tab=groups');
-    await screen.findByRole('region', { name: 'Report groups' });
+    await screen.findByRole('tab', { name: 'Result statuses', selected: true });
+    expect(screen.queryByRole('tab', { name: 'Report groups' })).toBeNull();
     const tabs = within(screen.getByRole('tablist', { name: 'Testing' }));
     expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Summary', 'Daily', 'Detail', 'Tool', 'Config']);
     expect(tabs.getByRole('tab', { name: 'Config', selected: true })).toBeTruthy();
@@ -2967,29 +2968,27 @@ describe('Testing report groups', () => {
     await screen.findByText(/report group or anken is unavailable/);
     expect(screen.getByRole('option', { name: 'Group unavailable' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: 'Release A' })).toBeNull();
-    await router.navigate({ to: '/testing/config', search: { tab: 'groups' } });
+    await router.navigate({ to: '/settings/$tab', params: { tab: 'jira' } });
     await screen.findByText('No tracked anken');
     expect(button('Edit Release A').disabled).toBe(false);
     expect(button('Delete Release A').disabled).toBe(false);
   });
 
-  it('keeps unfinished group edits across Config tabs', async () => {
-    renderApp('/testing/config?tab=groups');
+  it('drops an unfinished group edit on Cancel', async () => {
+    renderApp('/settings/jira');
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Release A' }));
     expect(document.activeElement).toBe(screen.getByLabelText('Group name'));
     fireEvent.change(screen.getByLabelText('Group name'), { target: { value: 'Draft name' } });
     fireEvent.click(button('Remove PAY-1420 from group'));
-    fireEvent.click(screen.getByRole('tab', { name: 'Result statuses' }));
-    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Group name' })).toBeNull());
-    fireEvent.click(screen.getByRole('tab', { name: 'Report groups' }));
-    expect(await screen.findByRole('textbox', { name: 'Group name' })).toHaveProperty('value', 'Draft name');
-    expect(screen.queryByRole('button', { name: 'Remove PAY-1420 from group' })).toBeNull();
-    expect(button('Remove PAY-1100 from group')).toBeTruthy();
+    fireEvent.click(button('Cancel'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Release A' }));
+    expect(screen.getByLabelText('Group name')).toHaveProperty('value', 'Release A');
+    expect(button('Remove PAY-1420 from group')).toBeTruthy();
     expect(sent).toHaveLength(0);
   });
 
   it('focuses Cancel and dismisses the delete dialog with Escape without deleting', async () => {
-    renderApp('/testing/config?tab=groups');
+    renderApp('/settings/jira');
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Release A' }));
     const dialog = screen.getByRole('dialog', { name: 'Delete report group' });
     expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -3000,7 +2999,7 @@ describe('Testing report groups', () => {
 
   it('invalidates the Daily group picker and combined reports when saving a report group', async () => {
     server.use(http.put(base + '/12', () => HttpResponse.json({ id: 12 })));
-    const { queryClient } = renderApp('/testing/config?tab=groups');
+    const { queryClient } = renderApp('/settings/jira');
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Release A' }));
     const keys = [['daily', 'groups'], ['daily', 'group', 12]];
     for (const key of keys) queryClient.setQueryData(key, {});
@@ -3017,7 +3016,7 @@ describe('Testing report groups', () => {
       http.put(base + '/12', async ({ request }) => { await log(request); return HttpResponse.json({ id: 12 }); }),
       http.delete(base + '/12', async ({ request }) => { await log(request); return new HttpResponse(null, { status: 204 }); }),
     );
-    renderApp('/testing/config?tab=groups');
+    renderApp('/settings/jira');
     fireEvent.click(await screen.findByRole('button', { name: 'New group' }));
     fireEvent.change(screen.getByLabelText('Group name'), { target: { value: ' B ' } });
     for (const key of ['PAY-1100', 'PAY-1300']) {

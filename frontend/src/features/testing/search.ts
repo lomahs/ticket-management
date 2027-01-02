@@ -77,7 +77,7 @@ export const testFileSearch = z.object({
 /** Config: which setting is open. */
 export const testConfigSearch = z.object({
   ...report,
-  tab: z.enum(['result_status', 'scope_groups', 'device_groups', 'sheet_labels', 'groups']).optional().catch(undefined),
+  tab: z.enum(['result_status', 'scope_groups', 'device_groups', 'sheet_labels']).optional().catch(undefined),
 });
 
 export const testToolSearch = z.object({

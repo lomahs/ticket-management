@@ -1,6 +1,7 @@
 import { Button } from '../../../../shared/ds';
 import { ConfigCard } from './ConfigCard';
-import { moveItem, RowMoves, TextCell, WordsField } from './fields';
+import { moveItem, RowMoves } from '../../../../shared/ui/RowMoves';
+import { TextCell, WordsField } from './fields';
 
 interface GroupJson { key: string; label: string; match?: string[]; excluded?: boolean; [other: string]: unknown }
 interface ScopeGroupsJson { groups: GroupJson[]; fallback: { key: string; label: string; [other: string]: unknown }; [other: string]: unknown }

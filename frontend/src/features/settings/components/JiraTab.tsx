@@ -9,6 +9,7 @@ import { Loading, QueryError } from '../../../shared/ui/states';
 import { useSyncNow, useSyncRunning } from '../../sync';
 import { dailyCaptureQuery, epicsOn, jiraQuery, useAddEpic, useRemoveEpic, useSetAnkenPrefix, useSetEpicOn, useSaveDailyCapture, useSaveJira, useTestJira } from '../api';
 import { Busy, ErrText, SaveButton, Section, useDone } from './common';
+import { ReportGroups } from './ReportGroups';
 
 const INTERVALS = [['5', 'Every 5 minutes'], ['15', 'Every 15 minutes'], ['60', 'Every hour'], ['manual', 'Manual only']] as const;
 const CAPTURE_TIMES = ['off', '16:00', '16:30', '17:00', '17:30', '18:00', '18:30', '19:00', '20:00'];
@@ -20,6 +21,7 @@ export function JiraTab() {
   return (
     <>
       <JiraForm j={q.data} />
+      <ReportGroups />
       <DailyCapture />
     </>
   );

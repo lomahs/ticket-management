@@ -3,7 +3,8 @@ import { Button } from '../../../../shared/ds';
 import { InfoButton } from '../../../../shared/ui/InfoButton';
 import { toneOf } from '../../model/tone';
 import { ConfigCard } from './ConfigCard';
-import { moveItem, RowMoves, TextCell, WordsField } from './fields';
+import { moveItem, RowMoves } from '../../../../shared/ui/RowMoves';
+import { TextCell, WordsField } from './fields';
 
 interface StatusJson {
   key: string; label: string; match?: string[]; tone?: string; derive?: { from: string; when: string };

@@ -22,6 +22,7 @@ export const server = setupServer(
   http.get('*/api/v1/me', () => HttpResponse.json(meAdmin)),
   http.get('*/api/v1/meta', () => HttpResponse.json(meta)),
   http.get('*/api/v1/members', () => HttpResponse.json(members)),
+  http.get('*/api/v1/testing-groups', () => HttpResponse.json([])),
   http.get('*/api/v1/daily/groups', () => HttpResponse.json([])),
   http.get('*/api/v1/my-work', () => HttpResponse.json(myWork)),
   http.get('*/api/v1/anken', () => HttpResponse.json(anken)),

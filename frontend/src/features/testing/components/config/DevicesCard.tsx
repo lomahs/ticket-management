@@ -1,6 +1,7 @@
 import { Button, Icon } from '../../../../shared/ds';
 import { ConfigCard } from './ConfigCard';
-import { moveItem, RowMoves, TextCell, WordsField } from './fields';
+import { moveItem, RowMoves } from '../../../../shared/ui/RowMoves';
+import { TextCell, WordsField } from './fields';
 
 interface FamilyJson { key: string; label: string; match?: string[]; [other: string]: unknown }
 interface DeviceGroupsJson { families: FamilyJson[]; [other: string]: unknown }
